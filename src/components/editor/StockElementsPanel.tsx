@@ -55,7 +55,7 @@ interface HorizontalShelfProps {
   children: React.ReactNode;
 }
 
-const HorizontalShelf: React.FC<HorizontalShelfProps> = ({title, count, onSeeAll, children}) => {
+const HorizontalShelf: React.FC<HorizontalShelfProps> = ({title, onSeeAll, children}) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const handleScrollRight = () => {
@@ -66,12 +66,7 @@ const HorizontalShelf: React.FC<HorizontalShelfProps> = ({title, count, onSeeAll
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between">
-        <div className="flex items-baseline gap-1.5">
-          <h3 className="text-xs font-semibold text-gray-200">{title}</h3>
-          {count > 0 && (
-            <span className="text-[11px] font-mono-tabular text-gray-500">{count.toLocaleString()}</span>
-          )}
-        </div>
+        <h3 className="text-xs font-semibold text-gray-200">{title}</h3>
         <button
           type="button"
           onClick={onSeeAll}
@@ -452,12 +447,9 @@ export const StockElementsPanel: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      {/* Header + Search + Category Tabs */}
-      <div className="p-4 space-y-3 border-b border-gray-800">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-sm font-semibold text-gray-200">Stock Elements</h2>
-          <span className="text-[11px] text-gray-500">Pixabay</span>
-        </div>
+      {/* Search + Category Tabs */}
+      <div className="p-3.5 space-y-2.5 border-b border-gray-800">
+        <h2 className="font-display text-sm font-semibold text-gray-200">Stock</h2>
 
         {/* Search Bar + Orientation Filter */}
         <div className="relative">
@@ -684,19 +676,7 @@ export const StockElementsPanel: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs text-gray-400">
-              <span className="capitalize font-medium text-gray-200">{category}</span>
-              <span className="font-mono-tabular">
-                {(category === 'videos'
-                  ? results?.totalVideos
-                  : category === 'graphics'
-                    ? results?.totalGraphics
-                    : results?.totalPhotos)?.toLocaleString() ?? 0}{' '}
-                results
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               {category === 'videos' &&
                 videos.map((v) => (
                   <StockVideoCard

@@ -26,7 +26,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const project = useEditorStore((s) => s.project);
   const saveStatus = useEditorStore((s) => s.saveStatus);
-  const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const previewQuality = useEditorStore((s) => s.previewQuality);
   const inspectorOpen = useEditorStore((s) => s.inspectorOpen);
   const showSafeAreas = useEditorStore((s) => s.showSafeAreas);
@@ -54,10 +53,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   if (!project) return null;
 
-  const savedTimeLabel = lastSavedAt
-    ? new Date(lastSavedAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
-    : '';
-
   const handleDownloadBackup = async () => {
     setOpenMenu(null);
     await saveNow();
@@ -72,27 +67,21 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="h-12 shrink-0 border-b border-gray-800 bg-[#13151C] px-4 flex items-center justify-between gap-4 select-none">
-      {/* Left: Brand + Menus + Autosave */}
-      <div className="flex items-center gap-3 min-w-0">
-        <button
-          type="button"
-          onClick={() => void closeProjectToDashboard()}
-          title="Back to Projects"
-          className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-[#1B1E29] transition-colors shrink-0 cursor-pointer"
-        >
-          <img src="/icon.svg" alt="TOUCH CUT" className="w-5 h-5 rounded-md" />
-          <span className="font-display text-sm font-semibold tracking-tight text-gray-200 whitespace-nowrap">
-            TOUCH CUT
-          </span>
-        </button>
+    <header className="h-11 shrink-0 border-b border-gray-800 bg-[#13151C] px-3.5 flex items-center justify-between gap-3 select-none">
+      {/* Left: Brand Name + Minimal Menus */}
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="font-display text-xs font-semibold tracking-wide text-gray-200 whitespace-nowrap">
+          TOUCH CUT
+        </span>
 
-        <nav className="relative hidden md:flex items-center gap-1 text-xs text-gray-400">
+        <div className="h-3.5 w-px bg-gray-800 mx-1 hidden md:block" />
+
+        <nav className="relative hidden md:flex items-center gap-0.5 text-xs text-gray-400">
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu(openMenu === 'file' ? null : 'file')}
-              className={`px-2.5 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer ${
                 openMenu === 'file' ? 'bg-[#1B1E29] text-white' : ''
               }`}
             >
@@ -111,7 +100,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-[#2C3142] cursor-pointer"
                 >
-                  Save Project
+                  Save
                 </button>
                 <button
                   type="button"
@@ -119,7 +108,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className="w-full px-3 py-1.5 text-left hover:bg-[#2C3142] flex items-center gap-2 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-gray-400" />
-                  <span>Export Backup</span>
+                  <span>Backup (.json)</span>
                 </button>
                 <button
                   type="button"
@@ -129,7 +118,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-[#2C3142] cursor-pointer"
                 >
-                  Export Video...
+                  Export Video
                 </button>
                 <div className="my-1 border-t border-gray-700/70" />
                 <button
@@ -140,7 +129,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-[#2C3142] cursor-pointer"
                 >
-                  Back to Home
+                  Projects Home
                 </button>
               </div>
             )}
@@ -150,7 +139,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={() => setOpenMenu(openMenu === 'edit' ? null : 'edit')}
-              className={`px-2.5 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer ${
                 openMenu === 'edit' ? 'bg-[#1B1E29] text-white' : ''
               }`}
             >
@@ -258,7 +247,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={() => setOpenMenu(openMenu === 'view' ? null : 'view')}
-              className={`px-2.5 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer ${
                 openMenu === 'view' ? 'bg-[#1B1E29] text-white' : ''
               }`}
             >
@@ -267,7 +256,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             {openMenu === 'view' && (
               <div
                 onMouseLeave={() => setOpenMenu(null)}
-                className="absolute left-0 top-8 z-50 w-48 rounded-md border border-gray-700/80 bg-[#222634] py-1 shadow-2xl text-xs text-gray-200"
+                className="absolute left-0 top-8 z-50 w-44 rounded-md border border-gray-700/80 bg-[#222634] py-1 shadow-2xl text-xs text-gray-200"
               >
                 <button
                   type="button"
@@ -277,7 +266,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-[#2C3142] flex justify-between cursor-pointer"
                 >
-                  <span>Details Panel</span>
+                  <span>Inspector</span>
                   <span className="text-[#9E93ED]">{inspectorOpen ? 'On' : 'Off'}</span>
                 </button>
                 <button
@@ -288,7 +277,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-[#2C3142] flex justify-between cursor-pointer"
                 >
-                  <span>Safe Area Guides</span>
+                  <span>Safe Guides</span>
                   <span className="text-[#9E93ED]">{showSafeAreas ? 'On' : 'Off'}</span>
                 </button>
                 <button
@@ -305,21 +294,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenHelp}
-            className="px-2.5 py-1 rounded-md hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
-          >
-            Help
-          </button>
         </nav>
 
         <button
           type="button"
           onClick={() => void saveNow()}
-          title="Save now"
-          className="hidden lg:flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-200 transition-colors px-2 py-1 rounded-md hover:bg-[#1B1E29] cursor-pointer whitespace-nowrap"
+          title={saveStatus === 'saved' ? 'Saved' : 'Save now'}
+          className="hidden lg:flex items-center gap-1 text-xs text-gray-400 hover:text-gray-200 transition-colors px-2 py-1 rounded-md hover:bg-[#1B1E29] cursor-pointer whitespace-nowrap"
         >
           {saveStatus === 'saving' ? (
             <Save className="w-3.5 h-3.5 text-[#9E93ED] animate-spin" />
@@ -334,13 +315,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               }`}
             />
           )}
-          <span>
-            {saveStatus === 'saving'
-              ? 'Saving...'
-              : saveStatus === 'unsaved'
-              ? 'Unsaved'
-              : `Autosaved ${savedTimeLabel}`}
-          </span>
+          <span>{saveStatus === 'saving' ? 'Saving' : saveStatus === 'unsaved' ? 'Unsaved' : 'Saved'}</span>
         </button>
       </div>
 
@@ -364,7 +339,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               }
               if (e.key === 'Escape') setEditingTitle(false);
             }}
-            className="w-48 rounded-md border border-[#7C6EE6] bg-[#1B1E29] px-2.5 py-1 text-center text-xs font-medium text-gray-200 focus:outline-none"
+            className="w-44 rounded-md border border-[#7C6EE6] bg-[#1B1E29] px-2.5 py-1 text-center text-xs font-medium text-gray-200 focus:outline-none"
           />
         ) : (
           <button
@@ -374,7 +349,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               setEditingTitle(true);
             }}
             title="Rename project"
-            className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-gray-200 hover:bg-[#1B1E29] transition-colors truncate max-w-[220px] cursor-pointer"
+            className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-gray-200 hover:bg-[#1B1E29] transition-colors truncate max-w-[200px] cursor-pointer"
           >
             <span className="truncate">{project.name}</span>
             <ChevronDown className="w-3.5 h-3.5 text-gray-400 shrink-0" />
@@ -382,27 +357,27 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
       </div>
 
-      {/* Right: Quality, Inspector toggle, Settings, Export */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Right: Quality, Inspector, Settings, Export */}
+      <div className="flex items-center gap-1.5 shrink-0">
         <select
           value={previewQuality}
           onChange={(e) => setPreviewQuality(e.target.value as PreviewQuality)}
-          title="Playback Quality"
-          className="h-8 rounded-md border border-gray-800 bg-[#1B1E29] px-2.5 text-xs font-medium text-gray-200 focus:border-[#7C6EE6] focus:outline-none cursor-pointer"
+          title="Preview Quality"
+          className="h-7 rounded-md border border-gray-800 bg-[#1B1E29] px-2 text-xs text-gray-200 focus:border-[#7C6EE6] focus:outline-none cursor-pointer"
         >
-          <option value="full">Quality: Full</option>
-          <option value="half">Quality: 1/2</option>
-          <option value="quarter">Quality: 1/4</option>
+          <option value="full">Full</option>
+          <option value="half">1/2</option>
+          <option value="quarter">1/4</option>
         </select>
 
         <button
           type="button"
           onClick={() => setInspectorOpen(!inspectorOpen)}
-          title={inspectorOpen ? 'Hide Details Panel' : 'Show Details Panel'}
-          className={`h-8 w-8 rounded-md flex items-center justify-center border transition-colors cursor-pointer ${
+          title={inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}
+          className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
             inspectorOpen
-              ? 'border-[#7C6EE6]/50 bg-[#7C6EE6]/18 text-[#B5ABFA]'
-              : 'border-transparent text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200'
+              ? 'bg-[#7C6EE6]/20 text-[#B5ABFA]'
+              : 'text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200'
           }`}
         >
           <PanelRight className="w-4 h-4" />
@@ -411,8 +386,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
-          title="Settings & Shortcuts"
-          className="h-8 w-8 rounded-md flex items-center justify-center text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
+          title="Settings"
+          className="h-7 w-7 rounded-md flex items-center justify-center text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
         >
           <Settings className="w-4 h-4" />
         </button>
@@ -420,8 +395,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenHelp}
-          title="Help & Shortcuts"
-          className="h-8 w-8 rounded-md items-center justify-center text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer hidden xl:inline-flex"
+          title="Shortcuts"
+          className="h-7 w-7 rounded-md items-center justify-center text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer hidden xl:inline-flex"
         >
           <HelpCircle className="w-4 h-4" />
         </button>
@@ -433,7 +408,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenExport}
-          className="h-8 rounded-md bg-gradient-to-b from-[#8A7DF0] to-[#7163DC] px-4 text-xs font-semibold text-white border border-white/15 shadow-sm shadow-[#7C6EE6]/30 hover:from-[#9589F5] hover:to-[#7C6EE6] active:translate-y-px transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+          className="h-7 rounded-md bg-gradient-to-b from-[#8A7DF0] to-[#7163DC] px-3.5 text-xs font-semibold text-white border border-white/15 shadow-sm shadow-[#7C6EE6]/30 hover:from-[#9589F5] hover:to-[#7C6EE6] active:translate-y-px transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
         >
           <Download className="w-3.5 h-3.5" />
           <span>Export</span>

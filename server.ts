@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, {type Request, type Response} from 'express';
 import fs from 'fs';
+import http from 'http';
 import net from 'net';
 import path from 'path';
 import {fileURLToPath} from 'url';
@@ -476,6 +477,8 @@ async function startServer(): Promise<void> {
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
@@ -492,14 +495,23 @@ async function startServer(): Promise<void> {
       }
     });
   } else {
+    process.env.DISABLE_HMR = 'true';
     const vite = await createViteServer({
-      server: {middlewareMode: true},
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: {
+          server: httpServer,
+        },
+        allowedHosts: true,
+        watch: null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, HOST, () => {
+  httpServer.listen(PORT, HOST, () => {
     console.log(`TOUCH CUT server running at http://${HOST}:${PORT}`);
   });
 }

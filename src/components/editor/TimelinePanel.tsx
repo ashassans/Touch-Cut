@@ -9,10 +9,14 @@ import {
   Lock,
   Magnet,
   Maximize2,
+  Pause,
+  Play,
   Plus,
   Redo2,
   Scissors,
   Snowflake,
+  StepBack,
+  StepForward,
   Trash2,
   Undo2,
   Unlink,
@@ -26,9 +30,9 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {useEditorStore} from '../../store/editorStore';
 import type {ClipKeyframe, TimelineClip, TimelineTrack, TrackType, TransitionType} from '../../types/editor';
 import {TRANSITION_LIBRARY} from '../../utils/presets';
-import {formatDuration} from '../../utils/timecode';
+import {formatDuration, formatTimecode} from '../../utils/timecode';
 
-const TRACK_HEADER_WIDTH = 136;
+const TRACK_HEADER_WIDTH = 122;
 
 export const TimelinePanel: React.FC = () => {
   const project = useEditorStore((s) => s.project);
@@ -72,6 +76,9 @@ export const TimelinePanel: React.FC = () => {
   const deleteTrack = useEditorStore((s) => s.deleteTrack);
   const addMarkerAtPlayhead = useEditorStore((s) => s.addMarkerAtPlayhead);
   const deleteMarker = useEditorStore((s) => s.deleteMarker);
+  const masterVolume = useEditorStore((s) => s.masterVolume);
+  const isMuted = useEditorStore((s) => s.isMuted);
+  const setIsMuted = useEditorStore((s) => s.setIsMuted);
 
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const trackHeadersRef = useRef<HTMLDivElement | null>(null);
@@ -362,9 +369,10 @@ export const TimelinePanel: React.FC = () => {
         className="absolute -top-1 left-0 right-0 h-2 cursor-ns-resize z-40 hover:bg-[#7C6EE6]/40 transition-colors"
       />
 
-      {/* Slim CapCut-Style Timeline Toolbar */}
-      <div className="h-10 shrink-0 border-b border-gray-800 bg-[#13151C] px-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-1">
+      {/* Unified CapCut-Style Action + Playback Bar */}
+      <div className="h-10 shrink-0 border-b border-gray-800 bg-[#13151C] px-3 flex items-center justify-between gap-2">
+        {/* Left: Edit Tools */}
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             disabled={undoStack.length === 0}
@@ -384,7 +392,7 @@ export const TimelinePanel: React.FC = () => {
             <Redo2 className="w-4 h-4" />
           </button>
 
-          <div className="h-4 w-px bg-gray-800 mx-1.5" />
+          <div className="h-4 w-px bg-gray-800 mx-1" />
 
           <button
             type="button"
@@ -417,7 +425,7 @@ export const TimelinePanel: React.FC = () => {
             disabled={selectedClipIds.length === 0}
             onClick={freezeFrameSelectedClip}
             title="Freeze Frame"
-            className="p-1.5 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 disabled:opacity-30 transition-colors cursor-pointer"
+            className="p-1.5 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 disabled:opacity-30 transition-colors cursor-pointer hidden xl:inline-flex"
           >
             <Snowflake className="w-4 h-4" />
           </button>
@@ -425,7 +433,7 @@ export const TimelinePanel: React.FC = () => {
             type="button"
             onClick={() => addMarkerAtPlayhead()}
             title="Add Marker"
-            className="p-1.5 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-amber-400 transition-colors cursor-pointer"
+            className="p-1.5 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-amber-400 transition-colors cursor-pointer hidden xl:inline-flex"
           >
             <Bookmark className="w-4 h-4" />
           </button>
@@ -435,7 +443,7 @@ export const TimelinePanel: React.FC = () => {
               type="button"
               onClick={() => setShowAddTrackMenu(!showAddTrackMenu)}
               title="Add Track"
-              className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-gray-300 bg-[#1B1E29] border border-gray-800 hover:border-[#7C6EE6] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-300 bg-[#1B1E29] border border-gray-800 hover:border-[#7C6EE6] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 text-[#8C7FF0]" />
               <span>Track</span>
@@ -463,8 +471,63 @@ export const TimelinePanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Snap & Zoom */}
+        {/* Center: CapCut Playback Transport + Timecode */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (isPlaying) setIsPlaying(false);
+              setCurrentTime(Math.max(0, currentTime - 1 / project.fps));
+            }}
+            title="Previous frame"
+            className="p-1 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
+          >
+            <StepBack className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsPlaying(!isPlaying)}
+            title="Play / Pause (Space)"
+            className="w-7 h-7 rounded-full bg-[#7C6EE6] text-white hover:bg-[#8C7FF0] flex items-center justify-center transition-colors cursor-pointer shadow-sm shadow-[#7C6EE6]/30"
+          >
+            {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isPlaying) setIsPlaying(false);
+              setCurrentTime(currentTime + 1 / project.fps);
+            }}
+            title="Next frame"
+            className="p-1 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
+          >
+            <StepForward className="w-4 h-4" />
+          </button>
+
+          <div className="flex items-center gap-1 text-xs font-mono-tabular ml-1">
+            <span className="text-gray-200 font-medium">{formatTimecode(currentTime, project.fps)}</span>
+            <span className="text-gray-600">/</span>
+            <span className="text-gray-400">{formatTimecode(Math.max(0.5, maxClipEnd), project.fps)}</span>
+          </div>
+        </div>
+
+        {/* Right: Audio Mute, Snap & Zoom */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsMuted(!isMuted)}
+            title={isMuted ? 'Unmute preview' : 'Mute preview'}
+            className="p-1.5 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
+          >
+            {isMuted || masterVolume === 0 ? (
+              <VolumeX className="w-4 h-4 text-rose-400" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => setMagneticSnap(!magneticSnap)}
@@ -478,7 +541,7 @@ export const TimelinePanel: React.FC = () => {
             <Magnet className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setZoomPxPerSec(zoomPxPerSec - 10)}
@@ -507,7 +570,7 @@ export const TimelinePanel: React.FC = () => {
             <button
               type="button"
               onClick={handleZoomToFit}
-              title="Fit timeline to screen"
+              title="Fit timeline"
               className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-300 bg-[#1B1E29] border border-gray-800 hover:border-[#7C6EE6] hover:text-white transition-colors cursor-pointer"
             >
               <Maximize2 className="w-3 h-3" />
@@ -1001,10 +1064,10 @@ export const TimelinePanel: React.FC = () => {
 
             <div
               style={{left: currentTime * zoomPxPerSec}}
-              className="pointer-events-none absolute top-0 bottom-0 w-[3px] -ml-[1.5px] bg-[#60A5FA] shadow-[0_0_8px_rgba(96,165,250,0.55)] z-30"
+              className="pointer-events-none absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-[#E5E7EB] shadow-[0_0_8px_rgba(255,255,255,0.28)] z-30"
             >
-              <div className="w-3.5 h-3.5 -ml-[5.5px] bg-[#60A5FA] border border-white/80 rounded-t-sm rounded-b-md shadow-md flex items-center justify-center">
-                <div className="w-1 h-1.5 rounded-full bg-white/90" />
+              <div className="w-3 h-4 -ml-[5px] bg-[#E5E7EB] border border-[#7C6EE6] rounded-full shadow-md flex items-center justify-center">
+                <div className="w-0.5 h-1.5 rounded-full bg-[#7C6EE6]" />
               </div>
             </div>
           </div>

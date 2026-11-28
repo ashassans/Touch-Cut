@@ -108,23 +108,26 @@ export const EditorWorkspace: React.FC = () => {
   if (!project) return null;
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#090A0F] text-gray-200 overflow-hidden">
-      <TopBar
-        onOpenExport={() => setExportOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenHelp={() => setHelpOpen(true)}
-      />
+    <div className="h-screen w-screen flex bg-[#090A0F] text-gray-200 overflow-hidden">
+      {/* Full-Height CapCut-Style Left Navigation Rail */}
+      <LeftSidebarRail />
 
-      {/* Upper Workspace: Left Rail + Contextual Drawer + Center Preview + Docked Right Inspector */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <LeftSidebarRail />
-        <AssetDrawer />
-        <PreviewStage />
-        <PropertiesInspector />
+      {/* Right Workspace Column: TopBar + Upper Canvas/Drawers + Timeline */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
+        <TopBar
+          onOpenExport={() => setExportOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenHelp={() => setHelpOpen(true)}
+        />
+
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <AssetDrawer />
+          <PreviewStage />
+          <PropertiesInspector />
+        </div>
+
+        <TimelinePanel />
       </div>
-
-      {/* Bottom Multi-Track Timeline */}
-      <TimelinePanel />
 
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
       <SettingsShortcutsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

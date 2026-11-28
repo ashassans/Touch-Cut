@@ -64,6 +64,7 @@ interface EditorState {
   clipboardClips: TimelineClip[];
 
   activeSidebarSection: SidebarSection;
+  drawerOpen: boolean;
   inspectorOpen: boolean;
   previewQuality: PreviewQuality;
   showSafeAreas: boolean;
@@ -107,6 +108,7 @@ interface EditorState {
 
   // UI & transport controls
   setSidebarSection: (section: SidebarSection) => void;
+  setDrawerOpen: (open: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
   setPreviewQuality: (q: PreviewQuality) => void;
   setShowSafeAreas: (show: boolean) => void;
@@ -217,6 +219,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   clipboardClips: [],
 
   activeSidebarSection: 'media',
+  drawerOpen: true,
   inspectorOpen: true,
   previewQuality: 'full',
   showSafeAreas: false,
@@ -396,7 +399,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   openConfirm: (dialog) => set({confirmDialog: dialog}),
   closeConfirm: () => set({confirmDialog: null}),
 
-  setSidebarSection: (activeSidebarSection) => set({activeSidebarSection}),
+  setSidebarSection: (activeSidebarSection) => set({activeSidebarSection, drawerOpen: true}),
+  setDrawerOpen: (drawerOpen) => set({drawerOpen}),
   setInspectorOpen: (inspectorOpen) => set({inspectorOpen}),
   setPreviewQuality: (previewQuality) => set({previewQuality}),
   setShowSafeAreas: (showSafeAreas) => set({showSafeAreas}),

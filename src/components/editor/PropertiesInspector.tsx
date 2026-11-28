@@ -1,13 +1,17 @@
 import {
+  ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
   Diamond,
   Layers,
+  Palette,
   RotateCcw,
   Scan,
   Scissors,
+  Sliders,
   SlidersHorizontal,
   Snowflake,
+  Type as TypeIcon,
   Unlink,
   Volume2,
 } from 'lucide-react';
@@ -218,7 +222,7 @@ export const PropertiesInspector: React.FC = () => {
 
   const [videoTab, setVideoTab] = useState<'basic' | 'crop' | 'color' | 'audio' | 'transition'>('basic');
 
-  if (!inspectorOpen || !project) return null;
+  if (!project) return null;
 
   const clip: TimelineClip | undefined = clips.find((c) => c.id === selectedClipIds[0]);
   const clipLocalTime = clip ? Math.max(0, Math.min(clip.duration, currentTime - clip.startTime)) : 0;
@@ -466,33 +470,148 @@ export const PropertiesInspector: React.FC = () => {
     );
   };
 
+  const railItems: Array<{
+    id: string;
+    label: string;
+    icon: React.ComponentType<{className?: string}>;
+    active: boolean;
+    onClick: () => void;
+  }> = !clip
+    ? [
+        {
+          id: 'canvas',
+          label: 'Canvas',
+          icon: SlidersHorizontal,
+          active: inspectorOpen,
+          onClick: () => setInspectorOpen(!inspectorOpen),
+        },
+      ]
+    : clip.kind === 'audio'
+    ? [
+        {
+          id: 'audio',
+          label: 'Audio',
+          icon: Volume2,
+          active: inspectorOpen,
+          onClick: () => setInspectorOpen(!inspectorOpen),
+        },
+      ]
+    : clip.kind === 'text'
+    ? [
+        {
+          id: 'text',
+          label: 'Text',
+          icon: TypeIcon,
+          active: inspectorOpen,
+          onClick: () => setInspectorOpen(!inspectorOpen),
+        },
+      ]
+    : clip.kind === 'adjustment'
+    ? [
+        {
+          id: 'adjust',
+          label: 'Adjust',
+          icon: Sliders,
+          active: inspectorOpen,
+          onClick: () => setInspectorOpen(!inspectorOpen),
+        },
+      ]
+    : [
+        {
+          id: 'basic',
+          label: 'Basic',
+          icon: SlidersHorizontal,
+          active: inspectorOpen && videoTab === 'basic',
+          onClick: () => {
+            if (inspectorOpen && videoTab === 'basic') setInspectorOpen(false);
+            else {
+              setVideoTab('basic');
+              setInspectorOpen(true);
+            }
+          },
+        },
+        {
+          id: 'crop',
+          label: 'Mask',
+          icon: Scan,
+          active: inspectorOpen && videoTab === 'crop',
+          onClick: () => {
+            if (inspectorOpen && videoTab === 'crop') setInspectorOpen(false);
+            else {
+              setVideoTab('crop');
+              setInspectorOpen(true);
+            }
+          },
+        },
+        {
+          id: 'color',
+          label: 'Color',
+          icon: Palette,
+          active: inspectorOpen && videoTab === 'color',
+          onClick: () => {
+            if (inspectorOpen && videoTab === 'color') setInspectorOpen(false);
+            else {
+              setVideoTab('color');
+              setInspectorOpen(true);
+            }
+          },
+        },
+        ...(clip.kind === 'video'
+          ? [
+              {
+                id: 'audio',
+                label: 'Audio',
+                icon: Volume2,
+                active: inspectorOpen && videoTab === 'audio',
+                onClick: () => {
+                  if (inspectorOpen && videoTab === 'audio') setInspectorOpen(false);
+                  else {
+                    setVideoTab('audio');
+                    setInspectorOpen(true);
+                  }
+                },
+              },
+            ]
+          : []),
+        {
+          id: 'transition',
+          label: 'Trans',
+          icon: ArrowLeftRight,
+          active: inspectorOpen && videoTab === 'transition',
+          onClick: () => {
+            if (inspectorOpen && videoTab === 'transition') setInspectorOpen(false);
+            else {
+              setVideoTab('transition');
+              setInspectorOpen(true);
+            }
+          },
+        },
+      ];
+
   return (
-    <aside className="w-[280px] xl:w-[300px] shrink-0 border-l border-gray-800 bg-[#13151C] flex flex-col min-h-0 select-none">
-      {/* Header */}
-      <div className="h-10 shrink-0 px-4 border-b border-gray-800 flex items-center justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          <SlidersHorizontal className="w-4 h-4 text-[#8C7FF0] shrink-0" />
-          <span className="font-display text-sm font-semibold text-gray-200 truncate">
-            {clip ? clip.name : 'Details'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setInspectorOpen(false)}
-          title="Collapse Panel"
-          className="p-1 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
+    <div className="flex shrink-0 min-h-0 select-none">
+      {inspectorOpen && (
+        <aside className="w-[260px] xl:w-[280px] shrink-0 border-l border-gray-800 bg-[#13151C] flex flex-col min-h-0">
+          {/* Header */}
+          <div className="h-10 shrink-0 px-3.5 border-b border-gray-800 flex items-center justify-between">
+            <span className="font-display text-sm font-semibold text-gray-200 truncate">
+              {clip ? clip.name : 'Canvas'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setInspectorOpen(false)}
+              title="Collapse Panel"
+              className="p-1 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200 transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
 
       {!clip ? (
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          <div className="rounded-md border border-gray-800 bg-[#1B1E29] p-4 space-y-3.5">
-            <h3 className="font-display text-sm font-semibold text-gray-200">Canvas & Output</h3>
-
+        <div className="flex-1 overflow-y-auto p-3.5">
+          <div className="rounded-md border border-gray-800 bg-[#1B1E29] p-3.5 space-y-3">
             {/* Resolution Preset Card */}
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <label className="block text-xs text-gray-400">Resolution</label>
               <select
                 value={project.aspectRatio}
@@ -517,9 +636,9 @@ export const PropertiesInspector: React.FC = () => {
             </div>
 
             {/* Width & Height Input Cards */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <label className="block text-xs text-gray-400">Width (px)</label>
+                <label className="block text-xs text-gray-400">Width</label>
                 <input
                   type="number"
                   min={240}
@@ -534,7 +653,7 @@ export const PropertiesInspector: React.FC = () => {
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs text-gray-400">Height (px)</label>
+                <label className="block text-xs text-gray-400">Height</label>
                 <input
                   type="number"
                   min={240}
@@ -551,7 +670,7 @@ export const PropertiesInspector: React.FC = () => {
             </div>
 
             {/* Frame Rate Dropdown Card */}
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <label className="block text-xs text-gray-400">Frame Rate</label>
               <select
                 value={project.fps}
@@ -566,10 +685,6 @@ export const PropertiesInspector: React.FC = () => {
               </select>
             </div>
           </div>
-
-          <p className="text-xs text-gray-400 leading-relaxed">
-            Select any video, image, text, sticker, or audio clip on the timeline to inspect and adjust its properties here.
-          </p>
         </div>
       ) : clip.kind === 'audio' ? (
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
@@ -1023,33 +1138,7 @@ export const PropertiesInspector: React.FC = () => {
       ) : (
         /* Video / Image / Sticker Inspector */
         <div className="flex-1 flex flex-col min-h-0">
-          {/* Sub-Tabs */}
-          <div className="px-2 pt-1.5 border-b border-gray-800 flex items-center justify-between">
-            {(
-              [
-                {id: 'basic', label: 'Transform'},
-                {id: 'crop', label: 'Mask'},
-                {id: 'color', label: 'Color'},
-                ...(clip.kind === 'video' ? [{id: 'audio', label: 'Audio'} as const] : []),
-                {id: 'transition', label: 'Trans'},
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setVideoTab(tab.id)}
-                className={`flex-1 px-1 py-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap text-center cursor-pointer ${
-                  videoTab === tab.id
-                    ? 'border-[#7C6EE6] text-gray-200'
-                    : 'border-transparent text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
             {videoTab === 'basic' && (
               <>
                 <div className="flex items-center justify-between">
@@ -1520,6 +1609,31 @@ export const PropertiesInspector: React.FC = () => {
           </div>
         </div>
       )}
-    </aside>
+        </aside>
+      )}
+
+      {/* CapCut-Style Far-Right Compact Tool Rail */}
+      <div className="w-[58px] shrink-0 border-l border-gray-800 bg-[#13151C] py-2 px-1 flex flex-col items-center gap-1">
+        {railItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              title={item.label}
+              className={`w-full py-2 rounded-md flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                item.active
+                  ? 'bg-[#7C6EE6]/20 text-white'
+                  : 'text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${item.active ? 'text-[#A297F2]' : ''}`} />
+              <span className="text-[10px] font-medium leading-tight">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 };

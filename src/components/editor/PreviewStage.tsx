@@ -3,15 +3,7 @@ import {
   Grid2x2,
   Maximize2,
   Minimize2,
-  Pause,
-  Play,
-  SkipBack,
-  SkipForward,
-  StepBack,
-  StepForward,
   Upload,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {audioEngine} from '../../engine/audioEngine';
@@ -24,7 +16,6 @@ import {
   upsertKeyframeInList,
 } from '../../utils/keyframes';
 import {RESOLUTION_PRESETS} from '../../utils/presets';
-import {formatTimecode} from '../../utils/timecode';
 
 export const PreviewStage: React.FC = () => {
   const project = useEditorStore((s) => s.project);
@@ -36,14 +27,10 @@ export const PreviewStage: React.FC = () => {
   const showSafeAreas = useEditorStore((s) => s.showSafeAreas);
   const currentTime = useEditorStore((s) => s.currentTime);
   const isPlaying = useEditorStore((s) => s.isPlaying);
-  const masterVolume = useEditorStore((s) => s.masterVolume);
-  const isMuted = useEditorStore((s) => s.isMuted);
 
   const setCurrentTime = useEditorStore((s) => s.setCurrentTime);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
   const setShowSafeAreas = useEditorStore((s) => s.setShowSafeAreas);
-  const setMasterVolume = useEditorStore((s) => s.setMasterVolume);
-  const setIsMuted = useEditorStore((s) => s.setIsMuted);
   const updateProjectMeta = useEditorStore((s) => s.updateProjectMeta);
   const updateClip = useEditorStore((s) => s.updateClip);
   const captureSnapshot = useEditorStore((s) => s.captureSnapshot);
@@ -447,29 +434,23 @@ export const PreviewStage: React.FC = () => {
   return (
     <section
       ref={stageContainerRef}
-      className="flex-1 min-w-0 bg-[#090A0F] flex flex-col justify-between select-none"
+      className="flex-1 min-w-0 bg-[#090A0F] flex flex-col justify-between select-none relative"
     >
-      {/* Top Preview Strip */}
-      <div className="h-10 shrink-0 px-4 bg-[#13151C] flex items-center justify-between gap-4 border-b border-gray-800">
-        <div className="flex items-center gap-2 text-xs text-gray-400 font-mono-tabular">
-          <span className="text-gray-200 font-medium">{project.width}×{project.height}</span>
-          <span aria-hidden="true">·</span>
-          <span>{project.fps} FPS</span>
-        </div>
+      {/* Floating Top Overlay Controls (CapCut style) */}
+      <div className="px-3 pt-2.5 flex items-center justify-between gap-2 shrink-0">
+        <select
+          value={project.aspectRatio}
+          onChange={(e) => handleAspectChange(e.target.value as AspectRatioPreset)}
+          title="Ratio"
+          className="h-7 rounded-md border border-gray-800 bg-[#13151C] px-2.5 text-xs font-medium text-gray-200 hover:border-[#7C6EE6] focus:border-[#7C6EE6] focus:outline-none cursor-pointer"
+        >
+          <option value="16:9">Ratio · 16:9</option>
+          <option value="9:16">Ratio · 9:16</option>
+          <option value="1:1">Ratio · 1:1</option>
+          <option value="custom">Ratio · Custom</option>
+        </select>
 
-        <div className="flex items-center gap-1.5">
-          <select
-            value={project.aspectRatio}
-            onChange={(e) => handleAspectChange(e.target.value as AspectRatioPreset)}
-            title="Ratio"
-            className="h-7 rounded-md border border-gray-800 bg-[#1B1E29] px-2.5 text-xs text-gray-200 focus:border-[#7C6EE6] focus:outline-none cursor-pointer"
-          >
-            <option value="16:9">16:9</option>
-            <option value="9:16">9:16</option>
-            <option value="1:1">1:1</option>
-            <option value="custom">Custom</option>
-          </select>
-
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowSafeAreas(!showSafeAreas)}
@@ -477,34 +458,34 @@ export const PreviewStage: React.FC = () => {
             className={`p-1.5 rounded-md transition-colors cursor-pointer ${
               showSafeAreas
                 ? 'bg-[#7C6EE6]/20 text-[#A297F2]'
-                : 'text-white/80 hover:bg-[#1B1E29] hover:text-gray-300'
+                : 'text-gray-400 hover:bg-[#13151C] hover:text-gray-200'
             }`}
           >
-            <Grid2x2 className="w-5 h-5" />
+            <Grid2x2 className="w-4 h-4" />
           </button>
 
           <button
             type="button"
             onClick={handleSnapshot}
             title="Capture Frame"
-            className="p-1.5 rounded-md text-white/80 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
+            className="p-1.5 rounded-md text-gray-400 hover:bg-[#13151C] hover:text-gray-200 transition-colors cursor-pointer"
           >
-            <Camera className="w-5 h-5" />
+            <Camera className="w-4 h-4" />
           </button>
 
           <button
             type="button"
             onClick={() => void handleToggleFullscreen()}
             title="Fullscreen"
-            className="p-1.5 rounded-md text-white/80 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
+            className="p-1.5 rounded-md text-gray-400 hover:bg-[#13151C] hover:text-gray-200 transition-colors cursor-pointer"
           >
-            {isFullscreen ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
       {/* Main Canvas Stage */}
-      <div className="flex-1 min-h-0 p-4 flex items-center justify-center relative overflow-hidden">
+      <div className="flex-1 min-h-0 px-4 py-2 flex items-center justify-center relative overflow-hidden">
         <div
           className="relative max-w-full max-h-full rounded-md overflow-hidden border border-gray-800 bg-black shadow-2xl flex items-center justify-center"
           style={{aspectRatio: `${project.width} / ${project.height}`}}
@@ -523,16 +504,16 @@ export const PreviewStage: React.FC = () => {
           />
 
           {clips.length === 0 && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center gap-2 opacity-70">
-              <Upload className="w-6 h-6 text-[#8C7FF0]" />
-              <span className="text-xs text-gray-400">Drag media to timeline</span>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center gap-1.5 opacity-60">
+              <Upload className="w-5 h-5 text-[#8C7FF0]" />
+              <span className="text-xs text-gray-400">Add media to timeline</span>
             </div>
           )}
         </div>
       </div>
 
-      {/* Scrub Slider & Transport Controls */}
-      <div className="shrink-0 border-t border-gray-800 bg-[#13151C] px-4 py-2.5 space-y-2">
+      {/* Slim Bottom Scrub Bar */}
+      <div className="shrink-0 px-4 pb-2 pt-0.5">
         <input
           type="range"
           min={0}
@@ -546,97 +527,6 @@ export const PreviewStage: React.FC = () => {
           className="tc-slider w-full"
           aria-label="Timeline scrub bar"
         />
-
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-mono-tabular">
-            <span className="text-[#A297F2] font-semibold">
-              {formatTimecode(currentTime, project.fps)}
-            </span>
-            <span className="text-gray-600">/</span>
-            <span className="text-gray-400">{formatTimecode(totalTimelineDuration, project.fps)}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (isPlaying) setIsPlaying(false);
-                setCurrentTime(0);
-              }}
-              title="Jump to start (Home)"
-              className="p-1.5 rounded-md text-white/85 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
-            >
-              <SkipBack className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isPlaying) setIsPlaying(false);
-                setCurrentTime(Math.max(0, currentTime - frameStep));
-              }}
-              title="Previous frame"
-              className="p-1.5 rounded-md text-white/85 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
-            >
-              <StepBack className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPlaying(!isPlaying)}
-              title="Play / Pause (Space)"
-              className="w-9 h-9 rounded-full bg-[#7C6EE6] text-white hover:bg-[#8C7FF0] hover:text-gray-100 shadow-sm shadow-[#7C6EE6]/25 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isPlaying) setIsPlaying(false);
-                setCurrentTime(currentTime + frameStep);
-              }}
-              title="Next frame"
-              className="p-1.5 rounded-md text-white/85 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
-            >
-              <StepForward className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isPlaying) setIsPlaying(false);
-                const end = clips.reduce((acc, c) => Math.max(acc, c.startTime + c.duration), 0);
-                setCurrentTime(end);
-              }}
-              title="Jump to end"
-              className="p-1.5 rounded-md text-white/85 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
-            >
-              <SkipForward className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsMuted(!isMuted)}
-              title={isMuted ? 'Unmute' : 'Mute'}
-              className="p-1.5 rounded-md text-white/85 hover:bg-[#1B1E29] hover:text-gray-300 transition-colors cursor-pointer"
-            >
-              {isMuted || masterVolume === 0 ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5" />}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={isMuted ? 0 : masterVolume}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (isMuted && v > 0) setIsMuted(false);
-                setMasterVolume(v);
-              }}
-              className="tc-slider w-20"
-              aria-label="Preview volume"
-            />
-          </div>
-        </div>
       </div>
     </section>
   );

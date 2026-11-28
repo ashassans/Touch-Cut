@@ -1,4 +1,6 @@
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileAudio,
   FileText,
@@ -39,6 +41,8 @@ import {StockElementsPanel} from './StockElementsPanel';
 
 export const AssetDrawer: React.FC = () => {
   const section = useEditorStore((s) => s.activeSidebarSection);
+  const drawerOpen = useEditorStore((s) => s.drawerOpen);
+  const setDrawerOpen = useEditorStore((s) => s.setDrawerOpen);
   const project = useEditorStore((s) => s.project);
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
   const thumbnails = useEditorStore((s) => s.thumbnails);
@@ -203,22 +207,22 @@ export const AssetDrawer: React.FC = () => {
       onDrop={handleDrop}
     >
       {/* Top Search & Upload */}
-      <div className="p-4 space-y-3 border-b border-gray-800">
+      <div className="p-3.5 space-y-2.5 border-b border-gray-800">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-sm font-semibold text-gray-200">Project Media</h2>
+          <h2 className="font-display text-sm font-semibold text-gray-200">Media</h2>
           <button
             type="button"
             onClick={async () => {
               const removed = await deleteUnusedMedia();
               pushToast({
                 type: 'info',
-                title: removed > 0 ? `Removed ${removed} unused asset${removed > 1 ? 's' : ''}` : 'No unused media found',
+                title: removed > 0 ? `Removed ${removed} unused` : 'No unused media',
               });
             }}
-            title="Delete imported media not placed on timeline"
-            className="text-xs text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
+            title="Delete unused media"
+            className="p-1 rounded-md text-gray-400 hover:bg-[#1B1E29] hover:text-rose-400 transition-colors cursor-pointer"
           >
-            Clean Unused
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -296,14 +300,11 @@ export const AssetDrawer: React.FC = () => {
         {filteredMedia.length === 0 ? (
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="h-full min-h-[140px] rounded-md border border-dashed border-gray-700 bg-[#1B1E29]/60 p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#7C6EE6] transition-colors"
+            className="h-36 rounded-md border border-dashed border-gray-700 bg-[#1B1E29]/60 p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#7C6EE6] transition-colors"
           >
-            <Upload className="w-6 h-6 text-[#8C7FF0] mb-2" />
-            <p className="text-xs font-semibold text-gray-200">
-              {mediaAssets.length === 0 ? 'Import Media' : 'No matching media'}
-            </p>
-            <p className="mt-1 text-xs text-gray-400">
-              Drop video, photo, or audio
+            <Upload className="w-5 h-5 text-[#8C7FF0] mb-1.5" />
+            <p className="text-xs font-medium text-gray-200">
+              {mediaAssets.length === 0 ? 'Upload' : 'No matches'}
             </p>
           </div>
         ) : viewMode === 'grid' ? (
@@ -534,13 +535,8 @@ export const AssetDrawer: React.FC = () => {
   const renderAudioSection = () => {
     const audioAssets = mediaAssets.filter((m) => m.type === 'audio');
     return (
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        <div>
-          <h2 className="font-display text-sm font-semibold text-gray-200">Audio & Voice-Over</h2>
-          <p className="mt-1 text-xs text-gray-400">
-            Record microphone voice-overs, import music, or generate sound effects.
-          </p>
-        </div>
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+        <h2 className="font-display text-sm font-semibold text-gray-200">Audio</h2>
 
         {/* Voice-Over Recorder */}
         <div className="rounded-md border border-gray-800 bg-[#1B1E29] p-3.5 space-y-2.5">
@@ -608,9 +604,9 @@ export const AssetDrawer: React.FC = () => {
 
         {/* Project Audio Files */}
         <div className="space-y-2">
-          <h3 className="text-xs font-semibold text-gray-300">Imported Audio ({audioAssets.length})</h3>
+          <h3 className="text-xs font-semibold text-gray-300">Imported ({audioAssets.length})</h3>
           {audioAssets.length === 0 ? (
-            <p className="text-xs text-gray-400">No imported audio files yet. Upload MP3, WAV, or AAC in Media.</p>
+            <p className="text-xs text-gray-500">No audio files</p>
           ) : (
             <div className="space-y-1.5">
               {audioAssets.map((a) => (
@@ -678,13 +674,8 @@ export const AssetDrawer: React.FC = () => {
   };
 
   const renderTextSection = () => (
-    <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-      <div>
-        <h2 className="font-display text-sm font-semibold text-gray-200">Text & Subtitles</h2>
-        <p className="mt-1 text-xs text-gray-400">
-          Add editable titles or import/export timed .SRT subtitles (supports Bengali & English).
-        </p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <h2 className="font-display text-sm font-semibold text-gray-200">Text</h2>
 
       <input
         ref={srtInputRef}
@@ -807,11 +798,8 @@ export const AssetDrawer: React.FC = () => {
   };
 
   const renderStickersSection = () => (
-    <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-      <div>
-        <h2 className="font-display text-sm font-semibold text-gray-200">Stickers & Graphics</h2>
-        <p className="mt-1 text-xs text-gray-400">Click any sticker to place it on your video.</p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <h2 className="font-display text-sm font-semibold text-gray-200">Stickers</h2>
       <div className="grid grid-cols-2 gap-2.5">
         {STICKER_ITEMS.map((st) => (
           <button
@@ -833,13 +821,8 @@ export const AssetDrawer: React.FC = () => {
   );
 
   const renderTransitionsSection = () => (
-    <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-      <div>
-        <h2 className="font-display text-sm font-semibold text-gray-200">Transitions</h2>
-        <p className="mt-1 text-xs text-gray-400">
-          Select a timeline clip and choose where to apply the transition.
-        </p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <h2 className="font-display text-sm font-semibold text-gray-200">Transitions</h2>
 
       <div className="rounded-md border border-gray-800 bg-[#1B1E29] p-3 space-y-2.5">
         <div className="flex items-center gap-1">
@@ -888,13 +871,8 @@ export const AssetDrawer: React.FC = () => {
   );
 
   const renderEffectsSection = () => (
-    <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-      <div>
-        <h2 className="font-display text-sm font-semibold text-gray-200">Visual Effects</h2>
-        <p className="mt-1 text-xs text-gray-400">
-          {selectedClip ? `Applies to "${selectedClip.name}"` : 'Select a visual clip or add an Adjustment Layer.'}
-        </p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <h2 className="font-display text-sm font-semibold text-gray-200">Effects</h2>
 
       <button
         type="button"
@@ -938,13 +916,8 @@ export const AssetDrawer: React.FC = () => {
   );
 
   const renderFiltersSection = () => (
-    <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-      <div>
-        <h2 className="font-display text-sm font-semibold text-gray-200">Color Filter Presets</h2>
-        <p className="mt-1 text-xs text-gray-400">
-          {selectedClip ? `Applies to "${selectedClip.name}"` : 'Select a visual clip or add an Adjustment Layer.'}
-        </p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <h2 className="font-display text-sm font-semibold text-gray-200">Filters</h2>
 
       <button
         type="button"
@@ -988,13 +961,8 @@ export const AssetDrawer: React.FC = () => {
   );
 
   const renderTemplatesSection = () => (
-    <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-      <div>
-        <h2 className="font-display text-sm font-semibold text-gray-200">Sequence Templates</h2>
-        <p className="mt-1 text-xs text-gray-400">
-          Insert clean title structures ready to pair with your imported footage.
-        </p>
-      </div>
+    <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <h2 className="font-display text-sm font-semibold text-gray-200">Templates</h2>
       <div className="space-y-2">
         {[
           {id: 'cinema-opener', title: 'Cinema Chapter Opener', desc: 'Centered bold headline with subtle backdrop & fade'},
@@ -1015,8 +983,23 @@ export const AssetDrawer: React.FC = () => {
     </div>
   );
 
+  if (!drawerOpen) {
+    return (
+      <div className="relative shrink-0 w-0 z-20">
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          title="Expand panel"
+          className="absolute left-0 top-1/2 -translate-y-1/2 w-4 h-10 rounded-r-md border border-l-0 border-gray-800 bg-[#13151C] text-gray-400 hover:text-white flex items-center justify-center shadow-md cursor-pointer"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <aside className="w-[272px] xl:w-[296px] shrink-0 border-r border-gray-800 bg-[#13151C] flex flex-col min-h-0 select-none">
+    <aside className="relative w-[260px] xl:w-[280px] shrink-0 border-r border-gray-800 bg-[#13151C] flex flex-col min-h-0 select-none">
       {section === 'media' && renderMediaSection()}
       {section === 'stock' && <StockElementsPanel />}
       {section === 'audio' && renderAudioSection()}
@@ -1026,6 +1009,15 @@ export const AssetDrawer: React.FC = () => {
       {section === 'effects' && renderEffectsSection()}
       {section === 'filters' && renderFiltersSection()}
       {section === 'templates' && renderTemplatesSection()}
+
+      <button
+        type="button"
+        onClick={() => setDrawerOpen(false)}
+        title="Collapse panel"
+        className="absolute -right-4 top-1/2 -translate-y-1/2 z-20 w-4 h-10 rounded-r-md border border-l-0 border-gray-800 bg-[#13151C] text-gray-400 hover:text-white flex items-center justify-center shadow-md cursor-pointer"
+      >
+        <ChevronLeft className="w-3.5 h-3.5" />
+      </button>
     </aside>
   );
 };
