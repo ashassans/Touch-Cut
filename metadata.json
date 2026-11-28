@@ -1,0 +1,6 @@
+{
+  "name": "TOUCH CUT",
+  "description": "TOUCH CUT — Create. Edit. Perfect. Professional local-first browser-based desktop video editing software.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": []
+}
