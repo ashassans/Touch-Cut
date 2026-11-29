@@ -370,9 +370,9 @@ export const TimelinePanel: React.FC = () => {
       />
 
       {/* Unified CapCut-Style Action + Playback Bar */}
-      <div className="h-10 shrink-0 border-b border-gray-800 bg-[#13151C] px-3 flex items-center justify-between gap-2">
+      <div className="h-10 shrink-0 border-b border-gray-800 bg-[#13151C] px-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         {/* Left: Edit Tools */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 min-w-0">
           <button
             type="button"
             disabled={undoStack.length === 0}
@@ -472,7 +472,7 @@ export const TimelinePanel: React.FC = () => {
         </div>
 
         {/* Center: CapCut Playback Transport + Timecode */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center justify-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -506,15 +506,15 @@ export const TimelinePanel: React.FC = () => {
             <StepForward className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-1 text-xs font-mono-tabular ml-1">
+          <div className="flex items-center gap-1.5 text-xs font-mono-tabular ml-1">
             <span className="text-gray-200 font-medium">{formatTimecode(currentTime, project.fps)}</span>
-            <span className="text-gray-600">/</span>
+            <span className="text-gray-600">|</span>
             <span className="text-gray-400">{formatTimecode(Math.max(0.5, maxClipEnd), project.fps)}</span>
           </div>
         </div>
 
         {/* Right: Audio Mute, Snap & Zoom */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center justify-end gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setIsMuted(!isMuted)}
@@ -994,13 +994,25 @@ export const TimelinePanel: React.FC = () => {
                           <div
                             onPointerDown={(e) => startClipDrag(e, clip, 'trim-left')}
                             title="Trim start"
-                            className="touch-none absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-[#7E6FFF]/70 z-20"
-                          />
+                            className={`touch-none absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize z-20 flex items-center justify-center transition-opacity ${
+                              isSelected
+                                ? 'bg-[#8C7FF0] opacity-100'
+                                : 'bg-[#8C7FF0]/80 opacity-0 group-hover:opacity-100'
+                            }`}
+                          >
+                            <div className="w-0.5 h-3 rounded-full bg-white/90" />
+                          </div>
                           <div
                             onPointerDown={(e) => startClipDrag(e, clip, 'trim-right')}
                             title="Trim end"
-                            className="touch-none absolute right-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-[#7E6FFF]/70 z-20"
-                          />
+                            className={`touch-none absolute right-0 top-0 bottom-0 w-2.5 cursor-ew-resize z-20 flex items-center justify-center transition-opacity ${
+                              isSelected
+                                ? 'bg-[#8C7FF0] opacity-100'
+                                : 'bg-[#8C7FF0]/80 opacity-0 group-hover:opacity-100'
+                            }`}
+                          >
+                            <div className="w-0.5 h-3 rounded-full bg-white/90" />
+                          </div>
                         </div>
                       );
                     })}
@@ -1066,7 +1078,7 @@ export const TimelinePanel: React.FC = () => {
               style={{left: currentTime * zoomPxPerSec}}
               className="pointer-events-none absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-[#E5E7EB] shadow-[0_0_8px_rgba(255,255,255,0.28)] z-30"
             >
-              <div className="w-3 h-4 -ml-[5px] bg-[#E5E7EB] border border-[#7C6EE6] rounded-full shadow-md flex items-center justify-center">
+              <div className="w-3 h-3.5 -ml-[5px] bg-[#E5E7EB] border border-[#7C6EE6] rounded-t-sm rounded-b-md shadow-md flex items-center justify-center">
                 <div className="w-0.5 h-1.5 rounded-full bg-[#7C6EE6]" />
               </div>
             </div>

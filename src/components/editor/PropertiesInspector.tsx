@@ -1613,7 +1613,7 @@ export const PropertiesInspector: React.FC = () => {
       )}
 
       {/* CapCut-Style Far-Right Compact Tool Rail */}
-      <div className="w-[58px] shrink-0 border-l border-gray-800 bg-[#13151C] py-2 px-1 flex flex-col items-center gap-1">
+      <div className="w-[62px] shrink-0 border-l border-gray-800 bg-[#13151C] py-2 px-1.5 flex flex-col items-center gap-1">
         {railItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -1628,7 +1628,7 @@ export const PropertiesInspector: React.FC = () => {
                   : 'text-gray-400 hover:bg-[#1B1E29] hover:text-gray-200'
               }`}
             >
-              <Icon className={`w-4 h-4 ${item.active ? 'text-[#A297F2]' : ''}`} />
+              <Icon className={`w-5 h-5 ${item.active ? 'text-[#A297F2]' : ''}`} />
               <span className="text-[10px] font-medium leading-tight">{item.label}</span>
             </button>
           );

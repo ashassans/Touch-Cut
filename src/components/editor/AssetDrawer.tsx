@@ -226,38 +226,28 @@ export const AssetDrawer: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search media..."
-              className="w-full h-8 rounded-md border border-gray-800 bg-[#1B1E29] pl-8 pr-2.5 text-xs text-gray-200 placeholder:text-gray-500 focus:border-[#7C6EE6] focus:outline-none transition-colors"
-            />
-          </div>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".mp4,.webm,.mov,.m4v,.jpg,.jpeg,.png,.webp,.mp3,.wav,.aac,.m4a,.ogg,video/*,image/*,audio/*"
-            onChange={(e) => {
-              if (e.target.files) void handleFiles(e.target.files);
-              e.target.value = '';
-            }}
-            className="hidden"
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search media..."
+            className="w-full h-8 rounded-md border border-gray-800 bg-[#1B1E29] pl-8 pr-2.5 text-xs text-gray-200 placeholder:text-gray-500 focus:border-[#7C6EE6] focus:outline-none transition-colors"
           />
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => fileInputRef.current?.click()}
-            className="h-8 flex items-center gap-1.5 rounded-md bg-[#7C6EE6] border border-white/10 px-3 text-xs font-semibold text-white hover:bg-[#8C7FF0] disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{importing ? 'Importing...' : 'Upload'}</span>
-          </button>
         </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept=".mp4,.webm,.mov,.m4v,.jpg,.jpeg,.png,.webp,.mp3,.wav,.aac,.m4a,.ogg,video/*,image/*,audio/*"
+          onChange={(e) => {
+            if (e.target.files) void handleFiles(e.target.files);
+            e.target.value = '';
+          }}
+          className="hidden"
+        />
 
         {/* Filter Tabs */}
         <div className="flex items-center justify-between gap-2">
@@ -296,19 +286,22 @@ export const AssetDrawer: React.FC = () => {
       </div>
 
       {/* Media Grid / List */}
-      <div className="flex-1 overflow-y-auto p-4">
-        {filteredMedia.length === 0 ? (
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="h-36 rounded-md border border-dashed border-gray-700 bg-[#1B1E29]/60 p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#7C6EE6] transition-colors"
-          >
-            <Upload className="w-5 h-5 text-[#8C7FF0] mb-1.5" />
-            <p className="text-xs font-medium text-gray-200">
-              {mediaAssets.length === 0 ? 'Upload' : 'No matches'}
-            </p>
-          </div>
-        ) : viewMode === 'grid' ? (
+      <div className="flex-1 overflow-y-auto p-3.5">
+        {viewMode === 'grid' ? (
           <div className="grid grid-cols-2 gap-2.5">
+            {/* CapCut-style Upload Card Tile */}
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              className="aspect-video rounded-md border border-gray-800 bg-[#1B1E29] hover:border-[#7C6EE6] hover:bg-[#222634] transition-colors flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Upload className="w-4 h-4 text-[#9E93ED]" />
+              <span className="text-xs font-medium text-gray-200">
+                {importing ? 'Importing...' : 'Upload'}
+              </span>
+            </button>
+
             {filteredMedia.map((asset) => {
               const thumbRecord = thumbnails[asset.id];
               const filmstrip = thumbRecord?.filmstripDataUrls ?? [];
@@ -359,8 +352,8 @@ export const AssetDrawer: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Duration badge */}
-                    <span className="absolute bottom-1 right-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-mono-tabular text-gray-200">
+                    {/* Bottom-left duration badge (CapCut style) */}
+                    <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-mono-tabular text-gray-100">
                       {asset.type === 'image' ? 'IMG' : formatDuration(asset.duration)}
                     </span>
 
@@ -390,14 +383,17 @@ export const AssetDrawer: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <div className="px-2.5 py-1.5 flex items-center justify-between gap-1">
-                    <span className="text-xs text-gray-200 truncate" title={asset.name}>
-                      {asset.name}
-                    </span>
-                  </div>
                 </div>
               );
             })}
+          </div>
+        ) : filteredMedia.length === 0 ? (
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            className="h-32 rounded-md border border-dashed border-gray-700 bg-[#1B1E29]/60 p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#7C6EE6] transition-colors"
+          >
+            <Upload className="w-5 h-5 text-[#8C7FF0] mb-1.5" />
+            <p className="text-xs font-medium text-gray-200">Upload</p>
           </div>
         ) : (
           <div className="space-y-1.5">

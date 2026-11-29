@@ -67,7 +67,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="h-11 shrink-0 border-b border-gray-800 bg-[#13151C] px-3.5 flex items-center justify-between gap-3 select-none">
+    <header className="h-11 shrink-0 border-b border-gray-800 bg-[#13151C] px-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 select-none">
       {/* Left: Brand Name + Minimal Menus */}
       <div className="flex items-center gap-2 min-w-0">
         <span className="font-display text-xs font-semibold tracking-wide text-gray-200 whitespace-nowrap">
@@ -358,7 +358,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Right: Quality, Inspector, Settings, Export */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center justify-end gap-1.5 shrink-0">
         <select
           value={previewQuality}
           onChange={(e) => setPreviewQuality(e.target.value as PreviewQuality)}

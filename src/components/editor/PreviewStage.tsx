@@ -64,11 +64,6 @@ export const PreviewStage: React.FC = () => {
     [mediaAssets]
   );
 
-  const totalTimelineDuration = useMemo(() => {
-    const maxEnd = clips.reduce((acc, c) => Math.max(acc, c.startTime + c.duration), 0);
-    return clips.length > 0 ? Math.max(0.5, maxEnd) : 10;
-  }, [clips]);
-
   const qualityScale = previewQuality === 'quarter' ? 0.25 : previewQuality === 'half' ? 0.5 : 1;
 
   const renderCurrentFrame = () => {
@@ -429,19 +424,17 @@ export const PreviewStage: React.FC = () => {
     }
   };
 
-  const frameStep = 1 / project.fps;
-
   return (
     <section
       ref={stageContainerRef}
       className="flex-1 min-w-0 bg-[#090A0F] flex flex-col justify-between select-none relative"
     >
       {/* Floating Top Overlay Controls (CapCut style) */}
-      <div className="px-3 pt-2.5 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 pt-2.5 flex items-center justify-between gap-2 shrink-0">
         <select
           value={project.aspectRatio}
           onChange={(e) => handleAspectChange(e.target.value as AspectRatioPreset)}
-          title="Ratio"
+          title="Canvas Ratio"
           className="h-7 rounded-md border border-gray-800 bg-[#13151C] px-2.5 text-xs font-medium text-gray-200 hover:border-[#7C6EE6] focus:border-[#7C6EE6] focus:outline-none cursor-pointer"
         >
           <option value="16:9">Ratio · 16:9</option>
@@ -485,9 +478,9 @@ export const PreviewStage: React.FC = () => {
       </div>
 
       {/* Main Canvas Stage */}
-      <div className="flex-1 min-h-0 px-4 py-2 flex items-center justify-center relative overflow-hidden">
+      <div className="flex-1 min-h-0 px-5 py-3 flex items-center justify-center relative overflow-hidden">
         <div
-          className="relative max-w-full max-h-full rounded-md overflow-hidden border border-gray-800 bg-black shadow-2xl flex items-center justify-center"
+          className="relative max-w-full max-h-full rounded-md overflow-hidden border border-gray-800/90 bg-black shadow-2xl flex items-center justify-center"
           style={{aspectRatio: `${project.width} / ${project.height}`}}
         >
           <canvas
@@ -510,23 +503,6 @@ export const PreviewStage: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
-
-      {/* Slim Bottom Scrub Bar */}
-      <div className="shrink-0 px-4 pb-2 pt-0.5">
-        <input
-          type="range"
-          min={0}
-          max={totalTimelineDuration}
-          step={frameStep}
-          value={Math.min(currentTime, totalTimelineDuration)}
-          onChange={(e) => {
-            if (isPlaying) setIsPlaying(false);
-            setCurrentTime(Number(e.target.value));
-          }}
-          className="tc-slider w-full"
-          aria-label="Timeline scrub bar"
-        />
       </div>
     </section>
   );
