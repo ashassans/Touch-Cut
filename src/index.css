@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --tc-bg: #0B0C0E;
+    --tc-panel: #15161A;
+    --tc-surface: #1C1E24;
+    --tc-surface-hover: #242730;
+    --tc-border: rgba(255, 255, 255, 0.06);
+    --tc-accent: #00C4CC;
+    --tc-accent-hover: #00B2BA;
+    --tc-text: #F2F4F8;
+    --tc-muted: #8B909C;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--tc-bg);
+    color: var(--tc-text);
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    overscroll-behavior: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Plus Jakarta Sans', 'DM Sans', sans-serif;
+  }
+
+  .font-mono-num {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Precision desktop studio scrollbars */
+.tc-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.tc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tc-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+.tc-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+/* CapCut Desktop precision hairline range inputs */
+input[type="range"].tc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.14);
+  height: 2px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"].tc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: #F4F6FA;
+  cursor: pointer;
+  border: 1.5px solid #15161A;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].tc-range::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+  background: #00C4CC;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

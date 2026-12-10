@@ -1,0 +1,167 @@
+import React, { useEffect, useRef } from 'react';
+import {
+  Clipboard,
+  Copy,
+  Download,
+  FlipHorizontal2,
+  Layers,
+  Scissors,
+  Trash2,
+} from 'lucide-react';
+import type { TimelineClip } from '../types/editor';
+
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  clip: TimelineClip;
+}
+
+interface ContextMenuProps {
+  menu: ContextMenuState | null;
+  hasClipboard: boolean;
+  canGroup?: boolean;
+  canUngroup?: boolean;
+  onClose: () => void;
+  onSplit: () => void;
+  onCopy: () => void;
+  onCut: () => void;
+  onPaste: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onRippleDelete?: () => void;
+  onGroup?: () => void;
+  onUngroup?: () => void;
+  onFlip: () => void;
+  onDownloadFrame: () => void;
+}
+
+export const ContextMenu: React.FC<ContextMenuProps> = ({
+  menu,
+  hasClipboard,
+  canGroup = false,
+  canUngroup = false,
+  onClose,
+  onSplit,
+  onCopy,
+  onCut,
+  onPaste,
+  onDuplicate,
+  onDelete,
+  onRippleDelete,
+  onGroup,
+  onUngroup,
+  onFlip,
+  onDownloadFrame,
+}) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [menu, onClose]);
+
+  if (!menu) return null;
+
+  // Keep menu inside viewport
+  const left = Math.min(window.innerWidth - 236, Math.max(8, menu.x));
+  const top = Math.min(window.innerHeight - 360, Math.max(8, menu.y));
+
+  const Item: React.FC<{
+    icon: React.ReactNode;
+    label: string;
+    shortcut?: string;
+    disabled?: boolean;
+    danger?: boolean;
+    onClick: () => void;
+  }> = ({ icon, label, shortcut, disabled, danger, onClick }) => (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => {
+        if (!disabled) {
+          onClick();
+          onClose();
+        }
+      }}
+      className={`w-full px-3 py-2 rounded-lg flex items-center justify-between gap-4 text-xs transition-colors ${
+        disabled
+          ? 'opacity-35 cursor-not-allowed text-slate-400'
+          : danger
+            ? 'text-slate-100 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer'
+            : 'text-slate-100 hover:bg-white/10 cursor-pointer'
+      }`}
+    >
+      <span className="flex items-center gap-2.5">
+        <span className="text-slate-300">{icon}</span>
+        <span>{label}</span>
+      </span>
+      {shortcut && (
+        <span className="font-mono-num text-[10px] text-slate-400">{shortcut}</span>
+      )}
+    </button>
+  );
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="Clip context actions"
+      style={{ left: `${left}px`, top: `${top}px` }}
+      className="fixed z-50 w-[224px] rounded-2xl bg-[#1F222A] border border-white/12 p-1.5 shadow-2xl backdrop-blur-md"
+    >
+      <Item icon={<Scissors className="w-3.5 h-3.5" />} label="Split" shortcut="Ctrl B" onClick={onSplit} />
+      <Item icon={<Copy className="w-3.5 h-3.5" />} label="Copy" shortcut="Ctrl C" onClick={onCopy} />
+      <Item icon={<Scissors className="w-3.5 h-3.5" />} label="Cut" shortcut="Ctrl X" onClick={onCut} />
+      <Item
+        icon={<Clipboard className="w-3.5 h-3.5" />}
+        label="Paste"
+        shortcut="Ctrl V"
+        disabled={!hasClipboard}
+        onClick={onPaste}
+      />
+      <div className="my-1 border-t border-white/8" />
+      <Item icon={<Copy className="w-3.5 h-3.5" />} label="Duplicate" shortcut="Ctrl D" onClick={onDuplicate} />
+      {canGroup && onGroup && (
+        <Item icon={<Layers className="w-3.5 h-3.5" />} label="Group Clips" onClick={onGroup} />
+      )}
+      {canUngroup && onUngroup && (
+        <Item icon={<Layers className="w-3.5 h-3.5" />} label="Ungroup Clips" onClick={onUngroup} />
+      )}
+      <Item
+        icon={<Trash2 className="w-3.5 h-3.5" />}
+        label="Delete"
+        shortcut="Backspace"
+        danger
+        onClick={onDelete}
+      />
+      {onRippleDelete && (
+        <Item
+          icon={<Trash2 className="w-3.5 h-3.5" />}
+          label="Ripple Delete"
+          danger
+          onClick={onRippleDelete}
+        />
+      )}
+      {(menu.clip.trackType === 'main' || menu.clip.trackType === 'overlay') && (
+        <>
+          <div className="my-1 border-t border-white/8" />
+          <Item icon={<FlipHorizontal2 className="w-3.5 h-3.5" />} label="Mirror / Flip" onClick={onFlip} />
+          <Item icon={<Download className="w-3.5 h-3.5" />} label="Save frame PNG" onClick={onDownloadFrame} />
+        </>
+      )}
+    </div>
+  );
+};

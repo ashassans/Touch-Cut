@@ -1,0 +1,6 @@
+{
+  "name": "Touch Cut",
+  "description": "Web-based multi-track video editor with Pixabay stock integration, local IndexedDB storage, text overlays, and automatic audio beat synchronization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
