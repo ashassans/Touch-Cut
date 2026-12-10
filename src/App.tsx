@@ -11,7 +11,6 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { TopBar } from './components/TopBar';
 import {
   cachePixabayVideoAsset,
-  createProceduralMediaAsset,
   generateSynthAudioAsset,
   importLocalMediaFile,
   type SynthAudioPreset,
@@ -34,6 +33,7 @@ import {
 } from './services/audioDsp';
 import type {
   AnnotationKind,
+  ClipAdjustments,
   ClipAnnotation,
   DocCardConfig,
   DocMapConfig,
@@ -44,6 +44,7 @@ import type {
   MarkerColor,
   MediaAsset,
   ProjectDocument,
+  StickerConfig,
   StockVideoHit,
   TextStyle,
   TimelineClip,
@@ -102,6 +103,40 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const LAYOUT_STORAGE_KEY = 'touchcut.layout.v2';
+
+interface StudioLayoutPrefs {
+  leftDrawerWidth: number;
+  inspectorWidth: number;
+  timelineHeight: number;
+  leftCollapsed: boolean;
+  inspectorCollapsed: boolean;
+}
+
+function clampLayoutPrefs(prefs: Partial<StudioLayoutPrefs>, viewportH: number): StudioLayoutPrefs {
+  const maxTimeline = Math.max(240, Math.round(viewportH * 0.56));
+  return {
+    leftDrawerWidth: Math.max(280, Math.min(360, prefs.leftDrawerWidth ?? 296)),
+    inspectorWidth: Math.max(280, Math.min(336, prefs.inspectorWidth ?? 296)),
+    timelineHeight: Math.max(200, Math.min(maxTimeline, prefs.timelineHeight ?? 224)),
+    leftCollapsed: Boolean(prefs.leftCollapsed ?? false),
+    inspectorCollapsed: Boolean(prefs.inspectorCollapsed ?? true),
+  };
+}
+
+function loadLayoutPrefs(): StudioLayoutPrefs {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (raw) {
+      return clampLayoutPrefs(JSON.parse(raw) as Partial<StudioLayoutPrefs>, vh);
+    }
+  } catch {
+    // ignore invalid stored prefs
+  }
+  return clampLayoutPrefs({}, vh);
+}
+
 function createEmptyProject(name: string): ProjectDocument {
   const now = Date.now();
   return {
@@ -109,7 +144,9 @@ function createEmptyProject(name: string): ProjectDocument {
     name,
     aspectRatio: '9:16',
     fps: 30,
-    backgroundColor: '#050608',
+    backgroundColor: '#0F0F11',
+    canvasBlur: 0,
+    canvasResolution: '1080p',
     tracks: createDefaultTracks(),
     clips: [],
     beatMarkers: [],
@@ -123,7 +160,7 @@ function createEmptyProject(name: string): ProjectDocument {
 export default function App() {
   const [projects, setProjects] = useState<ProjectDocument[]>([]);
   const [activeProject, setActiveProject] = useState<ProjectDocument>(() =>
-    createEmptyProject('Touch Cut Reel')
+    createEmptyProject('Untitled Cut')
   );
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [hydrated, setHydrated] = useState(false);
@@ -139,6 +176,36 @@ export default function App() {
   const [pixelsPerSecond, setPixelsPerSecond] = useState(56);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [rippleMode, setRippleMode] = useState(false);
+
+  const [layoutPrefs, setLayoutPrefs] = useState<StudioLayoutPrefs>(loadLayoutPrefs);
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1100 : false
+  );
+  const [compactLeftOpen, setCompactLeftOpen] = useState(false);
+  const [compactRightOpen, setCompactRightOpen] = useState(false);
+  const hiddenImportInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layoutPrefs));
+    } catch {
+      // ignore storage errors
+    }
+  }, [layoutPrefs]);
+
+  useEffect(() => {
+    const onResize = () => {
+      const compact = window.innerWidth < 1100;
+      setIsCompactViewport(compact);
+      if (!compact) {
+        setCompactLeftOpen(false);
+        setCompactRightOpen(false);
+      }
+      setLayoutPrefs((prev) => clampLayoutPrefs(prev, window.innerHeight));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const selectedClipId = selectedClipIds[selectedClipIds.length - 1] ?? null;
   const setSelectedClipId = useCallback((id: string | null) => {
@@ -186,6 +253,11 @@ export default function App() {
   const blobUrlMapRef = useRef<Map<string, string>>(new Map());
   const playheadRef = useRef(0);
   playheadRef.current = playheadTime;
+  const activeProjectRef = useRef(activeProject);
+  activeProjectRef.current = activeProject;
+  const gestureSnapshotRef = useRef<ProjectDocument | null>(null);
+  const lastVideoSeekMsRef = useRef<Map<string, number>>(new Map());
+  const scrubSettleTimerRef = useRef<number>(0);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voChunksRef = useRef<Blob[]>([]);
@@ -315,114 +387,10 @@ export default function App() {
         let dbMedia = await listMediaAssetsFromDb();
 
         if (dbProjects.length === 0) {
-          const seedClip1 = await createProceduralMediaAsset({
-            id: 'px-101',
-            title: 'Golden Hour Ocean Swell',
-            tags: ['ocean', 'sunset'],
-            duration: 5,
-            width: 1920,
-            height: 1080,
-            kind: 'procedural',
-            sceneId: 'ocean-sunset',
-            palette: ['#0E2439', '#E07A5F', '#F2CC8F'],
-            user: 'Pixabay Studio',
-          });
-          const seedClip2 = await createProceduralMediaAsset({
-            id: 'px-102',
-            title: 'Tokyo Neon Rain Drive',
-            tags: ['city', 'neon'],
-            duration: 5,
-            width: 1080,
-            height: 1920,
-            kind: 'procedural',
-            sceneId: 'neon-city',
-            palette: ['#0A0E1A', '#00E5D1', '#FF3B7F'],
-            user: 'Kaito Visuals',
-          });
-
-          const starter = createEmptyProject('Golden Hour Reel');
-          const mainTrack = starter.tracks.find((t) => t.type === 'main')!;
-          const textTrack = starter.tracks.find((t) => t.type === 'text')!;
-          starter.clips = [
-            {
-              id: makeId('clip'),
-              trackId: mainTrack.id,
-              trackType: 'main',
-              mediaId: seedClip1.id,
-              name: seedClip1.name,
-              startTime: 0,
-              duration: 4,
-              trimStart: 0,
-              sourceDuration: seedClip1.duration,
-              speed: 1,
-              volume: 1,
-              muted: false,
-              fadeIn: 0,
-              fadeOut: 0,
-              transitionIn: 'none',
-              transitionDuration: 0.4,
-              filter: 'none',
-              adjustments: createDefaultAdjustments(),
-              transform: createDefaultTransform(),
-            },
-            {
-              id: makeId('clip'),
-              trackId: mainTrack.id,
-              trackType: 'main',
-              mediaId: seedClip2.id,
-              name: seedClip2.name,
-              startTime: 4,
-              duration: 4,
-              trimStart: 0,
-              sourceDuration: seedClip2.duration,
-              speed: 1,
-              volume: 1,
-              muted: false,
-              fadeIn: 0,
-              fadeOut: 0,
-              transitionIn: 'slide-left',
-              transitionDuration: 0.4,
-              filter: 'none',
-              adjustments: createDefaultAdjustments(),
-              transform: createDefaultTransform(),
-            },
-            {
-              id: makeId('txt'),
-              trackId: textTrack.id,
-              trackType: 'text',
-              name: 'TOUCH CUT',
-              startTime: 0,
-              duration: 3.2,
-              trimStart: 0,
-              sourceDuration: 0,
-              speed: 1,
-              volume: 1,
-              muted: false,
-              fadeIn: 0,
-              fadeOut: 0,
-              transitionIn: 'none',
-              transitionDuration: 0,
-              filter: 'none',
-              adjustments: createDefaultAdjustments(),
-              transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
-              textStyle: {
-                text: 'TOUCH CUT',
-                fontFamily: 'Plus Jakarta Sans',
-                fontSize: 64,
-                color: '#FFFFFF',
-                backgroundColor: 'transparent',
-                strokeColor: '#000000',
-                strokeWidth: 4,
-                align: 'center',
-                animation: 'none',
-              },
-            },
-          ];
-
+          const starter = createEmptyProject('Untitled Cut');
           await saveProjectToDb(starter);
           setActiveProjectId(starter.id);
           dbProjects = [starter];
-          dbMedia = await listMediaAssetsFromDb();
         }
 
         if (cancelled) return;
@@ -450,7 +418,7 @@ export default function App() {
   }, [hydrateMediaElement]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || gestureSnapshotRef.current) return;
     const timer = setTimeout(() => {
       saveProjectToDb(activeProject).catch(() => {});
       setProjects((prev) => {
@@ -460,7 +428,7 @@ export default function App() {
           : [activeProject, ...prev];
         return [...next].sort((a, b) => b.updatedAt - a.updatedAt);
       });
-    }, 150);
+    }, 180);
     return () => clearTimeout(timer);
   }, [activeProject, hydrated]);
 
@@ -477,6 +445,22 @@ export default function App() {
     },
     []
   );
+
+  const handleBeginClipGesture = useCallback(() => {
+    gestureSnapshotRef.current = activeProjectRef.current;
+  }, []);
+
+  const handleCommitClipGesture = useCallback(() => {
+    const startSnap = gestureSnapshotRef.current;
+    gestureSnapshotRef.current = null;
+    if (!startSnap) return;
+    const current = activeProjectRef.current;
+    if (startSnap.clips !== current.clips) {
+      setPast((h) => [...h.slice(-29), startSnap]);
+      setFuture([]);
+      setActiveProject((prev) => ({ ...prev, updatedAt: Date.now() }));
+    }
+  }, []);
 
   const handleUndo = useCallback(() => {
     setPast((prevPast) => {
@@ -562,10 +546,16 @@ export default function App() {
           });
 
           if (decision.shouldSeek) {
-            try {
-              vid.currentTime = decision.targetSourceTime;
-            } catch {
-              // ignore seek before ready
+            const nowMs = performance.now();
+            const lastSeekMs = lastVideoSeekMsRef.current.get(clip.mediaId) ?? 0;
+            // While scrubbing paused, pace seeks to ~25fps and avoid starving an active seek
+            if (playing || (!vid.seeking && nowMs - lastSeekMs >= 40)) {
+              lastVideoSeekMsRef.current.set(clip.mediaId, nowMs);
+              try {
+                vid.currentTime = decision.targetSourceTime;
+              } catch {
+                // ignore seek before ready
+              }
             }
           }
           if (decision.shouldPlay) {
@@ -622,6 +612,17 @@ export default function App() {
   useEffect(() => {
     if (!isPlaying) {
       syncMediaPlayback(playheadTime, false);
+      if (scrubSettleTimerRef.current) {
+        window.clearTimeout(scrubSettleTimerRef.current);
+      }
+      scrubSettleTimerRef.current = window.setTimeout(() => {
+        syncMediaPlayback(playheadRef.current, false);
+      }, 65);
+      return () => {
+        if (scrubSettleTimerRef.current) {
+          window.clearTimeout(scrubSettleTimerRef.current);
+        }
+      };
     }
   }, [isPlaying, playheadTime, syncMediaPlayback]);
 
@@ -675,15 +676,17 @@ export default function App() {
   }, [isPlaying, totalDuration]);
 
   const handleAddAssetToTimeline = useCallback(
-    (asset: MediaAsset, targetType: TrackType) => {
+    (asset: MediaAsset, targetType: TrackType, startTimeOverride?: number) => {
       const track =
         activeProject.tracks.find((t) => t.type === targetType) || activeProject.tracks[0];
       if (!track) return;
 
       const startTime =
-        targetType === 'main'
-          ? getTrackAppendTime(activeProject.clips, track.id)
-          : Math.max(0, playheadRef.current);
+        startTimeOverride !== undefined
+          ? Math.max(0, Number(startTimeOverride.toFixed(3)))
+          : targetType === 'main'
+            ? getTrackAppendTime(activeProject.clips, track.id)
+            : Math.max(0, playheadRef.current);
 
       const newClip: TimelineClip = {
         id: makeId('clip'),
@@ -727,11 +730,11 @@ export default function App() {
       setMobileSheet(null);
       showToast(`Added "${asset.name}" to ${track.label}`);
     },
-    [activeProject.clips, activeProject.tracks, commitProjectChange, showToast]
+    [activeProject.clips, activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleAddStockHit = useCallback(
-    async (hit: StockVideoHit, targetTrack: 'main' | 'overlay') => {
+    async (hit: StockVideoHit, targetTrack: 'main' | 'overlay', startTimeOverride?: number) => {
       try {
         const assetId = `media-${hit.id}`;
         let asset = mediaMap.get(assetId);
@@ -740,7 +743,7 @@ export default function App() {
           setMediaAssets((prev) => [asset!, ...prev.filter((a) => a.id !== asset!.id)]);
           await hydrateMediaElement(asset);
         }
-        handleAddAssetToTimeline(asset, targetTrack);
+        handleAddAssetToTimeline(asset, targetTrack, startTimeOverride);
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Unable to load stock clip');
       }
@@ -870,7 +873,7 @@ export default function App() {
   );
 
   const handleAddTextPreset = useCallback(
-    (stylePatch: Partial<TextStyle>, label: string) => {
+    (stylePatch: Partial<TextStyle>, label: string, startTimeOverride?: number) => {
       const textTrack = activeProject.tracks.find((t) => t.type === 'text');
       if (!textTrack) return;
 
@@ -884,7 +887,7 @@ export default function App() {
         trackId: textTrack.id,
         trackType: 'text',
         name: stylePatch.text || label,
-        startTime: Number(playheadRef.current.toFixed(3)),
+        startTime: Math.max(0, Number((startTimeOverride ?? playheadRef.current).toFixed(3))),
         duration: 3.5,
         trimStart: 0,
         sourceDuration: 0,
@@ -926,7 +929,51 @@ export default function App() {
       setMobileSheet(null);
       showToast(`Added "${label}" overlay`);
     },
-    [activeProject.tracks, commitProjectChange, showToast]
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddSticker = useCallback(
+    (sticker: StickerConfig, startTimeOverride?: number) => {
+      let overlayTrack = activeProject.tracks.find((t) => t.type === 'overlay');
+      let nextTracks = activeProject.tracks;
+      if (!overlayTrack) {
+        const added = addTimelineTrack(activeProject.tracks, 'overlay', () => makeId('trk'));
+        nextTracks = added.tracks;
+        overlayTrack = added.createdTrack;
+      }
+
+      const clip: TimelineClip = {
+        id: makeId('stk'),
+        trackId: overlayTrack.id,
+        trackType: 'overlay',
+        name: sticker.label || `Sticker · ${sticker.kind}`,
+        startTime: Math.max(0, Number((startTimeOverride ?? playheadRef.current).toFixed(3))),
+        duration: 3.5,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 },
+        sticker: structuredClone(sticker),
+      };
+
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: nextTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${clip.name}" sticker`);
+    },
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleImportSubtitles = useCallback(
@@ -1015,8 +1062,62 @@ export default function App() {
     [selectedClip, activeProject.clips, commitProjectChange, showToast]
   );
 
+  const handleUpdateAdjustments = useCallback(
+    (patch: Partial<ClipAdjustments>, label?: string) => {
+      const target =
+        (selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay')
+          ? selectedClip
+          : null) ||
+        activeProject.clips.find(
+          (c) =>
+            c.trackType === 'main' &&
+            playheadRef.current >= c.startTime &&
+            playheadRef.current < c.startTime + c.duration
+        ) ||
+        activeProject.clips.find((c) => c.trackType === 'main');
+
+      if (!target) {
+        showToast('Add a video clip first to adjust color');
+        return;
+      }
+
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === target.id ? { ...c, adjustments: { ...c.adjustments, ...patch } } : c
+        ),
+      }));
+      setSelectedClipId(target.id);
+      if (label) showToast(`Applied ${label} to "${target.name}"`);
+    },
+    [selectedClip, activeProject.clips, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleResetAdjustments = useCallback(() => {
+    const target =
+      (selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay')
+        ? selectedClip
+        : null) ||
+      activeProject.clips.find(
+        (c) =>
+          c.trackType === 'main' &&
+          playheadRef.current >= c.startTime &&
+          playheadRef.current < c.startTime + c.duration
+      ) ||
+      activeProject.clips.find((c) => c.trackType === 'main');
+
+    if (!target) return;
+    commitProjectChange((p) => ({
+      ...p,
+      clips: p.clips.map((c) =>
+        c.id === target.id ? { ...c, filter: 'none', adjustments: createDefaultAdjustments() } : c
+      ),
+    }));
+    showToast(`Reset color adjustments on "${target.name}"`);
+  }, [selectedClip, activeProject.clips, commitProjectChange, showToast]);
+
   const handleAddEffect = useCallback(
-    (effectId: EffectPresetId, label: string) => {
+    (effectId: EffectPresetId, label: string, startTimeOverride?: number) => {
       const fxTrack = activeProject.tracks.find((t) => t.type === 'effect');
       if (!fxTrack) return;
 
@@ -1025,7 +1126,7 @@ export default function App() {
         trackId: fxTrack.id,
         trackType: 'effect',
         name: label,
-        startTime: Number(playheadRef.current.toFixed(3)),
+        startTime: Math.max(0, Number((startTimeOverride ?? playheadRef.current).toFixed(3))),
         duration: 3,
         trimStart: 0,
         sourceDuration: 0,
@@ -1047,7 +1148,7 @@ export default function App() {
       setMobileSheet(null);
       showToast(`Added "${label}" to Effects track`);
     },
-    [activeProject.tracks, commitProjectChange, showToast]
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleSplitAtPlayhead = useCallback(() => {
@@ -2169,21 +2270,68 @@ export default function App() {
     else void handleStartVoiceoverRecording();
   }, [isRecordingVo, handleStopVoiceoverRecording, handleStartVoiceoverRecording]);
 
-  // Keyboard shortcuts matching CapCut Web ContextMenu + Documentary Marker (M)
+  const handleRenameProject = useCallback(
+    (name: string) => commitProjectChange((p) => ({ ...p, name })),
+    [commitProjectChange]
+  );
+  const handleOpenProjects = useCallback(() => setProjectsOpen(true), []);
+  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  const handleOpenExport = useCallback(() => {
+    setIsPlaying(false);
+    setExportOpen(true);
+  }, []);
+
+  // Keyboard shortcuts across desktop & documentary workflows
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isEditingText =
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
       if (isEditingText) return;
+
+      const frameStep = 1 / (activeProject.fps || 30);
+
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+        setShortcutsOpen(false);
+        setExportOpen(false);
+        setProjectsOpen(false);
+        setCompactLeftOpen(false);
+        setCompactRightOpen(false);
+        return;
+      }
 
       if (e.code === 'Space') {
         e.preventDefault();
         handleTogglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleSeek(Math.max(0, playheadRef.current - frameStep));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleSeek(playheadRef.current + frameStep);
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        setPixelsPerSecond((z) => Math.min(180, Math.round(z * 1.2)));
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && (e.key === '-' || e.key === '_')) {
+        e.preventDefault();
+        setPixelsPerSecond((z) => Math.max(16, Math.round(z / 1.2)));
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSplitAtPlayhead();
       } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
         handleAddMarker();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        handleOpenExport();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -2233,8 +2381,11 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    activeProject.fps,
     handleTogglePlay,
+    handleSeek,
     handleAddMarker,
+    handleOpenExport,
     handleUndo,
     handleRedo,
     handleSplitAtPlayhead,
@@ -2249,16 +2400,6 @@ export default function App() {
     clipboardClip,
   ]);
 
-  const handleRenameProject = useCallback(
-    (name: string) => commitProjectChange((p) => ({ ...p, name })),
-    [commitProjectChange]
-  );
-  const handleOpenProjects = useCallback(() => setProjectsOpen(true), []);
-  const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
-  const handleOpenExport = useCallback(() => {
-    setIsPlaying(false);
-    setExportOpen(true);
-  }, []);
   const handleToggleMute = useCallback(() => setIsMuted((m) => !m), []);
   const handleChangeAspectRatio = useCallback(
     (aspectRatio: ProjectDocument['aspectRatio']) =>
@@ -2271,9 +2412,81 @@ export default function App() {
       clips: prev.clips.map((c) =>
         c.id === clipId ? { ...c, transform: { ...c.transform, x, y } } : c
       ),
-      updatedAt: Date.now(),
     }));
   }, []);
+  const handleUpdateClipScale = useCallback((clipId: string, scale: number) => {
+    const clamped = Math.max(0.2, Math.min(3, scale));
+    setActiveProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) =>
+        c.id === clipId ? { ...c, transform: { ...c.transform, scale: clamped } } : c
+      ),
+    }));
+  }, []);
+  const handleUpdateClipRotation = useCallback((clipId: string, rotationDeg: number) => {
+    setActiveProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) =>
+        c.id === clipId ? { ...c, transform: { ...c.transform, rotation: rotationDeg } } : c
+      ),
+    }));
+  }, []);
+  const handleFitSelectedToFrame = useCallback(() => {
+    if (!selectedClip) return;
+    commitProjectChange((p) => ({
+      ...p,
+      clips: p.clips.map((c) =>
+        c.id === selectedClip.id
+          ? {
+              ...c,
+              transform: {
+                ...c.transform,
+                x: 0,
+                y: 0,
+                scale: 1,
+                rotation: 0,
+              },
+            }
+          : c
+      ),
+    }));
+    showToast('Fitted clip to frame');
+  }, [selectedClip, commitProjectChange, showToast]);
+  const handleSetClipSpeed = useCallback(
+    (clipId: string, speed: number) => {
+      const clamped = Math.max(0.25, Math.min(4, speed));
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === clipId ? { ...c, speed: clamped, speedRamp: undefined } : c
+        ),
+      }));
+      showToast(`Speed set to ${clamped}x`);
+    },
+    [commitProjectChange, showToast]
+  );
+  const handleToggleClipReverse = useCallback(
+    (clipId: string) => {
+      let enabled = false;
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) => {
+          if (c.id !== clipId) return c;
+          enabled = !c.reverse;
+          return { ...c, reverse: enabled };
+        }),
+      }));
+      showToast(enabled ? 'Reverse playback enabled' : 'Reverse playback disabled');
+    },
+    [commitProjectChange, showToast]
+  );
+  const handleDropAssetId = useCallback(
+    (assetId: string, trackType: TrackType, time: number) => {
+      const asset = mediaMap.get(assetId);
+      if (asset) handleAddAssetToTimeline(asset, trackType, time);
+    },
+    [mediaMap, handleAddAssetToTimeline]
+  );
   const handleOpenContextMenu = useCallback(
     (e: React.MouseEvent, clip: TimelineClip) =>
       setContextMenu({ x: e.clientX, y: e.clientY, clip }),
@@ -2295,11 +2508,45 @@ export default function App() {
       }));
       setSelectedClipId(null);
     },
-    [commitProjectChange]
+    [commitProjectChange, setSelectedClipId]
   );
   const handleUpdateProject = useCallback(
     (updater: (proj: ProjectDocument) => ProjectDocument) => commitProjectChange(updater),
     [commitProjectChange]
+  );
+
+  const startPanelResize = useCallback(
+    (panel: 'left' | 'right' | 'timeline', e: React.PointerEvent) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const init = layoutPrefs;
+      const onMove = (ev: PointerEvent) => {
+        if (panel === 'left') {
+          const dx = ev.clientX - startX;
+          setLayoutPrefs((p) =>
+            clampLayoutPrefs({ ...p, leftDrawerWidth: init.leftDrawerWidth + dx }, window.innerHeight)
+          );
+        } else if (panel === 'right') {
+          const dx = startX - ev.clientX;
+          setLayoutPrefs((p) =>
+            clampLayoutPrefs({ ...p, inspectorWidth: init.inspectorWidth + dx }, window.innerHeight)
+          );
+        } else {
+          const dy = startY - ev.clientY;
+          setLayoutPrefs((p) =>
+            clampLayoutPrefs({ ...p, timelineHeight: init.timelineHeight + dy }, window.innerHeight)
+          );
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [layoutPrefs]
   );
 
   const activeFilter: FilterPresetId = selectedClip?.filter || 'none';
@@ -2307,113 +2554,271 @@ export default function App() {
   const hasTextClips = activeProject.clips.some((c) => c.trackType === 'text');
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#121213] text-[#F5F5F7]">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#0F0F11] text-[#F2F2F3]">
+      <input
+        ref={hiddenImportInputRef}
+        type="file"
+        multiple
+        accept="video/*,audio/*,image/*"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void handleImportFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+      />
+
       <TopBar
         projectName={activeProject.name}
         lastSavedAt={activeProject.updatedAt}
         onRenameProject={handleRenameProject}
         onOpenProjects={handleOpenProjects}
         onCreateNewProject={handleCreateNewProject}
+        onImportMedia={() => hiddenImportInputRef.current?.click()}
         onOpenShortcuts={handleOpenShortcuts}
         onOpenExport={handleOpenExport}
       />
 
-      {/* CapCut Studio Workspace: Collapsible Left Rail + Fluid Center Stage + Collapsible Right Rail */}
-      <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
-          <ResourceSidebar
-            activeTab={sidebarTab}
-            onChangeTab={setSidebarTab}
-            localAssets={mediaAssets}
-            timelineMediaIds={timelineMediaIds}
-            onImportFiles={handleImportFiles}
-            onAddStockHit={handleAddStockHit}
-            onAddAssetToTimeline={handleAddAssetToTimeline}
-            onDeleteLocalAsset={handleDeleteLocalAsset}
-            onAddSynthAudio={handleAddSynthAudio}
-            onAddTextPreset={handleAddTextPreset}
-            onImportSubtitles={handleImportSubtitles}
-            onGenerateSubtitles={handleGenerateSubtitles}
-            onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
-            onExportSrt={handleExportSrt}
-            hasTextClips={hasTextClips}
-            onApplyFilter={handleApplyFilter}
-            onAddEffect={handleAddEffect}
-            onApplyTransition={handleApplyTransition}
-            activeFilter={activeFilter}
+      {/* Resizable Studio Workspace: Left Resource Browser + Fluid Preview Stage + Right Inspector */}
+      <main className="flex-1 min-h-0 min-w-0 flex flex-col lg:flex-row overflow-hidden relative">
+        {/* Desktop Left Rail & Drawer (Inline >= 1100px, Overlay Drawer 1024-1099px) */}
+        {!isCompactViewport ? (
+          <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
+            <ResourceSidebar
+              activeTab={sidebarTab}
+              onChangeTab={setSidebarTab}
+              drawerWidth={layoutPrefs.leftDrawerWidth}
+              drawerCollapsed={layoutPrefs.leftCollapsed}
+              onToggleDrawerCollapsed={() =>
+                setLayoutPrefs((p) => ({ ...p, leftCollapsed: !p.leftCollapsed }))
+              }
+              localAssets={mediaAssets}
+              timelineMediaIds={timelineMediaIds}
+              onImportFiles={handleImportFiles}
+              onAddStockHit={handleAddStockHit}
+              onAddAssetToTimeline={handleAddAssetToTimeline}
+              onDeleteLocalAsset={handleDeleteLocalAsset}
+              onAddSynthAudio={handleAddSynthAudio}
+              onAddTextPreset={handleAddTextPreset}
+              onAddSticker={handleAddSticker}
+              onImportSubtitles={handleImportSubtitles}
+              onGenerateSubtitles={handleGenerateSubtitles}
+              onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
+              onExportSrt={handleExportSrt}
+              hasTextClips={hasTextClips}
+              onApplyFilter={handleApplyFilter}
+              onUpdateAdjustments={handleUpdateAdjustments}
+              onResetAdjustments={handleResetAdjustments}
+              onAddEffect={handleAddEffect}
+              onApplyTransition={handleApplyTransition}
+              activeFilter={activeFilter}
+              project={activeProject}
+              playheadTime={playheadTime}
+              selectedClip={selectedClip}
+              isRecordingVo={isRecordingVo}
+              voElapsedSec={voElapsedSec}
+              voLevel={voLevel}
+              playWhileRecording={playWhileRecording}
+              autoDuckOnVo={autoDuckOnVo}
+              onTogglePlayWhileRecording={() => setPlayWhileRecording((v) => !v)}
+              onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
+              onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
+              onStopVoiceoverRecording={handleStopVoiceoverRecording}
+              onApplyKenBurns={handleApplyKenBurns}
+              onAddDocCard={handleAddDocCard}
+              onAddAnnotation={handleAddAnnotation}
+              onAddDocMap={handleAddDocMap}
+              onAddDocTimelineBar={handleAddDocTimelineBar}
+              onAddMarker={handleAddMarker}
+              onUpdateMarker={handleUpdateMarker}
+              onDeleteMarker={handleDeleteMarker}
+              onSeek={handleSeek}
+              onUpdateProjectNotes={handleUpdateProjectNotes}
+              onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
+            />
+            {!layoutPrefs.leftCollapsed && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize media drawer"
+                onPointerDown={(e) => startPanelResize('left', e)}
+                className="w-1.5 h-full cursor-col-resize bg-transparent hover:bg-[#19D3E0]/50 active:bg-[#19D3E0] transition-colors shrink-0"
+              />
+            )}
+          </div>
+        ) : (
+          <div className="hidden lg:flex min-h-0 shrink-0 relative z-30">
+            <ResourceSidebar
+              activeTab={sidebarTab}
+              onChangeTab={(tab) => {
+                setSidebarTab(tab);
+                setCompactLeftOpen(true);
+              }}
+              drawerWidth={layoutPrefs.leftDrawerWidth}
+              drawerCollapsed={!compactLeftOpen}
+              onToggleDrawerCollapsed={() => setCompactLeftOpen((v) => !v)}
+              localAssets={mediaAssets}
+              timelineMediaIds={timelineMediaIds}
+              onImportFiles={handleImportFiles}
+              onAddStockHit={handleAddStockHit}
+              onAddAssetToTimeline={handleAddAssetToTimeline}
+              onDeleteLocalAsset={handleDeleteLocalAsset}
+              onAddSynthAudio={handleAddSynthAudio}
+              onAddTextPreset={handleAddTextPreset}
+              onAddSticker={handleAddSticker}
+              onImportSubtitles={handleImportSubtitles}
+              onGenerateSubtitles={handleGenerateSubtitles}
+              onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
+              onExportSrt={handleExportSrt}
+              hasTextClips={hasTextClips}
+              onApplyFilter={handleApplyFilter}
+              onUpdateAdjustments={handleUpdateAdjustments}
+              onResetAdjustments={handleResetAdjustments}
+              onAddEffect={handleAddEffect}
+              onApplyTransition={handleApplyTransition}
+              activeFilter={activeFilter}
+              project={activeProject}
+              playheadTime={playheadTime}
+              selectedClip={selectedClip}
+              isRecordingVo={isRecordingVo}
+              voElapsedSec={voElapsedSec}
+              voLevel={voLevel}
+              playWhileRecording={playWhileRecording}
+              autoDuckOnVo={autoDuckOnVo}
+              onTogglePlayWhileRecording={() => setPlayWhileRecording((v) => !v)}
+              onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
+              onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
+              onStopVoiceoverRecording={handleStopVoiceoverRecording}
+              onApplyKenBurns={handleApplyKenBurns}
+              onAddDocCard={handleAddDocCard}
+              onAddAnnotation={handleAddAnnotation}
+              onAddDocMap={handleAddDocMap}
+              onAddDocTimelineBar={handleAddDocTimelineBar}
+              onAddMarker={handleAddMarker}
+              onUpdateMarker={handleUpdateMarker}
+              onDeleteMarker={handleDeleteMarker}
+              onSeek={handleSeek}
+              onUpdateProjectNotes={handleUpdateProjectNotes}
+              onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
+            />
+          </div>
+        )}
+
+        {/* Center Preview Stage */}
+        <div className="flex-1 min-w-0 min-h-0 flex relative">
+          <PreviewPlayer
             project={activeProject}
             playheadTime={playheadTime}
+            totalDuration={totalDuration}
+            isPlaying={isPlaying}
+            isMuted={isMuted}
+            canUndo={past.length > 0}
+            canRedo={future.length > 0}
             selectedClip={selectedClip}
-            isRecordingVo={isRecordingVo}
-            voElapsedSec={voElapsedSec}
-            voLevel={voLevel}
-            playWhileRecording={playWhileRecording}
-            autoDuckOnVo={autoDuckOnVo}
-            onTogglePlayWhileRecording={() => setPlayWhileRecording((v) => !v)}
-            onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
-            onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
-            onStopVoiceoverRecording={handleStopVoiceoverRecording}
-            onApplyKenBurns={handleApplyKenBurns}
-            onAddDocCard={handleAddDocCard}
-            onAddAnnotation={handleAddAnnotation}
-            onAddDocMap={handleAddDocMap}
-            onAddDocTimelineBar={handleAddDocTimelineBar}
-            onAddMarker={handleAddMarker}
-            onUpdateMarker={handleUpdateMarker}
-            onDeleteMarker={handleDeleteMarker}
-            onSeek={handleSeek}
-            onUpdateProjectNotes={handleUpdateProjectNotes}
-            onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
-          />
-        </div>
-
-        <PreviewPlayer
-          project={activeProject}
-          playheadTime={playheadTime}
-          totalDuration={totalDuration}
-          isPlaying={isPlaying}
-          isMuted={isMuted}
-          selectedClip={selectedClip}
-          selectedAnnotationId={selectedAnnotationId}
-          mediaMap={mediaMap}
-          elementCache={elementCacheRef.current}
-          onTogglePlay={handleTogglePlay}
-          onSeek={handleSeek}
-          onToggleMute={handleToggleMute}
-          onChangeAspectRatio={handleChangeAspectRatio}
-          onUpdateClipTransform={handleUpdateClipTransform}
-          onSelectAnnotation={setSelectedAnnotationId}
-          onUpdateAnnotationRect={handleUpdateAnnotationRect}
-          onOpenContextMenu={handleOpenContextMenu}
-          onImportFiles={handleImportFiles}
-          onSplitSelected={handleSplitAtPlayhead}
-          onFlipSelected={handleFlipSelected}
-          onDuplicateSelected={handleDuplicateSelected}
-          onDeleteSelected={handleDeleteSelected}
-          mediaFrameTick={mediaFrameTick}
-        />
-
-        <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
-          <InspectorPanel
-            project={activeProject}
-            playheadTime={playheadTime}
-            selectedClip={selectedClip}
-            selectedMedia={selectedMedia}
             selectedAnnotationId={selectedAnnotationId}
+            mediaMap={mediaMap}
+            elementCache={elementCacheRef.current}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onTogglePlay={handleTogglePlay}
+            onSeek={handleSeek}
+            onToggleMute={handleToggleMute}
+            onChangeAspectRatio={handleChangeAspectRatio}
+            onBeginClipGesture={handleBeginClipGesture}
+            onCommitClipGesture={handleCommitClipGesture}
+            onUpdateClipTransform={handleUpdateClipTransform}
+            onUpdateClipScale={handleUpdateClipScale}
+            onUpdateClipRotation={handleUpdateClipRotation}
+            onFitSelectedToFrame={handleFitSelectedToFrame}
             onSelectAnnotation={setSelectedAnnotationId}
-            onAddAnnotation={handleAddAnnotation}
-            onUpdateClip={handleUpdateClip}
-            onDeleteClip={handleDeleteClipById}
-            onUpdateProject={handleUpdateProject}
-            onAutoSyncAudio={handleAutoSyncAudio}
-            onApplyJCutLCut={handleApplyJCutLCut}
-            onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
-            onRemoveSilences={handleRemoveClipSilences}
+            onUpdateAnnotationRect={handleUpdateAnnotationRect}
+            onOpenContextMenu={handleOpenContextMenu}
+            onImportFiles={handleImportFiles}
+            onSplitSelected={handleSplitAtPlayhead}
+            onFlipSelected={handleFlipSelected}
+            onDuplicateSelected={handleDuplicateSelected}
+            onDeleteSelected={handleDeleteSelected}
+            mediaFrameTick={mediaFrameTick}
           />
         </div>
+
+        {/* Desktop Right Slim Icon Rail + Expandable Property Drawer */}
+        {!isCompactViewport && (
+          <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
+            {!layoutPrefs.inspectorCollapsed && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize inspector panel"
+                onPointerDown={(e) => startPanelResize('right', e)}
+                className="w-1.5 h-full cursor-col-resize bg-transparent hover:bg-[#19D3E0]/50 active:bg-[#19D3E0] transition-colors shrink-0"
+              />
+            )}
+            <InspectorPanel
+              project={activeProject}
+              playheadTime={playheadTime}
+              selectedClip={selectedClip}
+              selectedMedia={selectedMedia}
+              selectedAnnotationId={selectedAnnotationId}
+              panelWidth={layoutPrefs.inspectorWidth}
+              collapsed={layoutPrefs.inspectorCollapsed}
+              onToggleCollapse={() =>
+                setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: !p.inspectorCollapsed }))
+              }
+              onExpandDrawer={() =>
+                setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: false }))
+              }
+              onSelectAnnotation={setSelectedAnnotationId}
+              onAddAnnotation={handleAddAnnotation}
+              onUpdateClip={handleUpdateClip}
+              onDeleteClip={handleDeleteClipById}
+              onUpdateProject={handleUpdateProject}
+              onAutoSyncAudio={handleAutoSyncAudio}
+              onApplyJCutLCut={handleApplyJCutLCut}
+              onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
+              onRemoveSilences={handleRemoveClipSilences}
+            />
+          </div>
+        )}
+
+        {/* Compact Desktop (1024-1099px): Always show slim right rail, open drawer as overlay */}
+        {isCompactViewport && (
+          <div className="hidden lg:flex min-h-0 shrink-0 relative z-30">
+            <InspectorPanel
+              project={activeProject}
+              playheadTime={playheadTime}
+              selectedClip={selectedClip}
+              selectedMedia={selectedMedia}
+              selectedAnnotationId={selectedAnnotationId}
+              panelWidth={layoutPrefs.inspectorWidth}
+              collapsed={!compactRightOpen}
+              onToggleCollapse={() => setCompactRightOpen((v) => !v)}
+              onExpandDrawer={() => setCompactRightOpen(true)}
+              onSelectAnnotation={setSelectedAnnotationId}
+              onAddAnnotation={handleAddAnnotation}
+              onUpdateClip={handleUpdateClip}
+              onDeleteClip={handleDeleteClipById}
+              onUpdateProject={handleUpdateProject}
+              onAutoSyncAudio={handleAutoSyncAudio}
+              onApplyJCutLCut={handleApplyJCutLCut}
+              onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
+              onRemoveSilences={handleRemoveClipSilences}
+            />
+          </div>
+        )}
       </main>
 
-      {/* CapCut Desktop Bottom Half: Full-Width Multi-Track Timeline */}
+      {/* Horizontal Resize Divider Above Timeline */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize timeline height"
+        onPointerDown={(e) => startPanelResize('timeline', e)}
+        className="hidden lg:block h-1.5 w-full cursor-row-resize bg-[#25252B]/60 hover:bg-[#19D3E0]/60 active:bg-[#19D3E0] transition-colors shrink-0"
+      />
+
+      {/* Full-Width Multi-Track Timeline */}
       <div className="shrink-0">
         <TimelinePanel
           project={activeProject}
@@ -2426,6 +2831,7 @@ export default function App() {
           rippleMode={rippleMode}
           selectedClipIds={selectedClipIds}
           mediaMap={mediaMap}
+          heightPx={layoutPrefs.timelineHeight}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onChangeZoom={setPixelsPerSecond}
@@ -2433,6 +2839,7 @@ export default function App() {
           onToggleRippleMode={() => setRippleMode((r) => !r)}
           onSeek={handleSeek}
           onSelectClip={handleSelectClip}
+          onSelectClipIds={(ids) => setSelectedClipIds(ids)}
           onSplitAtPlayhead={handleSplitAtPlayhead}
           onDuplicateSelected={handleDuplicateSelected}
           onDeleteSelected={handleDeleteSelected}
@@ -2450,19 +2857,20 @@ export default function App() {
               tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, [flag]: !t[flag] } : t)),
             }))
           }
+          onBeginClipGesture={handleBeginClipGesture}
+          onCommitClipGesture={handleCommitClipGesture}
           onMoveClip={(clipId, candidateStart, targetTrackId, targetTrackType) => {
             const targets = collectSnapTargets(
-              activeProject.clips,
+              activeProjectRef.current.clips,
               clipId,
               playheadRef.current,
-              activeProject.beatMarkers,
-              activeProject.markers
+              activeProjectRef.current.beatMarkers,
+              activeProjectRef.current.markers
             );
             const snapped = snapTime(candidateStart, targets, 12 / pixelsPerSecond, snapEnabled);
             setActiveProject((prev) => ({
               ...prev,
               clips: moveClipWithGroup(prev.clips, clipId, snapped, targetTrackId, targetTrackType),
-              updatedAt: Date.now(),
             }));
           }}
           onTrimClip={(clipId, edge, deltaSec) => {
@@ -2473,11 +2881,25 @@ export default function App() {
                 const isFiniteSrc = c.trackType === 'main' || c.trackType === 'overlay' || c.trackType === 'audio';
                 return trimClipEdge(c, edge, deltaSec, isFiniteSrc && c.sourceDuration > 0);
               }),
-              updatedAt: Date.now(),
             }));
           }}
           onOpenContextMenu={(e, clip) => setContextMenu({ x: e.clientX, y: e.clientY, clip })}
           onImportFiles={handleImportFiles}
+          onDropStockHit={(hit, trackType, time) => void handleAddStockHit(hit, trackType, time)}
+          onDropAssetId={handleDropAssetId}
+          onDropTextPreset={(style, label, time) => handleAddTextPreset(style, label, time)}
+          onDropSticker={(sticker, time) => handleAddSticker(sticker, time)}
+          onDropEffect={(effectId, label, time) => handleAddEffect(effectId, label, time)}
+          onQuickAddText={() => {
+            setSidebarTab('text');
+            if (isCompactViewport) setCompactLeftOpen(true);
+            else setLayoutPrefs((p) => ({ ...p, leftCollapsed: false }));
+          }}
+          onQuickAddAudio={() => {
+            setSidebarTab('audio');
+            if (isCompactViewport) setCompactLeftOpen(true);
+            else setLayoutPrefs((p) => ({ ...p, leftCollapsed: false }));
+          }}
           isRecordingVo={isRecordingVo}
           onQuickToggleRecordVo={handleToggleRecordVo}
           onAddMarkerAtPlayhead={() => handleAddMarker()}
@@ -2511,18 +2933,18 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="h-[68vh] bg-[#161617] rounded-t-3xl border-t border-white/15 flex flex-col overflow-hidden shadow-2xl"
+            className="h-[68vh] bg-[#18181B] rounded-t-2xl border-t border-[#2C2C31] flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between shrink-0 relative">
+            <div className="px-4 py-2.5 border-b border-[#2C2C31] flex items-center justify-between shrink-0 relative">
               <div className="w-10 h-1 rounded-full bg-white/20 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
-              <span className="text-xs font-display font-semibold text-white">
-                {mobileSheet.type === 'inspector' ? 'Clip & Canvas Adjust' : 'Studio Library'}
+              <span className="text-[12px] font-semibold text-[#F2F2F3]">
+                {mobileSheet.type === 'inspector' ? 'Inspector' : 'Studio Library'}
               </span>
               <button
                 type="button"
                 onClick={() => setMobileSheet(null)}
                 aria-label="Close drawer"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#8E8E93] hover:text-white"
+                className="w-8 h-8 flex items-center justify-center rounded-md text-[#A0A0A8] hover:text-[#F2F2F3]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2540,12 +2962,15 @@ export default function App() {
                   onDeleteLocalAsset={handleDeleteLocalAsset}
                   onAddSynthAudio={handleAddSynthAudio}
                   onAddTextPreset={handleAddTextPreset}
+                  onAddSticker={handleAddSticker}
                   onImportSubtitles={handleImportSubtitles}
                   onGenerateSubtitles={handleGenerateSubtitles}
                   onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
                   onExportSrt={handleExportSrt}
                   hasTextClips={hasTextClips}
                   onApplyFilter={handleApplyFilter}
+                  onUpdateAdjustments={handleUpdateAdjustments}
+                  onResetAdjustments={handleResetAdjustments}
                   onAddEffect={handleAddEffect}
                   onApplyTransition={handleApplyTransition}
                   activeFilter={activeFilter}
@@ -2583,12 +3008,7 @@ export default function App() {
                   selectedAnnotationId={selectedAnnotationId}
                   onSelectAnnotation={setSelectedAnnotationId}
                   onAddAnnotation={handleAddAnnotation}
-                  onUpdateClip={(clipId, updater) =>
-                    commitProjectChange((p) => ({
-                      ...p,
-                      clips: p.clips.map((c) => (c.id === clipId ? updater(c) : c)),
-                    }))
-                  }
+                  onUpdateClip={handleUpdateClip}
                   onDeleteClip={(clipId) => {
                     commitProjectChange((p) => ({
                       ...p,
@@ -2612,7 +3032,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Floating CapCut Context Menu */}
+      {/* Floating Context Menu */}
       <ContextMenu
         menu={contextMenu}
         hasClipboard={Boolean(clipboardClip)}
@@ -2635,6 +3055,8 @@ export default function App() {
         onSeparateAudio={() => {
           if (contextMenu) handleApplyJCutLCut(contextMenu.clip.id, 0, 0);
         }}
+        onSetSpeed={handleSetClipSpeed}
+        onToggleReverse={handleToggleClipReverse}
       />
 
       {/* Projects Switcher Modal */}
@@ -2714,39 +3136,40 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-xl bg-[#161617] border border-white/12 shadow-2xl overflow-hidden"
+            className="w-full max-w-md rounded-lg bg-[#18181B] border border-[#2C2C31] shadow-2xl overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-white/8 flex items-center justify-between">
-              <h2 className="text-sm font-display font-semibold text-white">Keyboard Shortcuts</h2>
+            <div className="px-4 py-3 border-b border-[#2C2C31] flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold text-[#F2F2F3]">Keyboard Shortcuts</h2>
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
                 aria-label="Close shortcuts"
-                className="p-1 rounded hover:bg-white/10 text-[#8E8E93] hover:text-white cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-[#222226] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-2 text-xs">
+            <div className="p-4 space-y-1.5 text-[12px] max-h-[70vh] overflow-y-auto tc-scroll">
               {[
                 ['Play / Pause', 'Space'],
-                ['Add timeline marker', 'M'],
-                ['Split clip at playhead', 'Ctrl / Cmd + B'],
-                ['Undo', 'Ctrl / Cmd + Z'],
-                ['Redo', 'Ctrl / Cmd + Shift + Z'],
-                ['Copy clip', 'Ctrl / Cmd + C'],
-                ['Cut clip', 'Ctrl / Cmd + X'],
-                ['Paste clip', 'Ctrl / Cmd + V'],
+                ['Step 1 frame back / forward', '← / →'],
+                ['Split clip at playhead', 'S  or  Ctrl / Cmd + B'],
+                ['Zoom timeline in / out', '+ / -'],
+                ['Delete selected clip', 'Delete / Backspace'],
+                ['Undo / Redo', 'Ctrl / Cmd + Z / Shift + Z'],
+                ['Copy / Cut / Paste', 'Ctrl / Cmd + C / X / V'],
                 ['Duplicate clip', 'Ctrl / Cmd + D'],
-                ['Separate audio', 'Ctrl / Cmd + Shift + S'],
-                ['Delete selected clip', 'Backspace / Delete'],
+                ['Separate audio track', 'Ctrl / Cmd + Shift + S'],
+                ['Add timeline marker', 'M'],
+                ['Export video', 'Ctrl / Cmd + E'],
+                ['Toggle shortcuts help', '?'],
               ].map(([label, keys]) => (
                 <div
                   key={label}
-                  className="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0"
+                  className="flex items-center justify-between py-1.5 border-b border-[#2C2C31]/70 last:border-0"
                 >
-                  <span className="text-neutral-300">{label}</span>
-                  <kbd className="px-2 py-0.5 rounded-md bg-[#222225] font-mono-num text-[11px] text-neutral-200">
+                  <span className="text-[#F2F2F3]">{label}</span>
+                  <kbd className="px-2 py-0.5 rounded bg-[#222226] border border-[#2C2C31] font-mono-num text-[11px] text-[#19D3E0]">
                     {keys}
                   </kbd>
                 </div>
@@ -2761,7 +3184,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[#222225] border border-white/[0.08] text-xs font-medium text-white shadow-2xl pointer-events-none"
+          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-[#222226] border border-[#2C2C31] text-[12px] font-medium text-[#F2F2F3] shadow-2xl pointer-events-none"
         >
           {toast}
         </div>

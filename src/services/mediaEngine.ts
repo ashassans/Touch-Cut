@@ -227,14 +227,20 @@ async function extractVideoMetadata(
     const width = video.videoWidth || 1280;
     const height = video.videoHeight || 720;
 
-    const canvas = document.createElement('canvas');
-    canvas.width = 240;
-    canvas.height = Math.max(135, Math.round((240 * height) / Math.max(1, width)));
-    const ctx = canvas.getContext('2d');
+    const stripCanvas = document.createElement('canvas');
+    stripCanvas.width = 128;
+    stripCanvas.height = Math.max(72, Math.round((128 * height) / Math.max(1, width)));
+    const stripCtx = stripCanvas.getContext('2d');
+
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = 240;
+    thumbCanvas.height = Math.max(135, Math.round((240 * height) / Math.max(1, width)));
+    const thumbCtx = thumbCanvas.getContext('2d');
 
     const filmstrip: string[] = [];
-    if (ctx) {
-      const sampleCount = 5;
+    let mainThumb = '';
+    if (stripCtx) {
+      const sampleCount = 6;
       for (let i = 0; i < sampleCount; i++) {
         const targetTime = Math.min(Math.max(0, duration - 0.08), (i / sampleCount) * duration);
         if (Math.abs(video.currentTime - targetTime) > 0.04) {
@@ -260,11 +266,15 @@ async function extractVideoMetadata(
                 video.removeEventListener('seeked', onSeeked);
                 res();
               }
-            }, 450);
+            }, 280);
           });
         }
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        filmstrip.push(canvas.toDataURL('image/jpeg', 0.72));
+        stripCtx.drawImage(video, 0, 0, stripCanvas.width, stripCanvas.height);
+        filmstrip.push(stripCanvas.toDataURL('image/jpeg', 0.65));
+        if (i === 0 && thumbCtx) {
+          thumbCtx.drawImage(video, 0, 0, thumbCanvas.width, thumbCanvas.height);
+          mainThumb = thumbCanvas.toDataURL('image/jpeg', 0.76);
+        }
       }
     }
 
@@ -272,7 +282,7 @@ async function extractVideoMetadata(
       duration: Number(duration.toFixed(2)),
       width,
       height,
-      thumbnailDataUrl: filmstrip[0] || '',
+      thumbnailDataUrl: mainThumb || filmstrip[0] || '',
       filmstrip,
     };
   } finally {

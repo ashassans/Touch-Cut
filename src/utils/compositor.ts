@@ -7,6 +7,7 @@ import type {
   DocTimelineBarConfig,
   FilterPresetId,
   MediaAsset,
+  StickerConfig,
   TimelineClip,
   TimelineTrack,
 } from '../types/editor';
@@ -473,6 +474,7 @@ export interface RenderProjectOptions {
   width: number;
   height: number;
   backgroundColor: string;
+  canvasBlur?: number;
   tracks: TimelineTrack[];
   clips: TimelineClip[];
   mediaMap: Map<string, MediaAsset>;
@@ -480,6 +482,110 @@ export interface RenderProjectOptions {
   time: number;
   selectedClipId?: string | null;
   showSelectionGuides?: boolean;
+}
+
+export interface ProjectedClipBounds {
+  centerXNorm: number; // 0..1 across canvas width
+  centerYNorm: number; // 0..1 across canvas height
+  widthNorm: number;   // 0..1+ fraction of canvas width
+  heightNorm: number;  // 0..1+ fraction of canvas height
+  rotation: number;    // degrees
+}
+
+/**
+ * Geometric source of truth for PreviewPlayer transform selection box & handles.
+ * Returns normalized 0..1 canvas coordinates for the currently active clip.
+ */
+export function computeClipProjectedBounds(
+  clip: TimelineClip,
+  canvasW: number,
+  canvasH: number,
+  timelineTime: number
+): ProjectedClipBounds {
+  const elapsed = Math.max(0, timelineTime - clip.startTime);
+  const tr = evaluateClipTransformAtTime(clip, elapsed);
+  const kb = evaluateKenBurnsDelta(clip.kenBurns, clip.kenBurnsIntensity ?? 1, elapsed, clip.duration);
+
+  if (clip.sticker) {
+    const baseSide = Math.min(canvasW, canvasH) * 0.24 * Math.max(0.15, tr.scale);
+    return {
+      centerXNorm: 0.5 + tr.x,
+      centerYNorm: 0.5 + tr.y,
+      widthNorm: baseSide / Math.max(1, canvasW),
+      heightNorm: baseSide / Math.max(1, canvasH),
+      rotation: tr.rotation,
+    };
+  }
+
+  if (clip.docCard) {
+    let ax = 0.26;
+    let ay = 0.8;
+    if (clip.docCard.position === 'bottom-right') {
+      ax = 0.74;
+      ay = 0.8;
+    } else if (clip.docCard.position === 'top-left') {
+      ax = 0.26;
+      ay = 0.14;
+    } else if (clip.docCard.position === 'top-right') {
+      ax = 0.74;
+      ay = 0.14;
+    } else if (clip.docCard.position === 'center' || clip.docCard.variant === 'chapter-card') {
+      ax = 0.5;
+      ay = 0.5;
+    }
+    return {
+      centerXNorm: ax + tr.x,
+      centerYNorm: ay + tr.y,
+      widthNorm: Math.min(0.95, 0.5 * Math.max(0.2, tr.scale)),
+      heightNorm: Math.min(0.95, 0.16 * Math.max(0.2, tr.scale)),
+      rotation: tr.rotation,
+    };
+  }
+
+  if (clip.docMap) {
+    return {
+      centerXNorm: 0.5 + tr.x,
+      centerYNorm: 0.5 + tr.y,
+      widthNorm: 0.78 * Math.max(0.2, tr.scale),
+      heightNorm: 0.44 * Math.max(0.2, tr.scale),
+      rotation: tr.rotation,
+    };
+  }
+
+  if (clip.docTimelineBar) {
+    return {
+      centerXNorm: 0.5 + tr.x,
+      centerYNorm: 0.82 + tr.y,
+      widthNorm: 0.84 * Math.max(0.2, tr.scale),
+      heightNorm: 0.14 * Math.max(0.2, tr.scale),
+      rotation: tr.rotation,
+    };
+  }
+
+  if (clip.trackType === 'text' && clip.textStyle) {
+    const lines = (clip.textStyle.text || 'Tap to edit text').split('\n');
+    const longest = lines.reduce((m, l) => Math.max(m, l.length), 4);
+    const fontScale = Math.min(canvasW, canvasH) / 720;
+    const pxSize = Math.max(16, Math.round(clip.textStyle.fontSize * fontScale));
+    const estW = Math.min(canvasW * 0.94, Math.max(96, longest * pxSize * 0.62 + pxSize * 0.9)) * tr.scale;
+    const estH = Math.max(44, lines.length * pxSize * 1.24 + pxSize * 0.6) * tr.scale;
+    return {
+      centerXNorm: 0.5 + tr.x,
+      centerYNorm: 0.5 + tr.y,
+      widthNorm: estW / Math.max(1, canvasW),
+      heightNorm: estH / Math.max(1, canvasH),
+      rotation: tr.rotation,
+    };
+  }
+
+  const effScale = Math.max(0.1, tr.scale * kb.scaleMul);
+  return {
+    centerXNorm: 0.5 + tr.x + kb.offsetX,
+    centerYNorm: 0.5 + tr.y + kb.offsetY,
+    widthNorm: effScale,
+    heightNorm: effScale,
+    rotation: tr.rotation,
+  };
 }
 
 function drawVisualFit(
@@ -1672,12 +1778,170 @@ function drawEffectLayer(
   ctx.restore();
 }
 
+function drawStickerOverlay(
+  ctx: CanvasRenderingContext2D,
+  clip: TimelineClip,
+  sticker: StickerConfig,
+  w: number,
+  h: number,
+  timelineTime: number
+): void {
+  const elapsed = Math.max(0, timelineTime - clip.startTime);
+  const tr = evaluateClipTransformAtTime(clip, elapsed);
+  const baseSide = Math.min(w, h) * 0.22;
+  const { pivotX, pivotY } = computeAnchoredPivot(baseSide, baseSide, tr.anchorX ?? 0, tr.anchorY ?? 0);
+
+  // Subtle pop-in bounce
+  const popP = Math.min(1, elapsed / 0.25);
+  const popScale = 0.8 + 0.2 * (1 - Math.pow(1 - popP, 3));
+
+  ctx.save();
+  ctx.translate(w / 2 + tr.x * w + pivotX, h / 2 + tr.y * h + pivotY);
+  ctx.rotate((tr.rotation * Math.PI) / 180);
+  ctx.scale(tr.scale * popScale * (tr.flipX ? -1 : 1), tr.scale * popScale);
+  ctx.translate(-pivotX, -pivotY);
+  ctx.globalAlpha = Math.max(0, Math.min(1, tr.opacity));
+
+  const primary = sticker.primaryColor || '#19D3E0';
+  const secondary = sticker.secondaryColor || '#F59E0B';
+  const r = baseSide * 0.45;
+
+  if (sticker.kind === 'arrow-right') {
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.85, -r * 0.22);
+    ctx.lineTo(r * 0.2, -r * 0.22);
+    ctx.lineTo(r * 0.2, -r * 0.56);
+    ctx.lineTo(r * 0.9, 0);
+    ctx.lineTo(r * 0.2, r * 0.56);
+    ctx.lineTo(r * 0.2, r * 0.22);
+    ctx.lineTo(-r * 0.85, r * 0.22);
+    ctx.closePath();
+    ctx.fill();
+  } else if (sticker.kind === 'arrow-curved') {
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = Math.max(4, baseSide * 0.085);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.75, r * 0.45);
+    ctx.quadraticCurveTo(-r * 0.15, -r * 0.65, r * 0.7, -r * 0.15);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(r * 0.35, -r * 0.42);
+    ctx.lineTo(r * 0.75, -r * 0.14);
+    ctx.lineTo(r * 0.42, r * 0.24);
+    ctx.stroke();
+  } else if (sticker.kind === 'heart') {
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.75);
+    ctx.bezierCurveTo(-r * 1.1, r * 0.05, -r * 0.9, -r * 0.85, 0, -r * 0.25);
+    ctx.bezierCurveTo(r * 0.9, -r * 0.85, r * 1.1, r * 0.05, 0, r * 0.75);
+    ctx.fill();
+  } else if (sticker.kind === 'sparkle' || sticker.kind === 'star-burst') {
+    const spikes = sticker.kind === 'star-burst' ? 8 : 4;
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const ang = (i * Math.PI) / spikes - Math.PI / 2;
+      const rad = i % 2 === 0 ? r * 0.9 : r * 0.3;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else if (sticker.kind === 'flame') {
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.9);
+    ctx.bezierCurveTo(r * 0.65, -r * 0.2, r * 0.8, r * 0.6, 0, r * 0.85);
+    ctx.bezierCurveTo(-r * 0.8, r * 0.6, -r * 0.65, -r * 0.2, 0, -r * 0.9);
+    ctx.fill();
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.25);
+    ctx.bezierCurveTo(r * 0.35, r * 0.1, r * 0.38, r * 0.55, 0, r * 0.72);
+    ctx.bezierCurveTo(-r * 0.38, r * 0.55, -r * 0.35, r * 0.1, 0, -r * 0.25);
+    ctx.fill();
+  } else if (sticker.kind === 'check-circle') {
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0F0F11';
+    ctx.lineWidth = Math.max(4, baseSide * 0.085);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.34, r * 0.02);
+    ctx.lineTo(-r * 0.08, r * 0.28);
+    ctx.lineTo(r * 0.38, -r * 0.26);
+    ctx.stroke();
+  } else if (sticker.kind === 'location-badge') {
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.18, r * 0.52, Math.PI, 0);
+    ctx.lineTo(0, r * 0.82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#0F0F11';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.18, r * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (sticker.kind === 'speech-callout') {
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.9, -r * 0.55, r * 1.8, r * 0.95, r * 0.24);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.25, r * 0.38);
+    ctx.lineTo(-r * 0.52, r * 0.78);
+    ctx.lineTo(r * 0.08, r * 0.38);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // badge-new / subscribe / live-dot pill badge
+    const bw = baseSide * 1.15;
+    const bh = baseSide * 0.44;
+    ctx.fillStyle = sticker.kind === 'live-dot' ? 'rgba(24,24,27,0.92)' : primary;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2, bw, bh, bh * 0.3);
+    ctx.fill();
+    if (sticker.kind === 'live-dot') {
+      ctx.strokeStyle = '#FF4D4F';
+      ctx.lineWidth = Math.max(2, bh * 0.06);
+      ctx.stroke();
+      ctx.fillStyle = '#FF4D4F';
+      ctx.beginPath();
+      ctx.arc(-bw * 0.28, 0, bh * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#F2F2F3';
+      ctx.font = `700 ${Math.round(bh * 0.44)}px "Inter", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LIVE', bw * 0.1, 0);
+    } else {
+      ctx.fillStyle = '#0F0F11';
+      ctx.font = `800 ${Math.round(bh * 0.44)}px "Inter", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sticker.kind === 'subscribe' ? 'SUBSCRIBE' : 'NEW', 0, 1);
+    }
+  }
+
+  ctx.restore();
+}
+
 export function renderProjectFrame(opts: RenderProjectOptions): void {
   const {
     ctx,
     width,
     height,
     backgroundColor,
+    canvasBlur = 0,
     tracks,
     clips,
     mediaMap,
@@ -1688,10 +1952,38 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
   } = opts;
 
   ctx.save();
-  ctx.fillStyle = backgroundColor || '#050608';
+  ctx.fillStyle = backgroundColor || '#0F0F11';
   ctx.fillRect(0, 0, width, height);
 
   const active = getActiveClipsAtTime(clips, tracks, time);
+
+  // Blurred backdrop fill when canvasBlur > 0 and an active main/overlay media exists
+  if (canvasBlur > 0.5) {
+    const bgVisual = active.find((c) => (c.trackType === 'main' || c.trackType === 'overlay') && c.mediaId);
+    const bgAsset = bgVisual?.mediaId ? mediaMap.get(bgVisual.mediaId) : undefined;
+    if (bgVisual && bgAsset) {
+      ctx.save();
+      ctx.filter = `blur(${Math.min(40, canvasBlur).toFixed(1)}px) brightness(0.75)`;
+      const pad = Math.ceil(canvasBlur * 1.5);
+      if (bgAsset.source === 'procedural' && bgAsset.sceneId) {
+        drawProceduralScene(ctx, bgAsset.sceneId, bgAsset.palette, width + pad * 2, height + pad * 2, getSourceTimeForClip(bgVisual, time));
+      } else if (bgAsset.mediaType === 'video') {
+        const bvid = elementCache.videos.get(bgAsset.id);
+        const fallback = elementCache.lastFrames?.get(bgAsset.id);
+        const bsrc = bvid && bvid.readyState >= 2 ? bvid : fallback;
+        if (bsrc) {
+          ctx.drawImage(bsrc, -pad, -pad, width + pad * 2, height + pad * 2);
+        }
+      } else if (bgAsset.mediaType === 'image') {
+        const bimg = elementCache.images.get(bgAsset.id);
+        if (bimg && bimg.complete && bimg.naturalWidth > 0) {
+          ctx.drawImage(bimg, -pad, -pad, width + pad * 2, height + pad * 2);
+        }
+      }
+      ctx.filter = 'none';
+      ctx.restore();
+    }
+  }
 
   // If an active visual clip is inside a cross-dissolve transition, render the outgoing clip underneath
   for (const clip of active) {
@@ -1735,6 +2027,11 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
       } else {
         drawTextOverlay(ctx, clip, width, height, time, clip.id === selectedClipId, showSelectionGuides);
       }
+      continue;
+    }
+
+    if (clip.sticker) {
+      drawStickerOverlay(ctx, clip, clip.sticker, width, height, time);
       continue;
     }
 

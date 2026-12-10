@@ -108,3 +108,23 @@ test('computeMediaSyncDecision snaps tightly when scrubbed while paused', () => 
   assert.equal(decision.targetSourceTime, 2.15);
   assert.equal(decision.shouldPlay, false);
 });
+
+test('computeMediaSyncDecision frame-step seeks cleanly without forward play when reverse is true', () => {
+  const clip = makeClip({ startTime: 0, duration: 4, trimStart: 1, speed: 1, reverse: true });
+  const decision = computeMediaSyncDecision({
+    clip,
+    timelineTime: 1.0,
+    isPlaying: true,
+    currentMediaTime: 4.5,
+    mediaDuration: 10,
+    isMediaPaused: false,
+    isMediaSeeking: false,
+  });
+
+  assert.equal(decision.active, true);
+  assert.equal(decision.shouldPlay, false);
+  assert.equal(decision.shouldPause, true);
+  assert.equal(decision.shouldSeek, true);
+  assert.equal(decision.targetSourceTime, 4);
+});
+

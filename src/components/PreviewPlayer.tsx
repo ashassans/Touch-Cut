@@ -1,19 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Crosshair,
   FlipHorizontal2,
   Frame,
   Grid3X3,
   Magnet,
+  Maximize,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Plus,
+  Redo2,
+  RotateCcw,
+  RotateCw,
   Ruler,
   Scissors,
   SkipBack,
-  SkipForward,
+  SlidersHorizontal,
   Trash2,
+  Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,9 +32,16 @@ import {
   type PreviewGuideSettings,
   snapCanvasPosition,
 } from '../utils/canvasGuides';
-import { type MediaElementCache, renderProjectFrame } from '../utils/compositor';
+import {
+  computeClipProjectedBounds,
+  type MediaElementCache,
+  renderProjectFrame,
+} from '../utils/compositor';
 import { evaluateAnnotationAtTime } from '../utils/docFeatures';
 import { formatTimecode, getCanvasDimensions } from '../utils/timecode';
+import { Tooltip } from './ui/Tooltip';
+
+type ZoomMode = 'fit' | 25 | 50 | 75 | 100 | 125 | 150 | 200;
 
 interface PreviewPlayerProps {
   project: ProjectDocument;
@@ -33,15 +49,24 @@ interface PreviewPlayerProps {
   totalDuration: number;
   isPlaying: boolean;
   isMuted: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
   selectedClip: TimelineClip | null;
   selectedAnnotationId?: string | null;
   mediaMap: Map<string, MediaAsset>;
   elementCache: MediaElementCache;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
   onToggleMute: () => void;
   onChangeAspectRatio: (ratio: AspectRatio) => void;
+  onBeginClipGesture?: () => void;
+  onCommitClipGesture?: () => void;
   onUpdateClipTransform: (clipId: string, x: number, y: number) => void;
+  onUpdateClipScale?: (clipId: string, scale: number) => void;
+  onUpdateClipRotation?: (clipId: string, rotationDeg: number) => void;
+  onFitSelectedToFrame?: () => void;
   onSelectAnnotation?: (id: string | null) => void;
   onUpdateAnnotationRect?: (
     clipId: string,
@@ -58,6 +83,16 @@ interface PreviewPlayerProps {
 }
 
 const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1', '4:5'];
+const ZOOM_OPTIONS: Array<{ value: ZoomMode; label: string }> = [
+  { value: 'fit', label: 'Fit' },
+  { value: 25, label: '25%' },
+  { value: 50, label: '50%' },
+  { value: 75, label: '75%' },
+  { value: 100, label: '100%' },
+  { value: 125, label: '125%' },
+  { value: 150, label: '150%' },
+  { value: 200, label: '200%' },
+];
 
 export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   project,
@@ -65,15 +100,24 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   totalDuration,
   isPlaying,
   isMuted,
+  canUndo = false,
+  canRedo = false,
   selectedClip,
   selectedAnnotationId,
   mediaMap,
   elementCache,
+  onUndo,
+  onRedo,
   onTogglePlay,
   onSeek,
   onToggleMute,
   onChangeAspectRatio,
+  onBeginClipGesture,
+  onCommitClipGesture,
   onUpdateClipTransform,
+  onUpdateClipScale,
+  onUpdateClipRotation,
+  onFitSelectedToFrame,
   onSelectAnnotation,
   onUpdateAnnotationRect,
   onOpenContextMenu,
@@ -84,17 +128,24 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   onDeleteSelected,
   mediaFrameTick = 0,
 }) => {
+  const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageFileInputRef = useRef<HTMLInputElement | null>(null);
+  const guidesPopoverRef = useRef<HTMLDivElement | null>(null);
+
   const [guides, setGuides] = useState<PreviewGuideSettings>(createDefaultPreviewGuides);
+  const [guidesMenuOpen, setGuidesMenuOpen] = useState(false);
   const [snapHighlight, setSnapHighlight] = useState<{ x: boolean; y: boolean }>({
     x: false,
     y: false,
   });
-  const [stageZoom, setStageZoom] = useState(100);
+  const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
   const [stageDragOver, setStageDragOver] = useState(false);
-  const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 280, h: 360 });
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [stageViewport, setStageViewport] = useState<{ w: number; h: number }>({ w: 480, h: 360 });
+  const [fitBox, setFitBox] = useState<{ w: number; h: number }>({ w: 280, h: 340 });
+
   const dragStateRef = useRef<{
     clipId: string;
     startClientX: number;
@@ -102,6 +153,23 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     initX: number;
     initY: number;
   } | null>(null);
+  const dragRafRef = useRef<number>(0);
+
+  const scaleDragRef = useRef<{
+    clipId: string;
+    startClientX: number;
+    startClientY: number;
+    initScale: number;
+  } | null>(null);
+
+  const rotateDragRef = useRef<{
+    clipId: string;
+    centerX: number;
+    centerY: number;
+    startAngleDeg: number;
+    initRotation: number;
+  } | null>(null);
+
   const annDragRef = useRef<{
     clipId: string;
     annId: string;
@@ -112,9 +180,35 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   } | null>(null);
 
   const dims = getCanvasDimensions(project.aspectRatio);
+  const frameStep = 1 / Math.max(1, project.fps || 30);
 
   const toggleGuide = (key: keyof PreviewGuideSettings) => {
     setGuides((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (!guidesMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (guidesPopoverRef.current && !guidesPopoverRef.current.contains(e.target as Node)) {
+        setGuidesMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onDown);
+    return () => window.removeEventListener('pointerdown', onDown);
+  }, [guidesMenuOpen]);
+
+  const handleToggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else if (sectionRef.current?.requestFullscreen) {
+      void sectionRef.current.requestFullscreen().catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -123,29 +217,35 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
 
     const computeSize = () => {
       const rect = el.getBoundingClientRect();
-      const rulerPad = guides.ruler ? 22 : 0;
-      const padW = Math.max(140, rect.width - 20 - rulerPad);
-      const padH = Math.max(120, rect.height - 16 - rulerPad);
+      setStageViewport({ w: rect.width, h: rect.height });
+      const rulerPad = guides.ruler ? 24 : 0;
+      const availW = Math.max(100, rect.width - 52 - rulerPad);
+      const availH = Math.max(100, rect.height - 48 - rulerPad);
       const ratio = dims.width / dims.height;
 
-      let w = padW;
+      let w = availW;
       let h = w / ratio;
-      if (h > padH) {
-        h = padH;
+      if (h > availH) {
+        h = availH;
         w = h * ratio;
       }
-      const zoomFactor = stageZoom / 100;
-      setStageBox({
-        w: Math.round(w * zoomFactor),
-        h: Math.round(h * zoomFactor),
-      });
+
+      if (zoomMode === 'fit') {
+        setFitBox({ w: Math.max(60, Math.round(w)), h: Math.max(60, Math.round(h)) });
+      } else {
+        const scale = zoomMode / 100;
+        setFitBox({
+          w: Math.max(60, Math.round(w * scale)),
+          h: Math.max(60, Math.round(h * scale)),
+        });
+      }
     };
 
     computeSize();
     const ro = new ResizeObserver(computeSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [dims.width, dims.height, stageZoom, guides.ruler]);
+  }, [dims.width, dims.height, zoomMode, guides.ruler]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -158,18 +258,20 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
       width: dims.width,
       height: dims.height,
       backgroundColor: project.backgroundColor,
+      canvasBlur: project.canvasBlur ?? 0,
       tracks: project.tracks,
       clips: project.clips,
       mediaMap,
       elementCache,
       time: playheadTime,
       selectedClipId: selectedClip?.id || null,
-      showSelectionGuides: true,
+      showSelectionGuides: false,
     });
   }, [
     dims.width,
     dims.height,
     project.backgroundColor,
+    project.canvasBlur,
     project.tracks,
     project.clips,
     mediaMap,
@@ -179,15 +281,37 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     mediaFrameTick,
   ]);
 
-  const canDragOnCanvas =
-    selectedClip &&
-    (selectedClip.trackType === 'text' ||
-      selectedClip.trackType === 'overlay' ||
-      selectedClip.trackType === 'main');
+  const selectedTrack = useMemo(
+    () => (selectedClip ? project.tracks.find((t) => t.id === selectedClip.trackId) : undefined),
+    [selectedClip, project.tracks]
+  );
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const isSelectedClipVisible = Boolean(
+    selectedClip &&
+      !selectedTrack?.hidden &&
+      selectedClip.trackType !== 'audio' &&
+      selectedClip.trackType !== 'effect' &&
+      playheadTime >= selectedClip.startTime &&
+      playheadTime <= selectedClip.startTime + selectedClip.duration
+  );
+
+  const projectedBounds = useMemo(() => {
+    if (!isSelectedClipVisible || !selectedClip) return null;
+    return computeClipProjectedBounds(selectedClip, dims.width, dims.height, playheadTime);
+  }, [isSelectedClipVisible, selectedClip, dims.width, dims.height, playheadTime]);
+
+  const canDragOnCanvas = Boolean(
+    isSelectedClipVisible &&
+      selectedClip &&
+      (selectedClip.trackType === 'text' ||
+        selectedClip.trackType === 'overlay' ||
+        selectedClip.trackType === 'main')
+  );
+
+  const handleStageDragStart = (e: React.PointerEvent) => {
     if (!canDragOnCanvas || !selectedClip) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    onBeginClipGesture?.();
     dragStateRef.current = {
       clipId: selectedClip.id,
       startClientX: e.clientX,
@@ -197,31 +321,127 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     };
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleStageDragMove = (e: React.PointerEvent) => {
     const drag = dragStateRef.current;
-    if (!drag || stageBox.w <= 0 || stageBox.h <= 0) return;
-    const dxNorm = (e.clientX - drag.startClientX) / stageBox.w;
-    const dyNorm = (e.clientY - drag.startClientY) / stageBox.h;
-    const snapped = snapCanvasPosition(
-      drag.initX + dxNorm,
-      drag.initY + dyNorm,
-      guides.snapToCenter
-    );
-    setSnapHighlight({ x: snapped.snappedX, y: snapped.snappedY });
-    onUpdateClipTransform(drag.clipId, snapped.x, snapped.y);
+    if (!drag || fitBox.w <= 0 || fitBox.h <= 0) return;
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current);
+    dragRafRef.current = requestAnimationFrame(() => {
+      const dxNorm = (clientX - drag.startClientX) / fitBox.w;
+      const dyNorm = (clientY - drag.startClientY) / fitBox.h;
+      const snapped = snapCanvasPosition(
+        drag.initX + dxNorm,
+        drag.initY + dyNorm,
+        guides.snapToCenter
+      );
+      setSnapHighlight({ x: snapped.snappedX, y: snapped.snappedY });
+      onUpdateClipTransform(drag.clipId, snapped.x, snapped.y);
+    });
   };
 
-  const handlePointerUp = () => {
-    dragStateRef.current = null;
-    setSnapHighlight({ x: false, y: false });
+  const handleStageDragEnd = () => {
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = 0;
+    }
+    if (dragStateRef.current) {
+      dragStateRef.current = null;
+      setSnapHighlight({ x: false, y: false });
+      onCommitClipGesture?.();
+    }
+  };
+
+  const startCornerScale = (e: React.PointerEvent, cornerSignX: number, cornerSignY: number) => {
+    if (!selectedClip || !onUpdateClipScale) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onBeginClipGesture?.();
+    scaleDragRef.current = {
+      clipId: selectedClip.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      initScale: selectedClip.transform.scale || 1,
+    };
+
+    let rafId = 0;
+    const onMove = (ev: PointerEvent) => {
+      const st = scaleDragRef.current;
+      if (!st) return;
+      const cx = ev.clientX;
+      const cy = ev.clientY;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const dx = (cx - st.startClientX) * cornerSignX;
+        const dy = (cy - st.startClientY) * cornerSignY;
+        const delta = (dx + dy) / Math.max(120, (fitBox.w + fitBox.h) * 0.5);
+        const nextScale = Number(Math.max(0.15, Math.min(3.0, st.initScale + delta)).toFixed(3));
+        onUpdateClipScale(st.clipId, nextScale);
+      });
+    };
+
+    const onUp = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      scaleDragRef.current = null;
+      onCommitClipGesture?.();
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startRotateDrag = (e: React.PointerEvent) => {
+    if (!selectedClip || !onUpdateClipRotation || !projectedBounds || !stageRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const boxEl = (e.currentTarget as HTMLElement).parentElement;
+    if (!boxEl) return;
+    const rect = boxEl.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const startAngleDeg = (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
+    onBeginClipGesture?.();
+    rotateDragRef.current = {
+      clipId: selectedClip.id,
+      centerX,
+      centerY,
+      startAngleDeg,
+      initRotation: selectedClip.transform.rotation || 0,
+    };
+
+    let rafId = 0;
+    const onMove = (ev: PointerEvent) => {
+      const st = rotateDragRef.current;
+      if (!st) return;
+      const cx = ev.clientX;
+      const cy = ev.clientY;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const curDeg = (Math.atan2(cy - st.centerY, cx - st.centerX) * 180) / Math.PI;
+        let nextRot = Math.round(st.initRotation + (curDeg - st.startAngleDeg));
+        while (nextRot > 180) nextRot -= 360;
+        while (nextRot < -180) nextRot += 360;
+        if (Math.abs(nextRot) <= 3) nextRot = 0;
+        onUpdateClipRotation(st.clipId, nextRot);
+      });
+    };
+
+    const onUp = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rotateDragRef.current = null;
+      onCommitClipGesture?.();
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const showAnnotationsOverlay = Boolean(
-    selectedClip &&
-      selectedClip.annotations &&
-      selectedClip.annotations.length > 0 &&
-      playheadTime >= selectedClip.startTime &&
-      playheadTime <= selectedClip.startTime + selectedClip.duration
+    isSelectedClipVisible && selectedClip?.annotations && selectedClip.annotations.length > 0
   );
 
   const startAnnotationDrag = (
@@ -234,6 +454,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     e.stopPropagation();
     e.preventDefault();
     onSelectAnnotation?.(annId);
+    onBeginClipGesture?.();
 
     annDragRef.current = {
       clipId: selectedClip.id,
@@ -244,34 +465,42 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
       initRect,
     };
 
+    let rafId = 0;
     const onMove = (ev: PointerEvent) => {
       const st = annDragRef.current;
-      if (!st || stageBox.w <= 0 || stageBox.h <= 0) return;
-      const dx = (ev.clientX - st.startClientX) / stageBox.w;
-      const dy = (ev.clientY - st.startClientY) / stageBox.h;
-      if (st.mode === 'move') {
-        const x = Math.max(0.05, Math.min(0.95, st.initRect.x + dx));
-        const y = Math.max(0.05, Math.min(0.95, st.initRect.y + dy));
-        onUpdateAnnotationRect(st.clipId, st.annId, {
-          x,
-          y,
-          w: st.initRect.w,
-          h: st.initRect.h,
-        });
-      } else {
-        const w = Math.max(0.05, Math.min(0.95, st.initRect.w + dx * 2));
-        const h = Math.max(0.03, Math.min(0.95, st.initRect.h + dy * 2));
-        onUpdateAnnotationRect(st.clipId, st.annId, {
-          x: st.initRect.x,
-          y: st.initRect.y,
-          w,
-          h,
-        });
-      }
+      if (!st || fitBox.w <= 0 || fitBox.h <= 0) return;
+      const cx = ev.clientX;
+      const cy = ev.clientY;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const dx = (cx - st.startClientX) / fitBox.w;
+        const dy = (cy - st.startClientY) / fitBox.h;
+        if (st.mode === 'move') {
+          const x = Math.max(0.05, Math.min(0.95, st.initRect.x + dx));
+          const y = Math.max(0.05, Math.min(0.95, st.initRect.y + dy));
+          onUpdateAnnotationRect(st.clipId, st.annId, {
+            x,
+            y,
+            w: st.initRect.w,
+            h: st.initRect.h,
+          });
+        } else {
+          const w = Math.max(0.05, Math.min(0.95, st.initRect.w + dx * 2));
+          const h = Math.max(0.03, Math.min(0.95, st.initRect.h + dy * 2));
+          onUpdateAnnotationRect(st.clipId, st.annId, {
+            x: st.initRect.x,
+            y: st.initRect.y,
+            w,
+            h,
+          });
+        }
+      });
     };
 
     const onUp = () => {
+      if (rafId) cancelAnimationFrame(rafId);
       annDragRef.current = null;
+      onCommitClipGesture?.();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -280,10 +509,29 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
+  const clampedToolbarStyle = useMemo(() => {
+    if (!projectedBounds || stageViewport.w <= 0 || stageViewport.h <= 0) return null;
+    const canvasLeft = (stageViewport.w - fitBox.w) / 2;
+    const canvasTop = (stageViewport.h - fitBox.h) / 2;
+    const boxTopInStage = canvasTop + (projectedBounds.centerYNorm - projectedBounds.heightNorm / 2) * fitBox.h;
+    const boxCenterXInStage = canvasLeft + projectedBounds.centerXNorm * fitBox.w;
+    const barHalfW = 104;
+    const clampedX = Math.max(barHalfW + 12, Math.min(stageViewport.w - barHalfW - 12, boxCenterXInStage));
+    const preferredY = boxTopInStage - 44;
+    const clampedY = Math.max(10, Math.min(stageViewport.h - 44, preferredY));
+    return {
+      left: `${Math.round(clampedX)}px`,
+      top: `${Math.round(clampedY)}px`,
+    };
+  }, [projectedBounds, stageViewport, fitBox]);
+
+  const activeGuidesCount = Object.values(guides).filter(Boolean).length;
+
   return (
     <section
+      ref={sectionRef}
       aria-label="Video preview player"
-      className="flex flex-col flex-1 min-w-0 min-h-0 bg-[#1F1F21] overflow-hidden"
+      className="flex flex-col flex-1 min-w-0 min-h-0 bg-[#0D0D10] overflow-hidden"
     >
       <input
         ref={stageFileInputRef}
@@ -299,70 +547,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
         className="hidden"
       />
 
-      {/* CapCut-style Minimal Player Top Controls */}
-      <div className="h-9 shrink-0 px-3 bg-[#1F1F21] border-b border-white/[0.05] flex items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#2A2A2D] border border-white/[0.06]">
-            <span className="text-[10px] text-[#8E8E93]">Ratio</span>
-            <select
-              aria-label="Canvas aspect ratio"
-              value={project.aspectRatio}
-              onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
-              className="bg-transparent text-[11px] font-medium text-white outline-none cursor-pointer"
-            >
-              {RATIOS.map((r) => (
-                <option key={r} value={r} className="bg-[#222225]">
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="hidden sm:flex items-center gap-0.5 pl-2 border-l border-white/[0.06]">
-            {[
-              { key: 'grid' as const, label: 'Grid', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
-              { key: 'centerGuide' as const, label: 'Center Guide', icon: <Crosshair className="w-3.5 h-3.5" /> },
-              { key: 'safeArea' as const, label: 'Safe Area', icon: <Frame className="w-3.5 h-3.5" /> },
-              { key: 'ruler' as const, label: 'Ruler', icon: <Ruler className="w-3.5 h-3.5" /> },
-              { key: 'snapToCenter' as const, label: 'Snap to Center', icon: <Magnet className="w-3.5 h-3.5" /> },
-            ].map((item) => {
-              const active = guides[item.key];
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => toggleGuide(item.key)}
-                  aria-label={item.label}
-                  aria-pressed={active}
-                  title={item.label}
-                  className={`h-6 w-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                    active
-                      ? 'text-[#00E5F5] bg-white/[0.08]'
-                      : 'text-[#8E8E93] hover:text-white hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {item.icon}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <select
-            aria-label="Preview zoom percentage"
-            value={stageZoom}
-            onChange={(e) => setStageZoom(Number(e.target.value))}
-            className="h-6 px-1.5 rounded-md bg-[#2A2A2D] text-neutral-300 hover:text-white text-[11px] font-mono-num outline-none cursor-pointer"
-          >
-            <option value={75} className="bg-[#222225]">75%</option>
-            <option value={100} className="bg-[#222225]">100%</option>
-            <option value={115} className="bg-[#222225]">115%</option>
-          </select>
-        </div>
-      </div>
-
-      {/* CapCut Matte Canvas Stage Well */}
+      {/* Preview Viewport Stage */}
       <div
         ref={stageRef}
         onDragOver={(e) => {
@@ -379,53 +564,108 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             void onImportFiles(e.dataTransfer.files);
           }
         }}
-        className={`flex-1 min-h-0 flex flex-col items-center justify-center p-3 bg-[#1F1F21] overflow-hidden relative transition-shadow ${
-          stageDragOver ? 'ring-2 ring-inset ring-[#00E5F5]' : ''
-        }`}
+        className={`flex-1 min-h-0 flex items-center justify-center p-5 bg-[#0D0D10] relative transition-shadow ${
+          zoomMode !== 'fit' && zoomMode > 100 ? 'overflow-auto tc-scroll' : 'overflow-hidden'
+        } ${stageDragOver ? 'ring-2 ring-inset ring-[#19D3E0]' : ''}`}
       >
-        {/* Floating Quick-Bar above selected clip */}
-        {selectedClip && (
-          <div className="hidden sm:flex items-center gap-0.5 mb-2 px-1.5 py-1 rounded-lg bg-[#2A2A2D]/95 border border-white/[0.09] shadow-xl z-10">
+        {/* Top-Left Stage Corner: Clean Undo / Redo (Clipchamp-style) */}
+        {(onUndo || onRedo) && (
+          <div className="hidden sm:flex items-center gap-1 absolute top-3 left-3 z-20">
+            {onUndo && (
+              <Tooltip label="Undo" shortcut="Ctrl+Z">
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  aria-label="Undo"
+                  className="w-8 h-8 rounded-[7px] text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#1E1E24] disabled:opacity-30 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Undo2 className="w-4 h-4" />
+                </button>
+              </Tooltip>
+            )}
+            {onRedo && (
+              <Tooltip label="Redo" shortcut="Ctrl+Shift+Z">
+                <button
+                  type="button"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  aria-label="Redo"
+                  className="w-8 h-8 rounded-[7px] text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#1E1E24] disabled:opacity-30 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <Redo2 className="w-4 h-4" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        )}
+
+        {/* Clamped Floating Quick-Bar when selected clip is visible at playhead */}
+        {isSelectedClipVisible && selectedClip && clampedToolbarStyle && (
+          <div
+            style={clampedToolbarStyle}
+            className="hidden sm:flex -translate-x-1/2 absolute z-30 items-center gap-0.5 px-1.5 py-1 rounded-[8px] bg-[#1E1E24]/95 border border-[#2C2C34] shadow-2xl backdrop-blur-xs"
+          >
             {onSplitSelected && (
-              <button
-                type="button"
-                onClick={onSplitSelected}
-                title="Split clip at playhead (Ctrl+B)"
-                className="h-6 px-2 rounded-md hover:bg-white/[0.08] text-[11px] text-neutral-200 flex items-center gap-1 cursor-pointer"
-              >
-                <Scissors className="w-3 h-3 text-[#00E5F5]" />
-                <span>Split</span>
-              </button>
+              <Tooltip label="Split at Playhead" shortcut="S">
+                <button
+                  type="button"
+                  onClick={onSplitSelected}
+                  aria-label="Split selected clip"
+                  className="h-7 px-2 rounded-[6px] hover:bg-[#2A2A32] text-[11px] font-medium text-[#F2F2F3] flex items-center gap-1 cursor-pointer"
+                >
+                  <Scissors className="w-3.5 h-3.5 text-[#19D3E0]" />
+                  <span>Split</span>
+                </button>
+              </Tooltip>
             )}
             {onFlipSelected && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay') && (
-              <button
-                type="button"
-                onClick={onFlipSelected}
-                title="Mirror horizontal"
-                className="h-6 w-6 rounded-md hover:bg-white/[0.08] text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                <FlipHorizontal2 className="w-3.5 h-3.5" />
-              </button>
+              <Tooltip label="Flip Horizontal">
+                <button
+                  type="button"
+                  onClick={onFlipSelected}
+                  aria-label="Flip horizontal"
+                  className="h-7 w-7 rounded-[6px] hover:bg-[#2A2A32] text-[#A0A0A8] hover:text-[#F2F2F3] flex items-center justify-center cursor-pointer"
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                </button>
+              </Tooltip>
+            )}
+            {onFitSelectedToFrame && (
+              <Tooltip label="Fit & Center in Frame">
+                <button
+                  type="button"
+                  onClick={onFitSelectedToFrame}
+                  aria-label="Fit clip to frame"
+                  className="h-7 w-7 rounded-[6px] hover:bg-[#2A2A32] text-[#A0A0A8] hover:text-[#F2F2F3] flex items-center justify-center cursor-pointer"
+                >
+                  <Maximize className="w-3.5 h-3.5" />
+                </button>
+              </Tooltip>
             )}
             {onDuplicateSelected && (
-              <button
-                type="button"
-                onClick={onDuplicateSelected}
-                title="Duplicate clip (Ctrl+D)"
-                className="h-6 w-6 rounded-md hover:bg-white/[0.08] text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
+              <Tooltip label="Duplicate" shortcut="Ctrl+D">
+                <button
+                  type="button"
+                  onClick={onDuplicateSelected}
+                  aria-label="Duplicate clip"
+                  className="h-7 w-7 rounded-[6px] hover:bg-[#2A2A32] text-[#A0A0A8] hover:text-[#F2F2F3] flex items-center justify-center cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+              </Tooltip>
             )}
             {onDeleteSelected && (
-              <button
-                type="button"
-                onClick={onDeleteSelected}
-                title="Delete selected clip"
-                className="h-6 w-6 rounded-md hover:bg-rose-500/20 text-neutral-300 hover:text-rose-400 flex items-center justify-center cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <Tooltip label="Delete" shortcut="Del">
+                <button
+                  type="button"
+                  onClick={onDeleteSelected}
+                  aria-label="Delete selected clip"
+                  className="h-7 w-7 rounded-[6px] hover:bg-[#FF4D4F]/20 text-[#A0A0A8] hover:text-[#FF4D4F] flex items-center justify-center cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </Tooltip>
             )}
           </div>
         )}
@@ -434,38 +674,27 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           style={
             project.clips.length === 0
               ? { width: '100%', height: '100%' }
-              : { width: `${stageBox.w}px`, height: `${stageBox.h}px` }
+              : { width: `${fitBox.w}px`, height: `${fitBox.h}px` }
           }
           onContextMenu={(e) => {
-            if (selectedClip) {
+            if (isSelectedClipVisible && selectedClip) {
               e.preventDefault();
               onOpenContextMenu(e, selectedClip);
             }
           }}
-          className={`relative rounded-[3px] ${
+          className={`relative shrink-0 rounded-[4px] ${
             project.clips.length === 0
               ? 'flex items-center justify-center'
-              : `bg-black shadow-[0_18px_46px_rgba(0,0,0,0.85)] ${
-                  selectedClip ? 'ring-1 ring-[#00E5F5]' : 'ring-1 ring-white/[0.08]'
-                }`
+              : 'bg-black shadow-[0_20px_54px_rgba(0,0,0,0.85)] ring-1 ring-[#26262C]'
           }`}
         >
-          {/* CapCut-style corner handles when visual/text clip selected */}
-          {selectedClip && project.clips.length > 0 && (
-            <>
-              <span className="pointer-events-none absolute -top-1 -left-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
-              <span className="pointer-events-none absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
-              <span className="pointer-events-none absolute -bottom-1 -left-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
-              <span className="pointer-events-none absolute -bottom-1 -right-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
-            </>
-          )}
           {/* Horizontal & Vertical Stage Rulers */}
-          {guides.ruler && (
+          {guides.ruler && project.clips.length > 0 && (
             <>
               <div
                 data-testid="preview-ruler-x"
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-[#121213]/95 border-b border-white/15 flex items-end justify-between px-0.5 text-[8px] font-mono-num text-neutral-400 select-none"
+                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-[#18181B] border-b border-[#2C2C31] flex items-end justify-between px-0.5 text-[9px] tabular-nums text-[#A0A0A8] select-none"
               >
                 {['0', '25', '50', '75', '100%'].map((tk) => (
                   <span key={tk} className="leading-none pb-0.5">
@@ -476,7 +705,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 data-testid="preview-ruler-y"
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-[#121213]/95 border-r border-white/15 flex flex-col items-end justify-between py-0.5 pr-0.5 text-[7px] font-mono-num text-neutral-400 select-none"
+                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-[#18181B] border-r border-[#2C2C31] flex flex-col items-end justify-between py-0.5 pr-0.5 text-[8px] tabular-nums text-[#A0A0A8] select-none"
               >
                 {['0', '25', '50', '75', '100'].map((tk) => (
                   <span key={tk} className="leading-none">
@@ -492,9 +721,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             data-testid="preview-canvas"
             width={dims.width}
             height={dims.height}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
+            onPointerDown={handleStageDragStart}
+            onPointerMove={handleStageDragMove}
+            onPointerUp={handleStageDragEnd}
+            onPointerCancel={handleStageDragEnd}
             className={`w-full h-full block rounded-[4px] ${
               project.clips.length === 0
                 ? 'opacity-0 pointer-events-none absolute inset-0'
@@ -503,6 +733,64 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   : 'cursor-default'
             }`}
           />
+
+          {/* Selection Box with Crisp White Circular Corner Scale Handles & Bottom Rotation Knob */}
+          {isSelectedClipVisible && selectedClip && projectedBounds && project.clips.length > 0 && (
+            <div
+              data-testid="preview-selection-box"
+              onPointerDown={handleStageDragStart}
+              onPointerMove={handleStageDragMove}
+              onPointerUp={handleStageDragEnd}
+              onPointerCancel={handleStageDragEnd}
+              style={{
+                left: `${projectedBounds.centerXNorm * 100}%`,
+                top: `${projectedBounds.centerYNorm * 100}%`,
+                width: `${projectedBounds.widthNorm * 100}%`,
+                height: `${projectedBounds.heightNorm * 100}%`,
+                transform: `translate(-50%, -50%) rotate(${projectedBounds.rotation}deg)`,
+              }}
+              className="absolute border-[1.5px] border-[#19D3E0] cursor-move z-20 will-change-transform"
+            >
+              {/* 4 White Circular Corner Resize Handles */}
+              <button
+                type="button"
+                aria-label="Scale top-left"
+                onPointerDown={(e) => startCornerScale(e, -1, -1)}
+                className="absolute -top-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nwse-resize"
+              />
+              <button
+                type="button"
+                aria-label="Scale top-right"
+                onPointerDown={(e) => startCornerScale(e, 1, -1)}
+                className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nesw-resize"
+              />
+              <button
+                type="button"
+                aria-label="Scale bottom-left"
+                onPointerDown={(e) => startCornerScale(e, -1, 1)}
+                className="absolute -bottom-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nesw-resize"
+              />
+              <button
+                type="button"
+                aria-label="Scale bottom-right"
+                onPointerDown={(e) => startCornerScale(e, 1, 1)}
+                className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nwse-resize"
+              />
+
+              {/* Bottom Rotation Handle */}
+              {onUpdateClipRotation && (
+                <button
+                  type="button"
+                  aria-label="Rotate clip"
+                  title="Drag to rotate"
+                  onPointerDown={startRotateDrag}
+                  className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white hover:bg-[#E2FAFC] text-[#0F0F11] border border-[#19D3E0] shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
+                >
+                  <RotateCw className="w-3 h-3 stroke-[2.2]" />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* 3x3 Rule-of-Thirds Grid */}
           {guides.grid && project.clips.length > 0 && (
@@ -523,7 +811,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             </div>
           )}
 
-          {/* Center Guide Crosshair (highlights bright cyan when snapped) */}
+          {/* Center Guide Crosshair */}
           {(guides.centerGuide || snapHighlight.x || snapHighlight.y) && project.clips.length > 0 && (
             <div
               data-testid="preview-center-guide"
@@ -532,22 +820,18 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             >
               <div
                 className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1px] transition-colors ${
-                  snapHighlight.x
-                    ? 'bg-[#00E5F5] shadow-[0_0_6px_#00E5F5]'
-                    : 'bg-white/15'
+                  snapHighlight.x ? 'bg-[#19D3E0]' : 'bg-white/20'
                 }`}
               />
               <div
                 className={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1px] transition-colors ${
-                  snapHighlight.y
-                    ? 'bg-[#00E5F5] shadow-[0_0_6px_#00E5F5]'
-                    : 'bg-white/15'
+                  snapHighlight.y ? 'bg-[#19D3E0]' : 'bg-white/20'
                 }`}
               />
             </div>
           )}
 
-          {/* Safe Area Overlay (Action Safe 90% & Title Safe 80%) */}
+          {/* Safe Area Overlay */}
           {guides.safeArea && project.clips.length > 0 && (
             <div
               data-testid="preview-safe-area"
@@ -555,12 +839,12 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               className="pointer-events-none absolute inset-0"
             >
               <div className="absolute inset-[5%] border border-amber-400/50 rounded-[2px]">
-                <span className="absolute top-0.5 left-1 text-[8px] font-mono-num text-amber-300/85">
+                <span className="absolute top-0.5 left-1 text-[9px] tabular-nums text-amber-300/90">
                   Action Safe
                 </span>
               </div>
-              <div className="absolute inset-[10%] border border-dashed border-[#00E5F5]/60 rounded-[2px]">
-                <span className="absolute bottom-0.5 right-1 text-[8px] font-mono-num text-[#00E5F5]/85">
+              <div className="absolute inset-[10%] border border-dashed border-[#19D3E0]/60 rounded-[2px]">
+                <span className="absolute bottom-0.5 right-1 text-[9px] tabular-nums text-[#19D3E0]/90">
                   Title Safe
                 </span>
               </div>
@@ -568,18 +852,20 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           )}
 
           {/* Visual Clip Anchor Point Indicator */}
-          {selectedClip &&
-            (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay') && (
+          {isSelectedClipVisible &&
+            selectedClip &&
+            (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay') &&
+            ((selectedClip.transform.anchorX ?? 0) !== 0 || (selectedClip.transform.anchorY ?? 0) !== 0) && (
               <div
                 aria-hidden="true"
                 title="Anchor Point"
-                className="pointer-events-none absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center"
+                className="pointer-events-none absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center z-20"
                 style={{
                   left: `${(0.5 + selectedClip.transform.x + (selectedClip.transform.anchorX ?? 0)) * 100}%`,
                   top: `${(0.5 + selectedClip.transform.y + (selectedClip.transform.anchorY ?? 0)) * 100}%`,
                 }}
               >
-                <span className="w-2.5 h-2.5 rounded-full border border-[#FACC15] bg-[#121213]/80 shadow" />
+                <span className="w-2.5 h-2.5 rounded-full border border-[#FACC15] bg-[#0F0F11]/80" />
                 <span className="absolute w-3.5 h-[1px] bg-[#FACC15]" />
                 <span className="absolute h-3.5 w-[1px] bg-[#FACC15]" />
               </div>
@@ -601,17 +887,17 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                     width: `${rect.w * 100}%`,
                     height: `${rect.h * 100}%`,
                   }}
-                  className={`absolute cursor-move rounded-sm border transition-colors ${
+                  className={`absolute cursor-move rounded-[4px] border transition-colors z-20 ${
                     isAnnSelected
-                      ? 'border-[#00E5F5] ring-1 ring-[#00E5F5]/70 bg-[#00E5F5]/5'
+                      ? 'border-[#19D3E0] ring-1 ring-[#19D3E0]/70 bg-[#19D3E0]/10'
                       : 'border-amber-300/75 hover:border-white bg-transparent'
                   }`}
                 >
                   <span
-                    className={`pointer-events-none absolute -top-4 left-0 px-1 py-0.2 rounded text-[8px] font-semibold uppercase tracking-wide whitespace-nowrap ${
+                    className={`pointer-events-none absolute -top-4 left-0 px-1 rounded-[3px] text-[9px] font-semibold uppercase tracking-wide whitespace-nowrap ${
                       isAnnSelected
-                        ? 'bg-[#00E5F5] text-[#121213]'
-                        : 'bg-black/75 text-amber-200'
+                        ? 'bg-[#19D3E0] text-[#0F0F11]'
+                        : 'bg-[#18181B]/90 text-amber-200'
                     }`}
                   >
                     {ann.label || ann.kind}
@@ -620,105 +906,245 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                     type="button"
                     aria-label={`Resize ${ann.label || ann.kind}`}
                     onPointerDown={(e) => startAnnotationDrag(e, ann.id, 'resize', rect)}
-                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-sm bg-white border border-black shadow cursor-nwse-resize"
+                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-[#F2F2F3] border border-[#0F0F11] cursor-nwse-resize"
                   />
                 </div>
               );
             })}
 
+          {/* Empty First-Launch Upload Prompt */}
           {project.clips.length === 0 && (
             <button
               type="button"
               onClick={() => stageFileInputRef.current?.click()}
-              className="flex flex-col items-center justify-center p-6 text-center rounded-2xl hover:bg-white/[0.03] transition-colors cursor-pointer group"
+              className="flex flex-col items-center justify-center p-8 text-center rounded-[12px] border border-dashed border-[#2C2C34] hover:border-[#19D3E0]/70 bg-[#141418]/75 hover:bg-[#18181D] transition-colors cursor-pointer group"
             >
-              <span className="w-12 h-12 rounded-2xl bg-[#00E5F5] group-hover:bg-[#33ECFA] text-[#121213] flex items-center justify-center shadow-lg transition-colors mb-3">
-                <Plus className="w-6 h-6 stroke-[2.5]" />
+              <span className="w-12 h-12 rounded-full bg-[#19D3E0] group-hover:bg-[#3CE1EC] text-[#0F0F11] flex items-center justify-center transition-colors mb-3 shadow-md">
+                <Plus className="w-6 h-6 stroke-[2.2]" />
               </span>
-              <span className="text-sm font-semibold text-white">Click to upload</span>
-              <span className="text-xs text-[#8E8E93] mt-1">
-                Or drag and drop file here
+              <span className="text-[13px] font-semibold text-[#F2F2F3]">Import media to begin</span>
+              <span className="text-[12px] text-[#A0A0A8] mt-1">
+                Drop video, photo, or audio files anywhere here
               </span>
             </button>
           )}
         </div>
+
+        {/* Bottom-Right Stage Corner: Quiet Fullscreen Toggle */}
+        <div className="hidden sm:flex items-center absolute bottom-3 right-3 z-20">
+          <Tooltip label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
+              className="w-8 h-8 rounded-[7px] hover:bg-[#1E1E24] text-[#A0A0A8] hover:text-[#F2F2F3] flex items-center justify-center transition-colors cursor-pointer"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+          </Tooltip>
+        </div>
       </div>
 
-      {/* Studio Player Transport Footer */}
-      <div className="h-10 shrink-0 px-3 border-t border-white/[0.06] bg-[#161617] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 font-mono-num text-[11px] shrink-0">
-          <span className="text-[#F5F5F7] font-semibold" data-testid="current-timecode">
-            {formatTimecode(playheadTime)}
-          </span>
-          <span className="text-neutral-600">/</span>
-          <span className="text-neutral-500" data-testid="total-timecode">
-            {formatTimecode(totalDuration)}
-          </span>
+      {/* Unified Clipchamp-Style Transport & Canvas Controls Bar */}
+      <div className="h-12 shrink-0 px-3 sm:px-4 border-t border-[#25252B] bg-[#141417] flex items-center justify-between gap-2 select-none">
+        {/* Left: Frame Precision Stepper */}
+        <div className="hidden md:flex items-center gap-0.5 shrink-0">
+          <Tooltip label="Previous Frame" shortcut="←">
+            <button
+              type="button"
+              onClick={() => onSeek(Math.max(0, Number((playheadTime - frameStep).toFixed(3))))}
+              aria-label="Step backward 1 frame"
+              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Next Frame" shortcut="→">
+            <button
+              type="button"
+              onClick={() =>
+                onSeek(Math.min(Math.max(frameStep, totalDuration), Number((playheadTime + frameStep).toFixed(3))))
+              }
+              aria-label="Step forward 1 frame"
+              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </Tooltip>
         </div>
 
+        {/* Center: |◀ | -5s | Prominent White Circular Play/Pause | +5s | Timecode */}
+        <div className="flex items-center gap-2 sm:gap-2.5 mx-auto shrink-0">
+          <Tooltip label="Jump to Start">
+            <button
+              type="button"
+              onClick={() => onSeek(0)}
+              aria-label="Skip to start"
+              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+
+          <Tooltip label="Seek Backward 5s">
+            <button
+              type="button"
+              onClick={() => onSeek(Math.max(0, Number((playheadTime - 5).toFixed(2))))}
+              aria-label="Seek backward 5 seconds"
+              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+
+          <Tooltip label={isPlaying ? 'Pause' : 'Play'} shortcut="Space">
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-label={isPlaying ? 'Pause playback' : 'Play preview'}
+              data-testid="play-toggle-btn"
+              className="w-9 h-9 flex items-center justify-center rounded-full bg-white hover:bg-white/90 active:scale-95 text-[#0F0F11] shadow-md transition-all cursor-pointer"
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-[#0F0F11]" />
+              ) : (
+                <Play className="w-4 h-4 fill-[#0F0F11] ml-0.5" />
+              )}
+            </button>
+          </Tooltip>
+
+          <Tooltip label="Seek Forward 5s">
+            <button
+              type="button"
+              onClick={() =>
+                onSeek(Math.min(Math.max(0.5, totalDuration), Number((playheadTime + 5).toFixed(2))))
+              }
+              aria-label="Seek forward 5 seconds"
+              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+
+          <div className="flex items-center gap-1 tabular-nums text-[12px] pl-1.5 shrink-0">
+            <span className="text-[#F2F2F3] font-semibold" data-testid="current-timecode">
+              {formatTimecode(playheadTime)}
+            </span>
+            <span className="text-[#A0A0A8]/50">/</span>
+            <span className="text-[#A0A0A8]" data-testid="total-timecode">
+              {formatTimecode(totalDuration)}
+            </span>
+          </div>
+        </div>
+
+        {/* Right: Aspect Ratio | Guides Popover | Zoom | Mute */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onSeek(Math.max(0, playheadTime - 0.1))}
-            aria-label="Step backward"
-            className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-neutral-400 hover:text-white transition-colors cursor-pointer"
-          >
-            <SkipBack className="w-3.5 h-3.5" />
-          </button>
+          <Tooltip label="Canvas Aspect Ratio">
+            <select
+              aria-label="Canvas aspect ratio"
+              value={project.aspectRatio}
+              onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
+              className="h-7 px-2 rounded-[6px] bg-[#1E1E24] border border-[#2C2C34] text-[11px] font-medium text-[#F2F2F3] outline-none cursor-pointer"
+            >
+              {RATIOS.map((r) => (
+                <option key={r} value={r} className="bg-[#18181D]">
+                  {r}
+                </option>
+              ))}
+            </select>
+          </Tooltip>
 
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            aria-label={isPlaying ? 'Pause playback' : 'Play preview'}
-            data-testid="play-toggle-btn"
-            className="w-7 h-7 flex items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] text-white transition-colors cursor-pointer"
-          >
-            {isPlaying ? <Pause className="w-3.5 h-3.5 fill-white" /> : <Play className="w-3.5 h-3.5 fill-white ml-0.5" />}
-          </button>
+          {/* Compact Guides & Snapping Popover */}
+          <div className="hidden sm:block relative" ref={guidesPopoverRef}>
+            <Tooltip label="Stage Guides & Snap">
+              <button
+                type="button"
+                onClick={() => setGuidesMenuOpen((o) => !o)}
+                aria-label="Toggle guides menu"
+                aria-expanded={guidesMenuOpen}
+                className={`h-7 px-2 rounded-[6px] flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                  guidesMenuOpen || activeGuidesCount > 1
+                    ? 'bg-[#1E1E24] text-[#19D3E0] border border-[#19D3E0]/40'
+                    : 'text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Guides</span>
+              </button>
+            </Tooltip>
 
-          <button
-            type="button"
-            onClick={() => onSeek(Math.min(Math.max(0.1, totalDuration), playheadTime + 0.1))}
-            aria-label="Step forward"
-            className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-neutral-400 hover:text-white transition-colors cursor-pointer"
-          >
-            <SkipForward className="w-3.5 h-3.5" />
-          </button>
-        </div>
+            {guidesMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 bottom-9 w-48 rounded-[9px] bg-[#1E1E24] border border-[#2C2C34] p-1.5 shadow-2xl z-50 space-y-0.5"
+              >
+                {[
+                  { key: 'snapToCenter' as const, label: 'Center Snap', icon: <Magnet className="w-3.5 h-3.5" /> },
+                  { key: 'grid' as const, label: '3×3 Grid', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
+                  { key: 'centerGuide' as const, label: 'Center Crosshair', icon: <Crosshair className="w-3.5 h-3.5" /> },
+                  { key: 'safeArea' as const, label: 'Safe Margins', icon: <Frame className="w-3.5 h-3.5" /> },
+                  { key: 'ruler' as const, label: 'Stage Rulers', icon: <Ruler className="w-3.5 h-3.5" /> },
+                ].map((item) => {
+                  const active = guides[item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={active}
+                      onClick={() => toggleGuide(item.key)}
+                      className={`w-full px-2.5 py-1.5 rounded-[6px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
+                        active ? 'bg-[#19D3E0]/15 text-[#19D3E0]' : 'text-[#F2F2F3] hover:bg-[#2A2A32]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </span>
+                      <span className={`w-2 h-2 rounded-full ${active ? 'bg-[#19D3E0]' : 'bg-[#3F3F46]'}`} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-            className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-neutral-400 hover:text-white transition-colors cursor-pointer"
-          >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
+          <Tooltip label="Preview Zoom">
+            <select
+              aria-label="Preview zoom percentage"
+              value={zoomMode}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setZoomMode(raw === 'fit' ? 'fit' : (Number(raw) as ZoomMode));
+              }}
+              className="hidden sm:block h-7 px-2 rounded-[6px] bg-[#1E1E24] border border-[#2C2C34] text-[11px] tabular-nums text-[#F2F2F3] outline-none cursor-pointer"
+            >
+              {ZOOM_OPTIONS.map((opt) => (
+                <option key={String(opt.value)} value={opt.value} className="bg-[#18181D]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </Tooltip>
 
-          <button
-            type="button"
-            onClick={() => toggleGuide('grid')}
-            aria-label="Toggle composition grid"
-            aria-pressed={guides.grid}
-            className={`sm:hidden w-7 h-7 flex items-center justify-center rounded-md cursor-pointer ${
-              guides.grid ? 'text-[#00E5F5] bg-white/[0.06]' : 'text-neutral-400 hover:text-white hover:bg-white/[0.06]'
-            }`}
-          >
-            <Grid3X3 className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => toggleGuide('safeArea')}
-            aria-label="Toggle safe area"
-            aria-pressed={guides.safeArea}
-            className={`sm:hidden w-7 h-7 flex items-center justify-center rounded-md cursor-pointer ${
-              guides.safeArea ? 'text-[#00E5F5] bg-white/[0.06]' : 'text-neutral-400 hover:text-white hover:bg-white/[0.06]'
-            }`}
-          >
-            <Frame className="w-3.5 h-3.5" />
-          </button>
+          <Tooltip label={isMuted ? 'Unmute Audio' : 'Mute Audio'}>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+            >
+              {isMuted ? (
+                <VolumeX className="w-4 h-4 text-[#FF4D4F]" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+            </button>
+          </Tooltip>
         </div>
       </div>
     </section>

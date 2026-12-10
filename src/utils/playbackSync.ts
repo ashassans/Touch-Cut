@@ -41,13 +41,26 @@ export function computeMediaSyncDecision(params: {
 
   const rawTarget = active
     ? integrateSpeedRampSourceTime(clip, timelineTime)
-    : clip.trimStart;
+    : clip.reverse
+      ? integrateSpeedRampSourceTime(clip, clip.startTime)
+      : clip.trimStart;
   const clampedTarget =
     mediaDuration > 0 && Number.isFinite(mediaDuration)
       ? Math.max(0, Math.min(mediaDuration - 0.02, rawTarget))
       : Math.max(0, rawTarget);
 
   if (active) {
+    if (clip.reverse) {
+      const drift = Math.abs(currentMediaTime - clampedTarget);
+      return {
+        active: true,
+        precue: false,
+        targetSourceTime: clampedTarget,
+        shouldSeek: !isMediaSeeking && drift > 0.04,
+        shouldPlay: false,
+        shouldPause: !isMediaPaused,
+      };
+    }
     const drift = Math.abs(currentMediaTime - clampedTarget);
     // When paused/scrubbing, snap tightly (0.04s).
     // When playing smoothly, tolerate up to 0.45s decoder startup/drift and never interrupt an active seek.

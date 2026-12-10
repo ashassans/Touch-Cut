@@ -159,16 +159,11 @@ export function evaluateClipSpeedAtTime(clip: TimelineClip, clipLocalTime: numbe
   return evaluateSpeedRampAtNorm(clip.speedRamp, tNorm);
 }
 
-/**
- * Computes exact source media timestamp for a clip at `timelineTime`,
- * integrating variable speed curves when a SpeedRamp is active.
- */
-export function integrateSpeedRampSourceTime(clip: TimelineClip, timelineTime: number): number {
-  const elapsed = Math.max(0, timelineTime - clip.startTime);
+function integrateForwardOffset(clip: TimelineClip, elapsedSec: number): number {
+  const elapsed = Math.max(0, elapsedSec);
   if (!clip.speedRamp || clip.speedRamp.preset === 'none' || clip.speedRamp.points.length < 2) {
     const speed = clampSpeed(clip.speed || 1);
-    const raw = clip.trimStart + elapsed * speed;
-    return clip.sourceDuration > 0 ? Math.min(clip.sourceDuration, raw) : raw;
+    return elapsed * speed;
   }
 
   const dur = Math.max(0.05, clip.duration || 1);
@@ -190,7 +185,30 @@ export function integrateSpeedRampSourceTime(clip: TimelineClip, timelineTime: n
     }
   }
 
-  const rawSource = clip.trimStart + accumulated;
+  return accumulated;
+}
+
+/**
+ * Computes exact source media timestamp for a clip at `timelineTime`,
+ * integrating variable speed curves when a SpeedRamp is active and handling reverse playback.
+ */
+export function integrateSpeedRampSourceTime(clip: TimelineClip, timelineTime: number): number {
+  const elapsed = Math.max(0, timelineTime - clip.startTime);
+  const forwardOffset = integrateForwardOffset(clip, elapsed);
+
+  if (clip.reverse) {
+    const dur = Math.max(0.05, clip.duration || 1);
+    const totalOffset = integrateForwardOffset(clip, dur);
+    const maxOffset =
+      clip.sourceDuration > 0
+        ? Math.min(totalOffset, Math.max(0, clip.sourceDuration - clip.trimStart))
+        : totalOffset;
+    const reversedOffset = Math.max(0, maxOffset - forwardOffset);
+    const rawReverse = clip.trimStart + reversedOffset;
+    return clip.sourceDuration > 0 ? Math.min(clip.sourceDuration, rawReverse) : rawReverse;
+  }
+
+  const rawSource = clip.trimStart + forwardOffset;
   if (clip.sourceDuration > 0) {
     return Math.min(clip.sourceDuration, rawSource);
   }

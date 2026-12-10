@@ -66,3 +66,18 @@ test('integrateSpeedRampSourceTime advances monotonically and clamps to sourceDu
   }
   assert.ok(samples[samples.length - 1] <= 15);
 });
+
+test('integrateSpeedRampSourceTime plays backward monotonically when reverse is true', () => {
+  const clip = makeClip({
+    startTime: 0,
+    duration: 4,
+    trimStart: 1,
+    sourceDuration: 15,
+    speed: 1.5,
+    reverse: true,
+  });
+  assert.equal(integrateSpeedRampSourceTime(clip, 0), 7);
+  assert.equal(integrateSpeedRampSourceTime(clip, 2), 4);
+  assert.equal(integrateSpeedRampSourceTime(clip, 4), 1);
+});
+

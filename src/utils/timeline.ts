@@ -460,6 +460,7 @@ export function cloneClipForClipboard(clip: TimelineClip): TimelineClip {
     mask: clip.mask ? { ...clip.mask } : undefined,
     chromaKey: clip.chromaKey ? { ...clip.chromaKey } : undefined,
     textStyle: clip.textStyle ? structuredClone(clip.textStyle) : undefined,
+    sticker: clip.sticker ? structuredClone(clip.sticker) : undefined,
     docCard: clip.docCard ? structuredClone(clip.docCard) : undefined,
     docMap: clip.docMap ? structuredClone(clip.docMap) : undefined,
     docTimelineBar: clip.docTimelineBar ? structuredClone(clip.docTimelineBar) : undefined,

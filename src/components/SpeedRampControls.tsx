@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, RotateCcw } from 'lucide-react';
 import type { SpeedRampConfig, SpeedRampPresetId, TimelineClip } from '../types/editor';
 import {
   clampSpeed,
@@ -8,6 +8,7 @@ import {
   normalizeRampPoints,
   SPEED_RAMP_PRESETS,
 } from '../utils/speedRamp';
+import { SliderNumberInput } from './ui/SliderNumberInput';
 
 interface SpeedRampControlsProps {
   clip: TimelineClip;
@@ -66,7 +67,6 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
     }));
   };
 
-  // Build SVG path for speed curve (speed range 0.25..3.5x)
   const svgW = 240;
   const svgH = 84;
   const padX = 10;
@@ -90,14 +90,34 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
+      {/* Reverse Playback Toggle */}
+      <button
+        type="button"
+        onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, reverse: !c.reverse }))}
+        aria-pressed={Boolean(clip.reverse)}
+        className={`w-full h-8 px-3 rounded-md border text-[12px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
+          clip.reverse
+            ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
+            : 'bg-[#222226] border-[#2C2C31] text-[#F2F2F3] hover:bg-[#2A2A30]'
+        }`}
+      >
+        <span className="flex items-center gap-2">
+          <ArrowLeftRight className="w-3.5 h-3.5" />
+          <span>Reverse Playback</span>
+        </span>
+        <span className="text-[11px] font-mono-num uppercase">
+          {clip.reverse ? 'ON' : 'OFF'}
+        </span>
+      </button>
+
       {/* Mode Segmented Toggle */}
-      <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-lg bg-[#121213]">
+      <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-md bg-[#0F0F11] border border-[#2C2C31]">
         <button
           type="button"
           onClick={() => setMode('normal')}
-          className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-            !isCurveMode ? 'bg-[#2A2A2D] text-white' : 'text-neutral-400 hover:text-neutral-200'
+          className={`h-7 rounded text-[12px] font-medium transition-colors cursor-pointer ${
+            !isCurveMode ? 'bg-[#222226] text-[#F2F2F3]' : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
           }`}
         >
           Normal
@@ -105,33 +125,26 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
         <button
           type="button"
           onClick={() => setMode('curve')}
-          className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-            isCurveMode ? 'bg-[#2A2A2D] text-white' : 'text-neutral-400 hover:text-neutral-200'
+          className={`h-7 rounded text-[12px] font-medium transition-colors cursor-pointer ${
+            isCurveMode ? 'bg-[#222226] text-[#F2F2F3]' : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
           }`}
         >
-          Curve (Speed Ramp)
+          Speed Curve
         </button>
       </div>
 
       {!isCurveMode ? (
         <div className="space-y-3">
-          <div className="flex justify-between items-center text-[11px]">
-            <span className="font-medium text-neutral-200">Playback Speed</span>
-            <span className="font-mono-num text-[#00E5F5] font-semibold">
-              {clip.speed.toFixed(2)}x
-            </span>
-          </div>
-
-          <div className="grid grid-cols-4 gap-1 bg-[#121213] p-0.5 rounded-lg">
+          <div className="grid grid-cols-4 gap-1 bg-[#0F0F11] border border-[#2C2C31] p-0.5 rounded-md">
             {[0.5, 1, 1.5, 2].map((sp) => (
               <button
                 key={sp}
                 type="button"
                 onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, speed: sp }))}
-                className={`h-7 rounded-md text-[11px] font-mono-num transition-colors cursor-pointer ${
-                  clip.speed === sp
-                    ? 'bg-[#2A2A2D] text-white font-semibold'
-                    : 'text-neutral-400 hover:text-neutral-200'
+                className={`h-7 rounded text-[11px] font-mono-num tabular-nums transition-colors cursor-pointer ${
+                  Math.abs(clip.speed - sp) < 0.01
+                    ? 'bg-[#19D3E0]/15 text-[#19D3E0] font-semibold'
+                    : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
                 }`}
               >
                 {sp}x
@@ -139,29 +152,29 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
             ))}
           </div>
 
-          <input
-            type="range"
-            aria-label="Playback speed"
+          <SliderNumberInput
+            label="Speed"
+            ariaLabel="Playback speed"
+            value={Number(clip.speed.toFixed(2))}
             min={0.25}
             max={3}
             step={0.05}
-            value={clip.speed}
-            onChange={(e) =>
-              onUpdateClip(clip.id, (c) => ({ ...c, speed: Number(e.target.value) }))
-            }
-            className="w-full tc-range"
+            defaultValue={1}
+            unit="x"
+            precision={2}
+            onChange={(val) => onUpdateClip(clip.id, (c) => ({ ...c, speed: val }))}
           />
         </div>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-neutral-200">Curve Presets</span>
+            <span className="text-[12px] font-medium text-[#F2F2F3]">Curve Presets</span>
             <button
               type="button"
               onClick={() => applyPreset('none')}
-              className="text-[10px] text-neutral-400 hover:text-[#00E5F5] flex items-center gap-1 cursor-pointer"
+              className="text-[11px] text-[#A0A0A8] hover:text-[#19D3E0] flex items-center gap-1 cursor-pointer"
             >
-              <RotateCcw className="w-2.5 h-2.5" />
+              <RotateCcw className="w-3 h-3" />
               <span>Reset</span>
             </button>
           </div>
@@ -175,10 +188,10 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
                   type="button"
                   onClick={() => applyPreset(preset.id)}
                   title={preset.desc}
-                  className={`h-7 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate ${
+                  className={`h-7 px-2 rounded-md text-[11px] font-medium border transition-colors cursor-pointer truncate ${
                     active
-                      ? 'bg-[#112F33] text-[#00E5F5]'
-                      : 'bg-[#222225] text-neutral-300 hover:bg-[#2A2A2D]'
+                      ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
+                      : 'bg-[#222226] border-[#2C2C31] text-[#A0A0A8] hover:text-[#F2F2F3]'
                   }`}
                 >
                   {preset.label}
@@ -187,8 +200,7 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
             })}
           </div>
 
-          {/* Interactive SVG Speed Curve Preview */}
-          <div className="rounded-lg bg-[#121213] p-2 space-y-2">
+          <div className="rounded-lg bg-[#0F0F11] border border-[#2C2C31] p-2.5 space-y-2">
             <svg
               viewBox={`0 0 ${svgW} ${svgH}`}
               className="w-full h-[84px] overflow-visible select-none"
@@ -206,7 +218,7 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
                 x={svgW - padX}
                 y={y1x - 3}
                 textAnchor="end"
-                fill="rgba(148,163,184,0.7)"
+                fill="rgba(160,160,168,0.8)"
                 fontSize="8"
                 fontFamily="JetBrains Mono, monospace"
               >
@@ -215,7 +227,7 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
               <path
                 d={pathPoints.join(' ')}
                 fill="none"
-                stroke="#00E5F5"
+                stroke="#19D3E0"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
@@ -233,8 +245,8 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
                       cx={cx}
                       cy={cy}
                       r={selected ? 5.5 : 4}
-                      fill={selected ? '#FFFFFF' : '#00E5F5'}
-                      stroke="#121213"
+                      fill={selected ? '#F2F2F3' : '#19D3E0'}
+                      stroke="#0F0F11"
                       strokeWidth="1.5"
                     />
                   </g>
@@ -243,24 +255,18 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
             </svg>
 
             {points[safePtIdx] && (
-              <div className="space-y-1 pt-1 border-t border-white/[0.05]">
-                <div className="flex justify-between text-[10px]">
-                  <span className="text-neutral-400">
-                    Point {safePtIdx + 1} ({Math.round(points[safePtIdx].tNorm * 100)}%)
-                  </span>
-                  <span className="font-mono-num text-[#00E5F5] font-semibold">
-                    {points[safePtIdx].speed.toFixed(2)}x
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  aria-label="Control point speed"
+              <div className="pt-1.5 border-t border-[#2C2C31]">
+                <SliderNumberInput
+                  label={`Point ${safePtIdx + 1} (${Math.round(points[safePtIdx].tNorm * 100)}%)`}
+                  ariaLabel="Control point speed"
+                  value={Number(points[safePtIdx].speed.toFixed(2))}
                   min={0.25}
                   max={3.5}
                   step={0.05}
-                  value={points[safePtIdx].speed}
-                  onChange={(e) => updatePointSpeed(safePtIdx, Number(e.target.value))}
-                  className="w-full tc-range"
+                  defaultValue={1}
+                  unit="x"
+                  precision={2}
+                  onChange={(val) => updatePointSpeed(safePtIdx, val)}
                 />
               </div>
             )}
@@ -270,22 +276,19 @@ export const SpeedRampControls: React.FC<SpeedRampControlsProps> = ({
 
       {/* Motion Blur for Visual Clips */}
       {showMotionBlur && (
-        <div className="space-y-1.5 pt-3.5 border-t border-white/[0.05]">
-          <div className="flex justify-between text-[11px]">
-            <span className="font-medium text-neutral-200">Motion Blur</span>
-            <span className="font-mono-num text-neutral-300">{clip.motionBlur ?? 0}%</span>
-          </div>
-          <input
-            type="range"
-            aria-label="Motion blur"
+        <div className="pt-2.5 border-t border-[#2C2C31]">
+          <SliderNumberInput
+            label="Motion Blur"
+            ariaLabel="Motion blur"
+            value={clip.motionBlur ?? 0}
             min={0}
             max={100}
             step={5}
-            value={clip.motionBlur ?? 0}
-            onChange={(e) =>
-              onUpdateClip(clip.id, (c) => ({ ...c, motionBlur: Number(e.target.value) }))
+            defaultValue={0}
+            unit="%"
+            onChange={(val) =>
+              onUpdateClip(clip.id, (c) => ({ ...c, motionBlur: val }))
             }
-            className="w-full tc-range"
           />
         </div>
       )}

@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   CloudCheck,
   Download,
+  FileUp,
   FolderOpen,
   Keyboard,
+  Pencil,
   Plus,
   Scissors,
 } from 'lucide-react';
+import { Tooltip } from './ui/Tooltip';
 
 interface TopBarProps {
   projectName: string;
@@ -16,6 +19,7 @@ interface TopBarProps {
   onRenameProject: (name: string) => void;
   onOpenProjects: () => void;
   onCreateNewProject: () => void;
+  onImportMedia?: () => void;
   onOpenShortcuts: () => void;
   onOpenExport: () => void;
 }
@@ -26,12 +30,29 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onRenameProject,
   onOpenProjects,
   onCreateNewProject,
+  onImportMedia,
   onOpenShortcuts,
   onOpenExport,
 }) => {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(projectName);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setDraftName(projectName);
+  }, [projectName]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [menuOpen]);
 
   const commitName = () => {
     const clean = draftName.trim() || 'Untitled Cut';
@@ -41,140 +62,175 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   };
 
   const savedClock = new Date(lastSavedAt).toLocaleTimeString([], {
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
   });
 
   return (
-    <header className="h-11 shrink-0 bg-[#121213] border-b border-white/[0.06] px-3.5 flex items-center justify-between gap-6 z-30 relative select-none">
-      {/* Left: Brand Mark + File Menu */}
-      <div className="flex items-center gap-3 min-w-0 shrink-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-[#222225] text-[#00E5F5] flex items-center justify-center shrink-0">
-            <Scissors className="w-3.5 h-3.5 stroke-[2.3]" />
+    <header className="h-12 shrink-0 bg-[#141417] border-b border-[#25252B] px-3 sm:px-4 flex items-center justify-between gap-3 z-30 relative select-none">
+      {/* Left: Brand Mark + Project Switcher Dropdown + Quiet Cloud Saved Indicator */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 shrink-0 pr-1">
+          <div className="w-7 h-7 rounded-[7px] bg-[#19D3E0] text-[#0F0F11] flex items-center justify-center shrink-0 shadow-sm">
+            <Scissors className="w-4 h-4 stroke-[2.1]" />
           </div>
-          <span className="font-display font-semibold text-[13px] tracking-tight text-white whitespace-nowrap">
+          <span className="hidden sm:inline font-semibold text-[13px] tracking-tight text-[#F2F2F3] whitespace-nowrap">
             Touch Cut
           </span>
         </div>
 
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((o) => !o)}
-            aria-label="Menu"
-            className="h-7 px-2.5 rounded-md hover:bg-white/[0.06] text-xs font-medium text-neutral-300 hover:text-white flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span>File</span>
-            <ChevronDown className="w-3 h-3 text-neutral-400" />
-          </button>
+        {/* Clean Project Title / Menu Dropdown (Clipchamp-style) */}
+        <div className="relative min-w-0" ref={menuRef}>
+          {editing ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                commitName();
+              }}
+              className="flex items-center gap-1"
+            >
+              <label htmlFor="project-name-input" className="sr-only">
+                Project Name
+              </label>
+              <input
+                id="project-name-input"
+                type="text"
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                onBlur={commitName}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setDraftName(projectName);
+                    setEditing(false);
+                  }
+                }}
+                autoFocus
+                className="bg-[#222226] border border-[#19D3E0] rounded-[7px] px-2.5 py-1 text-[13px] font-medium text-[#F2F2F3] w-40 sm:w-52 outline-none"
+              />
+              <button
+                type="submit"
+                aria-label="Save project name"
+                className="p-1 text-[#19D3E0] hover:bg-[#222226] rounded-[6px] cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              onDoubleClick={() => {
+                setMenuOpen(false);
+                setDraftName(projectName);
+                setEditing(true);
+              }}
+              aria-label="Project menu"
+              aria-expanded={menuOpen}
+              title="Click for project actions or double-click to rename"
+              className="h-8 px-3 rounded-[7px] bg-[#1E1E24] hover:bg-[#26262E] border border-[#2C2C34] text-[13px] font-medium text-[#F2F2F3] flex items-center gap-2 transition-colors cursor-pointer min-w-0 max-w-[220px] sm:max-w-[280px]"
+            >
+              <span className="truncate">{projectName}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#A0A0A8] shrink-0" />
+            </button>
+          )}
 
-          {menuOpen && (
+          {menuOpen && !editing && (
             <div
-              onMouseLeave={() => setMenuOpen(false)}
-              className="absolute left-0 top-8 w-44 rounded-xl bg-[#222225] border border-white/[0.09] p-1.5 shadow-2xl z-50"
+              role="menu"
+              className="absolute left-0 top-10 w-52 rounded-[9px] bg-[#1E1E24] border border-[#2C2C34] p-1.5 shadow-2xl z-50"
             >
               <button
                 type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDraftName(projectName);
+                  setEditing(true);
+                }}
+                className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5 text-[#19D3E0]" />
+                <span>Rename Project</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   onCreateNewProject();
                 }}
-                className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-neutral-100 hover:bg-white/[0.07] flex items-center gap-2 cursor-pointer"
+                className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Plus className="w-3.5 h-3.5 text-[#00E5F5]" />
+                <Plus className="w-3.5 h-3.5 text-[#19D3E0]" />
                 <span>New Project</span>
               </button>
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   onOpenProjects();
                 }}
-                className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-neutral-100 hover:bg-white/[0.07] flex items-center gap-2 cursor-pointer"
+                className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-[#00E5F5]" />
+                <FolderOpen className="w-3.5 h-3.5 text-[#19D3E0]" />
                 <span>Open Projects...</span>
               </button>
+              {onImportMedia && (
+                <>
+                  <div className="my-1 border-t border-[#2C2C34]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onImportMedia();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <FileUp className="w-3.5 h-3.5 text-[#19D3E0]" />
+                    <span>Import Media...</span>
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
 
-        <span
-          title={`Auto-saved locally at ${savedClock}`}
-          className="hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#8E8E93] font-mono-num whitespace-nowrap"
-        >
-          <CloudCheck className="w-3.5 h-3.5 text-[#8E8E93]" />
-          <span>{savedClock}</span>
-        </span>
+        <Tooltip label={`Auto-saved locally at ${savedClock}`}>
+          <span
+            aria-label={`Saved locally at ${savedClock}`}
+            className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-[6px] text-[#A0A0A8]"
+          >
+            <CloudCheck className="w-4 h-4" />
+          </span>
+        </Tooltip>
       </div>
 
-      {/* Center: Clean Editable Project Title */}
-      <div className="flex items-center justify-center min-w-0">
-        {editing ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              commitName();
-            }}
-            className="flex items-center gap-1"
-          >
-            <label htmlFor="project-name-input" className="sr-only">
-              Project Name
-            </label>
-            <input
-              id="project-name-input"
-              type="text"
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              onBlur={commitName}
-              autoFocus
-              className="bg-[#222225] border border-[#00E5F5]/60 rounded-md px-2.5 py-1 text-xs text-white w-40 sm:w-56 text-center outline-none"
-            />
-            <button
-              type="submit"
-              aria-label="Save project name"
-              className="p-1 text-[#00E5F5] hover:bg-white/10 rounded-md cursor-pointer"
-            >
-              <Check className="w-3.5 h-3.5" />
-            </button>
-          </form>
-        ) : (
+      {/* Right: Quiet Shortcuts Trigger + High-Contrast Primary Export CTA */}
+      <div className="flex items-center gap-2 shrink-0">
+        <Tooltip label="Keyboard Shortcuts" shortcut="?">
           <button
             type="button"
-            onClick={() => {
-              setDraftName(projectName);
-              setEditing(true);
-            }}
-            title="Click to rename project"
-            className="text-xs font-medium text-neutral-200 hover:text-white truncate max-w-[140px] sm:max-w-[260px] px-3 py-1 rounded-md hover:bg-white/[0.05] transition-colors cursor-pointer"
+            onClick={onOpenShortcuts}
+            aria-label="Keyboard shortcuts"
+            className="hidden sm:flex w-8 h-8 rounded-[7px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] items-center justify-center transition-colors cursor-pointer"
           >
-            {projectName}
+            <Keyboard className="w-4 h-4 stroke-[1.7]" />
           </button>
-        )}
-      </div>
+        </Tooltip>
 
-      {/* Right: Clean Shortcuts + Crisp White Export CTA (CapCut Web style) */}
-      <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onOpenShortcuts}
-          aria-label="Keyboard shortcuts"
-          title="Keyboard shortcuts"
-          className="hidden sm:flex h-7 px-2.5 rounded-md hover:bg-white/[0.06] text-xs font-medium text-[#8E8E93] hover:text-white items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-        >
-          <Keyboard className="w-3.5 h-3.5" />
-          <span className="hidden md:inline">Shortcuts</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenExport}
-          className="h-7 px-3.5 rounded-lg bg-white hover:bg-neutral-100 active:scale-[0.98] text-[#121213] font-display font-semibold text-xs flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
-        >
-          <Download className="w-3.5 h-3.5 stroke-[2.2]" />
-          <span>Export</span>
-        </button>
+        <Tooltip label="Export Video" shortcut="Ctrl+E">
+          <button
+            type="button"
+            onClick={onOpenExport}
+            aria-label="Export video"
+            className="h-8 px-3.5 rounded-[7px] bg-[#19D3E0] hover:bg-[#3CE1EC] active:scale-[0.98] text-[#0F0F11] font-semibold text-[12px] flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+          >
+            <Download className="w-3.5 h-3.5 stroke-[2.3]" />
+            <span>Export</span>
+          </button>
+        </Tooltip>
       </div>
     </header>
   );

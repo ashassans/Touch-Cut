@@ -7,14 +7,31 @@ import { evaluateClipSpeedAtTime, integrateSpeedRampSourceTime } from '../utils/
 import { getCanvasDimensions } from '../utils/timecode';
 import { getSourceTimeForClip, getTimelineDuration } from '../utils/timeline';
 
+export type ExportFormatOption = 'webm-vp8' | 'webm-vp9' | 'mp4-auto';
+export type ExportQualityOption = 'standard' | 'high' | 'ultra';
+
 export interface ExportOptions {
   project: ProjectDocument;
   mediaMap: Map<string, MediaAsset>;
   elementCache: MediaElementCache;
   blobUrlMap: Map<string, string>;
-  resolutionScale?: 0.5 | 0.75 | 1;
+  resolutionScale?: number;
+  fpsOverride?: 24 | 30 | 60;
+  format?: ExportFormatOption;
+  quality?: ExportQualityOption;
   onProgress: (percent: number, statusText: string) => void;
   signal?: AbortSignal;
+}
+
+function getTargetBitrate(
+  quality: ExportQualityOption = 'high',
+  width: number,
+  height: number
+): number {
+  const is4k = width * height >= 3000 * 1600;
+  const base =
+    quality === 'ultra' ? 12_000_000 : quality === 'high' ? 6_000_000 : 3_000_000;
+  return is4k ? Math.round(base * 1.5) : base;
 }
 
 async function seekVideoTo(vid: HTMLVideoElement, targetTime: number, timeoutMs = 250): Promise<void> {
@@ -79,7 +96,24 @@ async function mixProjectAudioOffline(
     try {
       const res = await fetch(url);
       const arr = await res.arrayBuffer();
-      const decoded = await offlineCtx.decodeAudioData(arr);
+      let decoded = await offlineCtx.decodeAudioData(arr);
+
+      if (aClip.reverse) {
+        const revBuf = offlineCtx.createBuffer(
+          decoded.numberOfChannels,
+          decoded.length,
+          decoded.sampleRate
+        );
+        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+          const srcData = decoded.getChannelData(ch);
+          const dstData = revBuf.getChannelData(ch);
+          for (let i = 0, n = srcData.length; i < n; i++) {
+            dstData[i] = srcData[n - 1 - i];
+          }
+        }
+        decoded = revBuf;
+      }
+
       const src = offlineCtx.createBufferSource();
       src.buffer = decoded;
       const hasRamp = Boolean(aClip.speedRamp && aClip.speedRamp.preset !== 'none');
@@ -114,9 +148,15 @@ async function mixProjectAudioOffline(
         Math.max(0.05, aClip.duration)
       );
 
-      const sourceEnd = integrateSpeedRampSourceTime(aClip, aClip.startTime + aClip.duration);
-      const sourceSpan = Math.max(0.05, sourceEnd - aClip.trimStart);
-      src.start(aClip.startTime, aClip.trimStart, sourceSpan);
+      if (aClip.reverse) {
+        const srcSpan = Math.max(0.05, aClip.duration * (aClip.speed || 1));
+        const offsetInReversed = Math.max(0, decoded.duration - (aClip.trimStart + srcSpan));
+        src.start(aClip.startTime, offsetInReversed, srcSpan);
+      } else {
+        const sourceEnd = integrateSpeedRampSourceTime(aClip, aClip.startTime + aClip.duration);
+        const sourceSpan = Math.max(0.05, sourceEnd - aClip.trimStart);
+        src.start(aClip.startTime, aClip.trimStart, sourceSpan);
+      }
       attachedCount++;
     } catch {
       // Ignore unreadable audio track during offline mix
@@ -140,27 +180,31 @@ async function encodeWithWebCodecs(
     return null;
   }
 
-  let videoCodec: 'vp8' | 'vp09.00.10.08' = 'vp8';
-  let muxerVideoCodec: 'V_VP8' | 'V_VP9' = 'V_VP8';
+  const targetBitrate = getTargetBitrate(opts.quality, width, height);
+  let videoCodec: 'vp8' | 'vp09.00.10.08' = opts.format === 'webm-vp9' ? 'vp09.00.10.08' : 'vp8';
+  let muxerVideoCodec: 'V_VP8' | 'V_VP9' = opts.format === 'webm-vp9' ? 'V_VP9' : 'V_VP8';
   try {
-    const vp8Support = await VideoEncoder.isConfigSupported({
-      codec: 'vp8',
+    const primarySupport = await VideoEncoder.isConfigSupported({
+      codec: videoCodec,
       width,
       height,
-      bitrate: 5_500_000,
+      bitrate: targetBitrate,
       framerate: fps,
     });
-    if (!vp8Support.supported) {
-      const vp9Support = await VideoEncoder.isConfigSupported({
-        codec: 'vp09.00.10.08',
+    if (!primarySupport.supported) {
+      const altCodec: 'vp8' | 'vp09.00.10.08' =
+        videoCodec === 'vp8' ? 'vp09.00.10.08' : 'vp8';
+      const altMuxer: 'V_VP8' | 'V_VP9' = altCodec === 'vp8' ? 'V_VP8' : 'V_VP9';
+      const altSupport = await VideoEncoder.isConfigSupported({
+        codec: altCodec,
         width,
         height,
-        bitrate: 5_500_000,
+        bitrate: targetBitrate,
         framerate: fps,
       });
-      if (!vp9Support.supported) return null;
-      videoCodec = 'vp09.00.10.08';
-      muxerVideoCodec = 'V_VP9';
+      if (!altSupport.supported) return null;
+      videoCodec = altCodec;
+      muxerVideoCodec = altMuxer;
     }
   } catch {
     return null;
@@ -222,8 +266,6 @@ async function encodeWithWebCodecs(
     },
   });
 
-  const targetBitrate = width * height >= 1000 * 1000 ? 5_000_000 : 3_000_000;
-
   videoEncoder.configure({
     codec: videoCodec,
     width,
@@ -250,7 +292,7 @@ async function encodeWithWebCodecs(
 
     const left = mixedAudio.getChannelData(0);
     const right = mixedAudio.numberOfChannels > 1 ? mixedAudio.getChannelData(1) : left;
-    const chunkSize = 960; // 20ms at 48kHz
+    const chunkSize = 960;
     for (let offset = 0; offset < mixedAudio.length; offset += chunkSize) {
       const frames = Math.min(chunkSize, mixedAudio.length - offset);
       const planar = new Float32Array(frames * 2);
@@ -284,7 +326,6 @@ async function encodeWithWebCodecs(
 
       const t = Math.min(totalDuration, i / fps);
 
-      // Seek any active decoded video elements to exact frame timestamp
       const activeVideoClips = project.clips.filter(
         (c) =>
           (c.trackType === 'main' || c.trackType === 'overlay') &&
@@ -310,6 +351,7 @@ async function encodeWithWebCodecs(
         width,
         height,
         backgroundColor: project.backgroundColor,
+        canvasBlur: project.canvasBlur ?? 0,
         tracks: project.tracks,
         clips: project.clips,
         mediaMap,
@@ -372,13 +414,15 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
     elementCache,
     blobUrlMap,
     resolutionScale = 0.75,
+    fpsOverride,
+    format = 'webm-vp8',
+    quality = 'high',
     onProgress,
     signal,
   } = opts;
 
   const totalDuration = Math.max(0.5, getTimelineDuration(project.clips));
   const baseDims = getCanvasDimensions(project.aspectRatio);
-  // Ensure even dimensions for hardware/WebCodecs VP8 encoders
   const width = Math.max(2, Math.round((baseDims.width * resolutionScale) / 2) * 2);
   const height = Math.max(2, Math.round((baseDims.height * resolutionScale) / 2) * 2);
 
@@ -388,7 +432,7 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
   const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   if (!ctx) throw new Error('Unable to initialize export canvas');
 
-  const fps = Math.min(30, Math.max(15, project.fps || 30));
+  const fps = fpsOverride || Math.min(60, Math.max(15, project.fps || 30));
 
   for (const vid of elementCache.videos.values()) {
     try {
@@ -406,31 +450,39 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
     initialVideoClips.map(async (clip) => {
       const vid = clip.mediaId ? elementCache.videos.get(clip.mediaId) : undefined;
       if (vid) {
-        await seekVideoTo(vid, clip.trimStart, 450);
+        await seekVideoTo(vid, getSourceTimeForClip(clip, clip.startTime), 450);
       }
     })
   );
 
-  // Primary path: frame-exact WebCodecs + WebM muxer (zero frame drops or step-by-step jitter)
-  const webCodecsResult = await encodeWithWebCodecs(
-    opts,
-    canvas,
-    ctx,
-    width,
-    height,
-    fps,
-    totalDuration
-  );
-  if (webCodecsResult) {
-    return webCodecsResult;
+  // Use WebCodecs for WebM formats (frame-exact) unless user specifically tries native MP4 MediaRecorder
+  const tryMp4MediaRecorder =
+    format === 'mp4-auto' &&
+    typeof MediaRecorder !== 'undefined' &&
+    (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1,mp4a.40.2') ||
+      MediaRecorder.isTypeSupported('video/mp4'));
+
+  if (!tryMp4MediaRecorder) {
+    const webCodecsResult = await encodeWithWebCodecs(
+      opts,
+      canvas,
+      ctx,
+      width,
+      height,
+      fps,
+      totalDuration
+    );
+    if (webCodecsResult) {
+      return webCodecsResult;
+    }
   }
 
-  // Fallback path for environments without WebCodecs
   renderProjectFrame({
     ctx,
     width,
     height,
     backgroundColor: project.backgroundColor,
+    canvasBlur: project.canvasBlur ?? 0,
     tracks: project.tracks,
     clips: project.clips,
     mediaMap,
@@ -513,12 +565,29 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
   }
 
   const hasAudio = stream.getAudioTracks().length > 0;
-  const mimeCandidates = hasAudio
-    ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
-    : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+  const mimeCandidates =
+    format === 'mp4-auto'
+      ? [
+          'video/mp4;codecs=avc1,mp4a.40.2',
+          'video/mp4',
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+        ]
+      : hasAudio
+        ? format === 'webm-vp9'
+          ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+          : ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
+        : format === 'webm-vp9'
+          ? ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+          : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
   const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  const isMp4 = mimeType.startsWith('video/mp4');
   const recorder = mimeType
-    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5_500_000 })
+    ? new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: getTargetBitrate(quality, width, height),
+      })
     : new MediaRecorder(stream);
 
   const chunks: BlobPart[] = [];
@@ -595,6 +664,7 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
           width,
           height,
           backgroundColor: project.backgroundColor,
+          canvasBlur: project.canvasBlur ?? 0,
           tracks: project.tracks,
           clips: project.clips,
           mediaMap,
@@ -651,5 +721,5 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
 
   const blob = await stopped;
   onProgress(100, 'Export complete');
-  return { blob, ext: 'webm' };
+  return { blob, ext: isMp4 ? 'mp4' : 'webm' };
 }

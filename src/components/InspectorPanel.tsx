@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ChevronLeft,
   ChevronRight,
   Gauge,
-  Info,
   Layers,
-  Move,
+  Monitor,
   Palette,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -52,11 +51,10 @@ import {
 import { SpeedRampControls } from './SpeedRampControls';
 import { TextStyleControls } from './TextStyleControls';
 import { TransformControls } from './TransformControls';
+import { SliderNumberInput } from './ui/SliderNumberInput';
 import { VideoBlendMaskChromaControls } from './VideoBlendMaskChromaControls';
 
-type VideoTab = 'video' | 'cutout' | 'audio' | 'speed' | 'animation' | 'adjustment';
-type TextTab = 'text' | 'transform' | 'animation';
-type AudioTab = 'basic' | 'speed';
+export type InspectorTabId = 'basic' | 'animation' | 'adjust' | 'speed' | 'mask' | 'audio';
 
 interface InspectorPanelProps {
   project: ProjectDocument;
@@ -64,6 +62,10 @@ interface InspectorPanelProps {
   selectedClip: TimelineClip | null;
   selectedMedia: MediaAsset | null;
   selectedAnnotationId: string | null;
+  panelWidth?: number;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  onExpandDrawer?: () => void;
   onSelectAnnotation: (id: string | null) => void;
   onAddAnnotation: (kind: AnnotationKind) => void;
   onUpdateClip: (clipId: string, updater: (clip: TimelineClip) => TimelineClip) => void;
@@ -121,12 +123,18 @@ const EFFECT_ITEMS: Array<{ id: EffectPresetId; label: string }> = [
   { id: 'shake', label: 'Camera Shake' },
 ];
 
+const STICKER_SWATCHES = ['#19D3E0', '#FACC15', '#FF4D4F', '#FFFFFF', '#A78BFA', '#22C55E'];
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   project,
   playheadTime,
   selectedClip,
   selectedMedia,
   selectedAnnotationId,
+  panelWidth = 296,
+  collapsed = false,
+  onToggleCollapse,
+  onExpandDrawer,
   onSelectAnnotation,
   onAddAnnotation,
   onUpdateClip,
@@ -138,18 +146,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   onRemoveSilences,
   compactMobile = false,
 }) => {
-  const [videoTab, setVideoTab] = useState<VideoTab>('video');
-  const [textTab, setTextTab] = useState<TextTab>('text');
-  const [audioTab, setAudioTab] = useState<AudioTab>('basic');
+  const [activeTab, setActiveTab] = useState<InspectorTabId>('basic');
   const [kfEasing, setKfEasing] = useState<KeyframeEasing>('ease-in-out');
-  const [drawerOpen, setDrawerOpen] = useState(true);
 
   useEffect(() => {
-    if (!selectedClip) return;
-    if (selectedClip.trackType === 'text') setTextTab('text');
-    else if (selectedClip.trackType === 'audio') setAudioTab('basic');
-    else if (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay') {
-      setVideoTab('video');
+    if (!selectedClip) {
+      setActiveTab('basic');
+      return;
+    }
+    if (selectedClip.trackType === 'audio') {
+      setActiveTab('audio');
+    } else {
+      setActiveTab('basic');
     }
   }, [selectedClip?.id, selectedClip?.trackType]);
 
@@ -187,8 +195,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
         onClick={() => toggleKeyframe(prop, value)}
         title={active ? `Remove ${label} keyframe` : `Add ${label} keyframe at ${clipLocalTime.toFixed(2)}s`}
         aria-label={`Toggle ${label} keyframe`}
-        className={`text-xs leading-none px-1 py-0.5 rounded cursor-pointer ${
-          active ? 'text-[#FDE047] bg-[#FDE047]/15' : 'text-neutral-500 hover:text-neutral-200'
+        className={`text-[11px] leading-none px-1 py-0.5 rounded cursor-pointer ${
+          active ? 'text-[#FACC15] bg-[#FACC15]/15' : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
         }`}
       >
         {active ? '◆' : '◇'}
@@ -196,7 +204,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
     );
   };
 
-  const updateAdj = (key: 'brightness' | 'contrast' | 'saturation' | 'temperature' | 'tint' | 'vignette', val: number) => {
+  const updateAdj = (
+    key: 'brightness' | 'contrast' | 'saturation' | 'temperature' | 'tint' | 'vignette',
+    val: number
+  ) => {
     if (!selectedClip) return;
     onUpdateClip(selectedClip.id, (c) => ({
       ...c,
@@ -250,821 +261,877 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
     }));
   };
 
+  const handleResetClip = () => {
+    if (!selectedClip) return;
+    onUpdateClip(selectedClip.id, (c) => ({
+      ...c,
+      speed: 1,
+      reverse: false,
+      speedRamp: undefined,
+      motionBlur: 0,
+      filter: 'none',
+      transitionIn: 'none',
+      adjustments: createDefaultAdjustments(),
+      keyframes: undefined,
+      transform: {
+        x: 0,
+        y: c.textStyle?.isSubtitle ? 0.34 : 0,
+        scale: c.trackType === 'overlay' && !c.sticker && !c.docMap && !c.docTimelineBar ? 0.55 : 1,
+        rotation: 0,
+        opacity: 1,
+        anchorX: 0,
+        anchorY: 0,
+        flipX: false,
+      },
+    }));
+  };
+
   const isVisualClip =
-    selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay');
+    Boolean(selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay'));
 
-  const tabs: Array<{
-    id: string;
-    label: string;
-    title: string;
-    icon: React.ReactNode;
-    active: boolean;
-    onClick: () => void;
-  }> = !selectedClip
-    ? [
-        {
-          id: 'details',
-          label: 'Basic',
-          title: 'Project Details & Canvas',
-          icon: <Info className="w-[17px] h-[17px]" />,
-          active: true,
-          onClick: () => {},
-        },
-      ]
+  const availableTabs: Array<{ id: InspectorTabId; label: string; icon: React.ReactNode }> = !selectedClip
+    ? [{ id: 'basic', label: 'Canvas', icon: <Monitor className="w-[18px] h-[18px] stroke-[1.6]" /> }]
     : isVisualClip
-    ? (
-        [
-          { id: 'video', label: 'Basic', title: 'Transform & Framing', icon: <SlidersHorizontal className="w-[17px] h-[17px]" /> },
-          { id: 'cutout', label: 'Mask', title: 'Blend, Mask & Chroma Key', icon: <Layers className="w-[17px] h-[17px]" /> },
-          { id: 'audio', label: 'Audio', title: 'Volume, Ducking & Trim', icon: <Volume2 className="w-[17px] h-[17px]" /> },
-          { id: 'speed', label: 'Speed', title: 'Speed Curve & Motion Blur', icon: <Gauge className="w-[17px] h-[17px]" /> },
-          { id: 'animation', label: 'Anim', title: 'In Transitions', icon: <Wand2 className="w-[17px] h-[17px]" /> },
-          { id: 'adjustment', label: 'Adjust', title: 'Filters & Color Grading', icon: <Palette className="w-[17px] h-[17px]" /> },
-        ] as Array<{ id: VideoTab; label: string; title: string; icon: React.ReactNode }>
-      ).map((t) => ({
-        ...t,
-        active: videoTab === t.id,
-        onClick: () => setVideoTab(t.id),
-      }))
-    : selectedClip.trackType === 'text'
-    ? (
-        [
-          { id: 'text', label: 'Text', title: 'Typography & Content', icon: <Type className="w-[17px] h-[17px]" /> },
-          { id: 'transform', label: 'Basic', title: 'Position, Scale & Opacity', icon: <Move className="w-[17px] h-[17px]" /> },
-          { id: 'animation', label: 'Anim', title: 'Text Animation', icon: <Wand2 className="w-[17px] h-[17px]" /> },
-        ] as Array<{ id: TextTab; label: string; title: string; icon: React.ReactNode }>
-      ).map((t) => ({
-        ...t,
-        active: textTab === t.id,
-        onClick: () => setTextTab(t.id),
-      }))
-    : selectedClip.trackType === 'audio'
-    ? (
-        [
-          { id: 'basic', label: 'Audio', title: 'Volume, Loudness & Beat Sync', icon: <Volume2 className="w-[17px] h-[17px]" /> },
-          { id: 'speed', label: 'Speed', title: 'Playback Speed', icon: <Gauge className="w-[17px] h-[17px]" /> },
-        ] as Array<{ id: AudioTab; label: string; title: string; icon: React.ReactNode }>
-      ).map((t) => ({
-        ...t,
-        active: audioTab === t.id,
-        onClick: () => setAudioTab(t.id),
-      }))
-    : [
-        {
-          id: 'effect',
-          label: 'Effect',
-          title: 'Effect Preset & Intensity',
-          icon: <Sparkles className="w-[17px] h-[17px]" />,
-          active: true,
-          onClick: () => {},
-        },
-      ];
+      ? [
+          { id: 'basic', label: 'Basic', icon: <SlidersHorizontal className="w-[18px] h-[18px] stroke-[1.6]" /> },
+          { id: 'animation', label: 'Fade', icon: <Sparkles className="w-[18px] h-[18px] stroke-[1.6]" /> },
+          { id: 'adjust', label: 'Colors', icon: <Palette className="w-[18px] h-[18px] stroke-[1.6]" /> },
+          { id: 'speed', label: 'Speed', icon: <Gauge className="w-[18px] h-[18px] stroke-[1.6]" /> },
+          { id: 'mask', label: 'Mask', icon: <Layers className="w-[18px] h-[18px] stroke-[1.6]" /> },
+          { id: 'audio', label: 'Audio', icon: <Volume2 className="w-[18px] h-[18px] stroke-[1.6]" /> },
+        ]
+      : selectedClip.trackType === 'text'
+        ? [
+            { id: 'basic', label: 'Text', icon: <Type className="w-[18px] h-[18px] stroke-[1.6]" /> },
+            { id: 'animation', label: 'Anim', icon: <Sparkles className="w-[18px] h-[18px] stroke-[1.6]" /> },
+          ]
+        : selectedClip.trackType === 'audio'
+          ? [
+              { id: 'audio', label: 'Audio', icon: <Volume2 className="w-[18px] h-[18px] stroke-[1.6]" /> },
+              { id: 'speed', label: 'Speed', icon: <Gauge className="w-[18px] h-[18px] stroke-[1.6]" /> },
+            ]
+          : [{ id: 'basic', label: 'Effect', icon: <Wand2 className="w-[18px] h-[18px] stroke-[1.6]" /> }];
 
-  const activeTabObj = tabs.find((t) => t.active) || tabs[0];
+  const resolvedTab: InspectorTabId = availableTabs.some((t) => t.id === activeTab)
+    ? activeTab
+    : availableTabs[0].id;
 
-  const inspectorBody = (
-    <div className="flex-1 min-h-0 overflow-y-auto tc-scroll p-3.5 space-y-4">
-      {/* NO CLIP SELECTED -> Clean Unboxed Project Details */}
-      {!selectedClip && (
-        <div className="space-y-4">
-          <div className="space-y-2.5 text-[11px] pb-3.5 border-b border-white/[0.06]">
-            <div className="flex justify-between items-center">
-              <span className="text-neutral-400">Name</span>
-              <span className="text-neutral-100 font-medium truncate max-w-[155px]">{project.name}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-neutral-400">Aspect Ratio</span>
-              <span className="font-mono-num text-neutral-200">{project.aspectRatio}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-neutral-400">Frame Rate</span>
-              <span className="font-mono-num text-neutral-200">{project.fps} fps</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-neutral-400">Timeline Clips</span>
-              <span className="font-mono-num text-neutral-200">{project.clips.length}</span>
-            </div>
-          </div>
+  const trackBadgeLabel = selectedClip
+    ? selectedClip.sticker
+      ? 'STICKER'
+      : selectedClip.trackType.toUpperCase()
+    : 'PROJECT';
 
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium text-neutral-300 block">Aspect Ratio</span>
-            <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#121213]">
-              {(['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]).map((ratio) => (
+  const handleRailTabClick = (tabId: InspectorTabId) => {
+    if (collapsed) {
+      setActiveTab(tabId);
+      if (onExpandDrawer) onExpandDrawer();
+      else onToggleCollapse?.();
+    } else if (resolvedTab === tabId) {
+      onToggleCollapse?.();
+    } else {
+      setActiveTab(tabId);
+    }
+  };
+
+  const drawerOpen = compactMobile || !collapsed;
+
+  return (
+    <aside
+      aria-label="Details inspector"
+      className={`flex h-full min-h-0 shrink-0 select-none ${
+        compactMobile ? 'w-full flex-col bg-[#18181D]' : 'flex-row bg-[#141417] border-l border-[#25252B]'
+      }`}
+    >
+      {/* Expandable Property Drawer */}
+      {drawerOpen && (
+        <div
+          style={compactMobile ? undefined : { width: panelWidth }}
+          className={`flex flex-col min-w-0 min-h-0 bg-[#18181D] overflow-hidden ${
+            compactMobile ? 'flex-1 w-full' : 'shrink-0 border-r border-[#25252B]'
+          }`}
+        >
+          {/* Inspector Header */}
+          <div className="h-11 shrink-0 px-3 border-b border-[#25252B] flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[12px] font-semibold text-[#F2F2F3] truncate">
+                  {selectedClip ? selectedClip.name : project.name}
+                </span>
+                <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#222228] border border-[#2C2C34] text-[10px] font-medium text-[#19D3E0] leading-none">
+                  {trackBadgeLabel}
+                </span>
+              </div>
+              <p className="text-[11px] tabular-nums text-[#A0A0A8] leading-tight mt-0.5">
+                {selectedClip
+                  ? `${selectedClip.duration.toFixed(2)}s · ${clipLocalTime.toFixed(2)}s`
+                  : `${project.aspectRatio} · ${project.fps} fps`}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {selectedClip && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleResetClip}
+                    title="Reset clip transforms & color"
+                    aria-label="Reset clip properties"
+                    className="h-7 px-2 rounded-md text-[11px] text-[#A0A0A8] hover:text-[#19D3E0] hover:bg-[#222228] flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteClip(selectedClip.id)}
+                    aria-label={`Delete ${selectedClip.name}`}
+                    title="Delete clip"
+                    className="w-7 h-7 flex items-center justify-center rounded-md text-[#A0A0A8] hover:text-[#FF4D4F] hover:bg-[#FF4D4F]/10 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+              {!compactMobile && onToggleCollapse && (
                 <button
-                  key={ratio}
                   type="button"
-                  onClick={() => onUpdateProject((p) => ({ ...p, aspectRatio: ratio }))}
-                  className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    project.aspectRatio === ratio
-                      ? 'bg-[#2A2A2D] text-white'
-                      : 'text-neutral-400 hover:text-neutral-200'
-                  }`}
+                  onClick={onToggleCollapse}
+                  title="Collapse inspector"
+                  aria-label="Collapse inspector"
+                  className="w-7 h-7 flex items-center justify-center rounded-md text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228] cursor-pointer"
                 >
-                  {ratio}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium text-neutral-300 block">Canvas Fill</span>
-            <div className="flex items-center gap-2.5">
-              {['#050608', '#111827', '#1E1B24', '#0B1E1D', '#FFFFFF'].map((bg) => (
-                <button
-                  key={bg}
-                  type="button"
-                  aria-label={`Set background ${bg}`}
-                  onClick={() => onUpdateProject((p) => ({ ...p, backgroundColor: bg }))}
-                  className={`w-5 h-5 rounded-full transition-transform cursor-pointer ${
-                    project.backgroundColor === bg
-                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[#161617] scale-105'
-                      : 'ring-1 ring-white/15 hover:scale-105'
-                  }`}
-                  style={{ backgroundColor: bg }}
-                />
-              ))}
-            </div>
-          </div>
-
-          {project.beatMarkers.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onUpdateProject((p) => ({ ...p, beatMarkers: [] }))}
-              className="w-full h-8 rounded-lg bg-[#222225] hover:bg-[#2A2A2D] text-[11px] text-neutral-300 cursor-pointer"
-            >
-              Clear {project.beatMarkers.length} Beat Markers
-            </button>
-          )}
-
-          <p className="text-[11px] text-neutral-500 leading-relaxed pt-3 border-t border-white/[0.06]">
-            Select any clip on the timeline or canvas to edit Transform, Mask, Chroma Key, Speed, or Color.
-          </p>
-        </div>
-      )}
-
-      {/* VISUAL CLIP: VIDEO / BASIC TAB */}
-      {isVisualClip && selectedClip && evaluatedTransform && videoTab === 'video' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06]">
-            <span className="text-[11px] text-neutral-400">
-              Easing {totalKeyframes > 0 ? `(${totalKeyframes} KF)` : ''}
-            </span>
-            <div className="flex items-center gap-2">
-              <select
-                aria-label="Keyframe easing curve"
-                value={kfEasing}
-                onChange={(e) => setKfEasing(e.target.value as KeyframeEasing)}
-                className="h-6 rounded-md bg-[#222225] px-2 text-[11px] text-neutral-200 outline-none cursor-pointer"
-              >
-                {EASINGS.map((es) => (
-                  <option key={es.id} value={es.id} className="bg-[#161617]">
-                    {es.label}
-                  </option>
-                ))}
-              </select>
-              {totalKeyframes > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateClip(selectedClip.id, (c) => ({ ...c, keyframes: undefined }))
-                  }
-                  className="text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
-                >
-                  Clear
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               )}
             </div>
           </div>
 
-          <TransformControls
-            clip={selectedClip}
-            evaluatedTransform={evaluatedTransform}
-            clipLocalTime={clipLocalTime}
-            totalKeyframes={totalKeyframes}
-            renderKfButton={renderKfButton}
-            onUpdateTransform={updateTransform}
-            onResetTransform={() =>
-              onUpdateClip(selectedClip.id, (c) => ({
-                ...c,
-                transform: {
-                  x: 0,
-                  y: 0,
-                  scale: 1,
-                  rotation: 0,
-                  opacity: 1,
-                  anchorX: 0,
-                  anchorY: 0,
-                  flipX: false,
-                },
-                keyframes: undefined,
-              }))
-            }
-            onUpdateAnchor={(ax, ay) =>
-              onUpdateClip(selectedClip.id, (c) => ({
-                ...c,
-                transform: { ...c.transform, anchorX: ax, anchorY: ay },
-              }))
-            }
-          />
-
-          {selectedClip.docMap && (
-            <DocMapControls
-              mapCfg={selectedClip.docMap}
-              onChange={(patch) =>
-                onUpdateClip(selectedClip.id, (c) => ({
-                  ...c,
-                  name: patch.title !== undefined ? patch.title || 'Map Route' : c.name,
-                  docMap: c.docMap ? { ...c.docMap, ...patch } : undefined,
-                }))
-              }
-            />
-          )}
-
-          {selectedClip.docTimelineBar && (
-            <DocTimelineBarControls
-              barCfg={selectedClip.docTimelineBar}
-              onChange={(patch) =>
-                onUpdateClip(selectedClip.id, (c) => ({
-                  ...c,
-                  name: patch.title !== undefined ? patch.title || 'Timeline Bar' : c.name,
-                  docTimelineBar: c.docTimelineBar ? { ...c.docTimelineBar, ...patch } : undefined,
-                }))
-              }
-            />
-          )}
-
-          {!selectedClip.docMap && !selectedClip.docTimelineBar && (
-            <>
-              <KenBurnsControls clip={selectedClip} onUpdateClip={onUpdateClip} />
-              <AnnotationInspector
-                clip={selectedClip}
-                clipLocalTime={clipLocalTime}
-                selectedAnnotationId={selectedAnnotationId}
-                onSelectAnnotation={onSelectAnnotation}
-                onAddAnnotation={onAddAnnotation}
-                onUpdateClip={onUpdateClip}
-              />
-            </>
-          )}
-
-          <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
-        </div>
-      )}
-
-      {/* VISUAL CLIP: MASK / BLEND / CHROMA KEY TAB */}
-      {isVisualClip && selectedClip && videoTab === 'cutout' && (
-        <VideoBlendMaskChromaControls clip={selectedClip} onUpdateClip={onUpdateClip} />
-      )}
-
-      {/* VISUAL CLIP: AUDIO TAB */}
-      {isVisualClip && selectedClip && videoTab === 'audio' && (
-        <AudioDspControls
-          clip={selectedClip}
-          media={selectedMedia}
-          effectiveVolume={evaluatedVolume}
-          hasVolumeKeyframe={hasKeyframeNear(selectedClip.keyframes, 'volume', clipLocalTime)}
-          keyframeCount={selectedClip.keyframes?.volume?.length || 0}
-          easing={kfEasing}
-          onChangeEasing={setKfEasing}
-          onToggleVolumeKeyframe={() => toggleKeyframe('volume', evaluatedVolume)}
-          onChangeVolume={updateVolumeValue}
-          onUpdateClip={onUpdateClip}
-          onApplyJCutLCut={onApplyJCutLCut}
-          onLoudnessMatchClip={onLoudnessMatchClip}
-          onRemoveSilences={onRemoveSilences}
-        />
-      )}
-
-      {/* VISUAL OR AUDIO CLIP: SPEED TAB */}
-      {selectedClip &&
-        ((isVisualClip && videoTab === 'speed') ||
-          (selectedClip.trackType === 'audio' && audioTab === 'speed')) && (
-          <SpeedRampControls
-            clip={selectedClip}
-            showMotionBlur={Boolean(isVisualClip)}
-            onUpdateClip={onUpdateClip}
-          />
-        )}
-
-      {/* VISUAL CLIP: ANIMATION / TRANSITION TAB */}
-      {isVisualClip && selectedClip && videoTab === 'animation' && (
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium text-neutral-200 block">In Transition</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {TRANSITIONS.map((tr) => (
-                <button
-                  key={tr.id}
-                  type="button"
-                  onClick={() =>
-                    onUpdateClip(selectedClip.id, (c) => ({
-                      ...c,
-                      transitionIn: tr.id,
-                      customTransition:
-                        tr.id === 'custom' && !c.customTransition
-                          ? createDefaultCustomTransition()
-                          : c.customTransition,
-                    }))
-                  }
-                  className={`h-8 px-2.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                    selectedClip.transitionIn === tr.id
-                      ? 'bg-[#112F33] text-[#00E5F5]'
-                      : 'bg-[#222225] text-neutral-300 hover:bg-[#2A2A2D]'
-                  }`}
-                >
-                  {tr.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-neutral-400">Transition Duration</span>
-              <span className="font-mono-num text-neutral-200">
-                {selectedClip.transitionDuration.toFixed(1)}s
-              </span>
-            </div>
-            <input
-              type="range"
-              aria-label="Transition duration"
-              min={0.2}
-              max={1.5}
-              step={0.1}
-              value={selectedClip.transitionDuration}
-              onChange={(e) =>
-                onUpdateClip(selectedClip.id, (c) => ({
-                  ...c,
-                  transitionDuration: Number(e.target.value),
-                }))
-              }
-              className="w-full tc-range"
-            />
-          </div>
-
-          {selectedClip.transitionIn === 'custom' && (() => {
-            const ct: CustomTransitionConfig =
-              selectedClip.customTransition || createDefaultCustomTransition();
-            const updateCt = (patch: Partial<CustomTransitionConfig>) =>
-              onUpdateClip(selectedClip.id, (c) => ({
-                ...c,
-                customTransition: { ...(c.customTransition || createDefaultCustomTransition()), ...patch },
-              }));
-            return (
-              <div className="space-y-2.5 pt-3.5 border-t border-white/[0.06]">
-                <span className="text-[11px] font-medium text-neutral-200 block">
-                  Custom Transition Builder
-                </span>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-0.5">
-                    <div className="flex justify-between text-[10px]">
-                      <span className="text-neutral-400">Slide X</span>
-                      <span className="font-mono-num text-neutral-200">{ct.directionX.toFixed(1)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Custom transition slide X"
-                      min={-1}
-                      max={1}
-                      step={0.1}
-                      value={ct.directionX}
-                      onChange={(e) => updateCt({ directionX: Number(e.target.value) })}
-                      className="w-full tc-range"
-                    />
-                  </div>
-                  <div className="space-y-0.5">
-                    <div className="flex justify-between text-[10px]">
-                      <span className="text-neutral-400">Slide Y</span>
-                      <span className="font-mono-num text-neutral-200">{ct.directionY.toFixed(1)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Custom transition slide Y"
-                      min={-1}
-                      max={1}
-                      step={0.1}
-                      value={ct.directionY}
-                      onChange={(e) => updateCt({ directionY: Number(e.target.value) })}
-                      className="w-full tc-range"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px]">
-                    <span className="text-neutral-400">Scale From</span>
-                    <span className="font-mono-num text-neutral-200">{Math.round(ct.scaleFrom * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Custom transition scale"
-                    min={0.4}
-                    max={1.8}
-                    step={0.05}
-                    value={ct.scaleFrom}
-                    onChange={(e) => updateCt({ scaleFrom: Number(e.target.value) })}
-                    className="w-full tc-range"
-                  />
-                </div>
-                <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px]">
-                    <span className="text-neutral-400">Spin / Rotate</span>
-                    <span className="font-mono-num text-neutral-200">{ct.rotateDeg}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Custom transition rotation"
-                    min={-45}
-                    max={45}
-                    step={1}
-                    value={ct.rotateDeg}
-                    onChange={(e) => updateCt({ rotateDeg: Number(e.target.value) })}
-                    className="w-full tc-range"
-                  />
-                </div>
-                <div className="space-y-0.5">
-                  <div className="flex justify-between text-[10px]">
-                    <span className="text-neutral-400">Optical Blur</span>
-                    <span className="font-mono-num text-neutral-200">{ct.blurPx}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Custom transition blur"
-                    min={0}
-                    max={20}
-                    step={1}
-                    value={ct.blurPx}
-                    onChange={(e) => updateCt({ blurPx: Number(e.target.value) })}
-                    className="w-full tc-range"
-                  />
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* VISUAL CLIP: ADJUSTMENT & PRO COLOR GRADING TAB */}
-      {isVisualClip && selectedClip && videoTab === 'adjustment' && (
-        <div className="space-y-3.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-neutral-200">Color Filter</span>
-            <select
-              aria-label="Quick color filter"
-              value={selectedClip.filter}
-              onChange={(e) =>
-                onUpdateClip(selectedClip.id, (c) => ({
-                  ...c,
-                  filter: e.target.value as FilterPresetId,
-                }))
-              }
-              className="h-7 bg-[#222225] rounded-md px-2 text-[11px] text-neutral-200 outline-none cursor-pointer"
+          {/* Mobile Horizontal Tabs (Desktop uses the slim right icon rail!) */}
+          {compactMobile && availableTabs.length > 1 && (
+            <div
+              role="tablist"
+              aria-label="Inspector sections"
+              className="h-9 shrink-0 px-3 border-b border-[#25252B] flex items-center gap-4 overflow-x-auto no-scrollbar"
             >
-              {FILTER_PRESETS.map((f) => (
-                <option key={f.id} value={f.id} className="bg-[#161617]">
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {(
-            [
-              { key: 'brightness', label: 'Brightness', min: -50, max: 50 },
-              { key: 'contrast', label: 'Contrast', min: -50, max: 50 },
-              { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
-              { key: 'temperature', label: 'Temperature', min: -60, max: 60 },
-              { key: 'tint', label: 'Tint', min: -60, max: 60 },
-              { key: 'vignette', label: 'Vignette', min: 0, max: 100 },
-            ] as const
-          ).map((adj) => (
-            <div key={adj.key} className="space-y-1">
-              <div className="flex justify-between text-[11px]">
-                <span className="text-neutral-400">{adj.label}</span>
-                <span className="font-mono-num text-neutral-200">
-                  {selectedClip.adjustments[adj.key] ?? 0}
-                </span>
-              </div>
-              <input
-                type="range"
-                aria-label={adj.label}
-                min={adj.min}
-                max={adj.max}
-                value={selectedClip.adjustments[adj.key] ?? 0}
-                onChange={(e) => updateAdj(adj.key, Number(e.target.value))}
-                className="w-full tc-range"
-              />
+              {availableTabs.map((tab) => {
+                const active = resolvedTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`h-full relative text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      active ? 'text-[#19D3E0]' : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                    }`}
+                  >
+                    {tab.label}
+                    {active && (
+                      <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#19D3E0] rounded-full" />
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          ))}
-
-          <ColorGradingControls
-            adjustments={selectedClip.adjustments}
-            onChangeAdjustments={(nextAdj) =>
-              onUpdateClip(selectedClip.id, (c) => ({ ...c, adjustments: nextAdj }))
-            }
-          />
-
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateClip(selectedClip.id, (c) => ({
-                ...c,
-                filter: 'none',
-                adjustments: createDefaultAdjustments(),
-              }))
-            }
-            className="w-full h-8 rounded-lg bg-[#222225] hover:bg-[#2A2A2D] text-[11px] text-neutral-300 cursor-pointer"
-          >
-            Reset All Color Grading
-          </button>
-        </div>
-      )}
-
-      {/* TEXT OR DOC-CARD CLIP INSPECTOR: STYLE TAB */}
-      {selectedClip?.trackType === 'text' && textTab === 'text' && (
-        <div className="space-y-4">
-          {selectedClip.docCard ? (
-            <DocCardControls
-              card={selectedClip.docCard}
-              onChange={(patch) =>
-                onUpdateClip(selectedClip.id, (c) => ({
-                  ...c,
-                  name: patch.primaryText !== undefined ? patch.primaryText.slice(0, 24) || 'Doc Card' : c.name,
-                  docCard: c.docCard ? { ...c.docCard, ...patch } : undefined,
-                }))
-              }
-            />
-          ) : (
-            selectedClip.textStyle && (
-              <TextStyleControls style={selectedClip.textStyle} onChange={updateText} />
-            )
           )}
-          <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
-        </div>
-      )}
 
-      {/* TEXT CLIP INSPECTOR: TRANSFORM TAB */}
-      {selectedClip?.trackType === 'text' && evaluatedTransform && textTab === 'transform' && (
-        <TransformControls
-          clip={selectedClip}
-          evaluatedTransform={evaluatedTransform}
-          clipLocalTime={clipLocalTime}
-          totalKeyframes={totalKeyframes}
-          renderKfButton={renderKfButton}
-          onUpdateTransform={updateTransform}
-          onResetTransform={() =>
-            onUpdateClip(selectedClip.id, (c) => ({
-              ...c,
-              transform: {
-                x: 0,
-                y: c.textStyle?.isSubtitle ? 0.34 : 0,
-                scale: 1,
-                rotation: 0,
-                opacity: 1,
-                anchorX: 0,
-                anchorY: 0,
-                flipX: false,
-              },
-              keyframes: undefined,
-            }))
-          }
-          onUpdateAnchor={(ax, ay) =>
-            onUpdateClip(selectedClip.id, (c) => ({
-              ...c,
-              transform: { ...c.transform, anchorX: ax, anchorY: ay },
-            }))
-          }
-        />
-      )}
+          {/* Scrollable Body */}
+          <div className="flex-1 min-h-0 overflow-y-auto tc-scroll p-3 space-y-3.5">
+            {/* NO CLIP SELECTED -> Canvas & Project Settings */}
+            {!selectedClip && (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <span className="text-[12px] font-medium text-[#F2F2F3] block">Aspect Ratio</span>
+                  <div className="grid grid-cols-4 gap-1 p-0.5 rounded-md bg-[#111114] border border-[#25252B]">
+                    {(['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]).map((ratio) => (
+                      <button
+                        key={ratio}
+                        type="button"
+                        onClick={() => onUpdateProject((p) => ({ ...p, aspectRatio: ratio }))}
+                        className={`h-7 rounded text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
+                          project.aspectRatio === ratio
+                            ? 'bg-[#222228] text-[#19D3E0]'
+                            : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        }`}
+                      >
+                        {ratio}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-      {/* TEXT CLIP INSPECTOR: ANIMATION TAB */}
-      {selectedClip?.trackType === 'text' && selectedClip.textStyle && textTab === 'animation' && (
-        <div className="space-y-2.5">
-          <span className="text-[11px] font-medium text-neutral-200 block">
-            Animated Text ({TEXT_ANIMS.length} Presets)
-          </span>
-          <div className="grid grid-cols-2 gap-1.5">
-            {TEXT_ANIMS.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => updateText({ animation: a.id })}
-                className={`h-8 px-2.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                  selectedClip.textStyle?.animation === a.id
-                    ? 'bg-[#112F33] text-[#00E5F5]'
-                    : 'bg-[#222225] text-neutral-300 hover:bg-[#2A2A2D]'
-                }`}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+                <div className="space-y-2">
+                  <span className="text-[12px] font-medium text-[#F2F2F3] block">Resolution</span>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#111114] border border-[#25252B]">
+                    {(['720p', '1080p', '4k'] as const).map((res) => (
+                      <button
+                        key={res}
+                        type="button"
+                        onClick={() => onUpdateProject((p) => ({ ...p, canvasResolution: res }))}
+                        className={`h-7 rounded text-[11px] font-medium uppercase tabular-nums transition-colors cursor-pointer ${
+                          (project.canvasResolution || '1080p') === res
+                            ? 'bg-[#222228] text-[#19D3E0]'
+                            : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        }`}
+                      >
+                        {res}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-      {/* AUDIO CLIP: PRO AUDIO EDITOR TAB */}
-      {selectedClip?.trackType === 'audio' && audioTab === 'basic' && (
-        <div className="space-y-4">
-          <AudioDspControls
-            clip={selectedClip}
-            media={selectedMedia}
-            effectiveVolume={evaluatedVolume}
-            hasVolumeKeyframe={hasKeyframeNear(selectedClip.keyframes, 'volume', clipLocalTime)}
-            keyframeCount={selectedClip.keyframes?.volume?.length || 0}
-            easing={kfEasing}
-            onChangeEasing={setKfEasing}
-            onToggleVolumeKeyframe={() => toggleKeyframe('volume', evaluatedVolume)}
-            onChangeVolume={updateVolumeValue}
-            onUpdateClip={onUpdateClip}
-            onAutoSyncAudio={onAutoSyncAudio}
-            onLoudnessMatchClip={onLoudnessMatchClip}
-            onRemoveSilences={onRemoveSilences}
-          />
-          <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
-        </div>
-      )}
+                <div className="space-y-2">
+                  <span className="text-[12px] font-medium text-[#F2F2F3] block">Frame Rate (FPS)</span>
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#111114] border border-[#25252B]">
+                    {([24, 30, 60] as const).map((fps) => (
+                      <button
+                        key={fps}
+                        type="button"
+                        onClick={() => onUpdateProject((p) => ({ ...p, fps }))}
+                        className={`h-7 rounded text-[11px] font-medium tabular-nums transition-colors cursor-pointer ${
+                          project.fps === fps
+                            ? 'bg-[#222228] text-[#19D3E0]'
+                            : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        }`}
+                      >
+                        {fps} fps
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-      {/* EFFECT CLIP INSPECTOR */}
-      {selectedClip?.trackType === 'effect' && (
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <span className="text-[11px] font-medium text-neutral-200 block">Effect Preset</span>
-            <div className="space-y-1.5">
-              {EFFECT_ITEMS.map((fx) => (
+                <div className="space-y-2 pt-2 border-t border-[#25252B]">
+                  <span className="text-[12px] font-medium text-[#F2F2F3] block">Background Color</span>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {['#0F0F11', '#050608', '#111827', '#1E1B24', '#0B1E1D', '#FFFFFF'].map((bg) => (
+                      <button
+                        key={bg}
+                        type="button"
+                        aria-label={`Set background ${bg}`}
+                        onClick={() => onUpdateProject((p) => ({ ...p, backgroundColor: bg }))}
+                        className={`w-6 h-6 rounded-md transition-transform cursor-pointer ${
+                          project.backgroundColor === bg
+                            ? 'ring-2 ring-[#19D3E0] ring-offset-2 ring-offset-[#18181D] scale-105'
+                            : 'ring-1 ring-[#2C2C34] hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: bg }}
+                      />
+                    ))}
+                    <label
+                      title="Custom background color"
+                      className="w-6 h-6 rounded-md border border-[#2C2C34] bg-[#222228] flex items-center justify-center text-[11px] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer overflow-hidden relative"
+                    >
+                      +
+                      <input
+                        type="color"
+                        aria-label="Custom canvas background color"
+                        value={project.backgroundColor}
+                        onChange={(e) =>
+                          onUpdateProject((p) => ({ ...p, backgroundColor: e.target.value }))
+                        }
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <SliderNumberInput
+                  label="Canvas Backdrop Blur"
+                  ariaLabel="Canvas backdrop blur"
+                  value={project.canvasBlur ?? 0}
+                  min={0}
+                  max={40}
+                  step={1}
+                  defaultValue={0}
+                  unit="px"
+                  onChange={(val) => onUpdateProject((p) => ({ ...p, canvasBlur: val }))}
+                />
+
+                {project.beatMarkers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProject((p) => ({ ...p, beatMarkers: [] }))}
+                    className="w-full h-8 rounded-md bg-[#222228] hover:bg-[#2A2A32] border border-[#2C2C34] text-[12px] text-[#F2F2F3] cursor-pointer"
+                  >
+                    Clear {project.beatMarkers.length} Beat Markers
+                  </button>
+                )}
+
+                <p className="text-[11px] text-[#A0A0A8] leading-relaxed pt-2 border-t border-[#25252B]">
+                  Select any clip on the timeline or stage to adjust transforms, colors, speed, fades, or audio.
+                </p>
+              </div>
+            )}
+
+            {/* VISUAL CLIP: BASIC TAB */}
+            {isVisualClip && selectedClip && evaluatedTransform && resolvedTab === 'basic' && (
+              <div className="space-y-3.5">
+                {selectedClip.sticker && (
+                  <div className="rounded-lg bg-[#222228]/70 border border-[#2C2C34] p-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] font-medium text-[#F2F2F3]">Sticker Style</span>
+                      <span className="text-[11px] text-[#A0A0A8] capitalize">
+                        {selectedClip.sticker.kind}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {STICKER_SWATCHES.map((sw) => (
+                        <button
+                          key={sw}
+                          type="button"
+                          onClick={() =>
+                            onUpdateClip(selectedClip.id, (c) => ({
+                              ...c,
+                              sticker: c.sticker ? { ...c.sticker, primaryColor: sw } : undefined,
+                            }))
+                          }
+                          aria-label={`Set sticker color ${sw}`}
+                          className={`w-5 h-5 rounded-full cursor-pointer ${
+                            selectedClip.sticker?.primaryColor === sw
+                              ? 'ring-2 ring-white ring-offset-2 ring-offset-[#18181D]'
+                              : 'ring-1 ring-[#2C2C34]'
+                          }`}
+                          style={{ backgroundColor: sw }}
+                        />
+                      ))}
+                    </div>
+                    {selectedClip.sticker.label !== undefined && (
+                      <input
+                        type="text"
+                        aria-label="Sticker label"
+                        value={selectedClip.sticker.label || ''}
+                        onChange={(e) =>
+                          onUpdateClip(selectedClip.id, (c) => ({
+                            ...c,
+                            sticker: c.sticker ? { ...c.sticker, label: e.target.value } : undefined,
+                          }))
+                        }
+                        placeholder="Sticker label..."
+                        className="w-full h-7 rounded-md bg-[#111114] border border-[#2C2C34] focus:border-[#19D3E0] px-2 text-[12px] text-[#F2F2F3] outline-none"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Easing & Keyframe bar */}
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#25252B]">
+                  <span className="text-[11px] text-[#A0A0A8]">
+                    Keyframes {totalKeyframes > 0 ? `(${totalKeyframes})` : ''}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Keyframe easing curve"
+                      value={kfEasing}
+                      onChange={(e) => setKfEasing(e.target.value as KeyframeEasing)}
+                      className="h-7 rounded-md bg-[#111114] border border-[#2C2C34] px-2 text-[11px] text-[#F2F2F3] outline-none cursor-pointer"
+                    >
+                      {EASINGS.map((es) => (
+                        <option key={es.id} value={es.id} className="bg-[#18181D]">
+                          {es.label}
+                        </option>
+                      ))}
+                    </select>
+                    {totalKeyframes > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(selectedClip.id, (c) => ({ ...c, keyframes: undefined }))
+                        }
+                        className="text-[11px] text-[#FF4D4F] hover:underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <TransformControls
+                  clip={selectedClip}
+                  evaluatedTransform={evaluatedTransform}
+                  clipLocalTime={clipLocalTime}
+                  totalKeyframes={totalKeyframes}
+                  renderKfButton={renderKfButton}
+                  onUpdateTransform={updateTransform}
+                  onResetTransform={() =>
+                    onUpdateClip(selectedClip.id, (c) => ({
+                      ...c,
+                      transform: {
+                        x: 0,
+                        y: 0,
+                        scale: c.trackType === 'overlay' && !c.sticker && !c.docMap && !c.docTimelineBar ? 0.55 : 1,
+                        rotation: 0,
+                        opacity: 1,
+                        anchorX: 0,
+                        anchorY: 0,
+                        flipX: false,
+                      },
+                      keyframes: undefined,
+                    }))
+                  }
+                  onUpdateAnchor={(ax, ay) =>
+                    onUpdateClip(selectedClip.id, (c) => ({
+                      ...c,
+                      transform: { ...c.transform, anchorX: ax, anchorY: ay },
+                    }))
+                  }
+                />
+
+                {selectedClip.docMap && (
+                  <DocMapControls
+                    mapCfg={selectedClip.docMap}
+                    onChange={(patch) =>
+                      onUpdateClip(selectedClip.id, (c) => ({
+                        ...c,
+                        name: patch.title !== undefined ? patch.title || 'Map Route' : c.name,
+                        docMap: c.docMap ? { ...c.docMap, ...patch } : undefined,
+                      }))
+                    }
+                  />
+                )}
+
+                {selectedClip.docTimelineBar && (
+                  <DocTimelineBarControls
+                    barCfg={selectedClip.docTimelineBar}
+                    onChange={(patch) =>
+                      onUpdateClip(selectedClip.id, (c) => ({
+                        ...c,
+                        name: patch.title !== undefined ? patch.title || 'Timeline Bar' : c.name,
+                        docTimelineBar: c.docTimelineBar ? { ...c.docTimelineBar, ...patch } : undefined,
+                      }))
+                    }
+                  />
+                )}
+
+                {!selectedClip.docMap && !selectedClip.docTimelineBar && !selectedClip.sticker && (
+                  <>
+                    <KenBurnsControls clip={selectedClip} onUpdateClip={onUpdateClip} />
+                    <AnnotationInspector
+                      clip={selectedClip}
+                      clipLocalTime={clipLocalTime}
+                      selectedAnnotationId={selectedAnnotationId}
+                      onSelectAnnotation={onSelectAnnotation}
+                      onAddAnnotation={onAddAnnotation}
+                      onUpdateClip={onUpdateClip}
+                    />
+                  </>
+                )}
+
+                <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
+              </div>
+            )}
+
+            {/* VISUAL CLIP: MASK / BLEND / CHROMA KEY */}
+            {isVisualClip && selectedClip && resolvedTab === 'mask' && (
+              <VideoBlendMaskChromaControls clip={selectedClip} onUpdateClip={onUpdateClip} />
+            )}
+
+            {/* VISUAL CLIP: AUDIO */}
+            {isVisualClip && selectedClip && resolvedTab === 'audio' && (
+              <AudioDspControls
+                clip={selectedClip}
+                media={selectedMedia}
+                effectiveVolume={evaluatedVolume}
+                hasVolumeKeyframe={hasKeyframeNear(selectedClip.keyframes, 'volume', clipLocalTime)}
+                keyframeCount={selectedClip.keyframes?.volume?.length || 0}
+                easing={kfEasing}
+                onChangeEasing={setKfEasing}
+                onToggleVolumeKeyframe={() => toggleKeyframe('volume', evaluatedVolume)}
+                onChangeVolume={updateVolumeValue}
+                onUpdateClip={onUpdateClip}
+                onApplyJCutLCut={onApplyJCutLCut}
+                onLoudnessMatchClip={onLoudnessMatchClip}
+                onRemoveSilences={onRemoveSilences}
+              />
+            )}
+
+            {/* VISUAL OR AUDIO CLIP: SPEED */}
+            {selectedClip &&
+              resolvedTab === 'speed' &&
+              (isVisualClip || selectedClip.trackType === 'audio') && (
+                <SpeedRampControls
+                  clip={selectedClip}
+                  showMotionBlur={Boolean(isVisualClip)}
+                  onUpdateClip={onUpdateClip}
+                />
+              )}
+
+            {/* VISUAL CLIP: ANIMATION / TRANSITIONS */}
+            {isVisualClip && selectedClip && resolvedTab === 'animation' && (
+              <div className="space-y-3.5">
+                <div className="space-y-2">
+                  <span className="text-[12px] font-medium text-[#F2F2F3] block">Fade / Transition</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {TRANSITIONS.map((tr) => (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(selectedClip.id, (c) => ({
+                            ...c,
+                            transitionIn: tr.id,
+                            customTransition:
+                              tr.id === 'custom' && !c.customTransition
+                                ? createDefaultCustomTransition()
+                                : c.customTransition,
+                          }))
+                        }
+                        className={`h-8 px-2.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer ${
+                          selectedClip.transitionIn === tr.id
+                            ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
+                            : 'bg-[#222228] border-[#2C2C34] text-[#F2F2F3] hover:bg-[#2A2A32]'
+                        }`}
+                      >
+                        {tr.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <SliderNumberInput
+                  label="Transition Duration"
+                  ariaLabel="Transition duration"
+                  value={Number(selectedClip.transitionDuration.toFixed(1))}
+                  min={0.2}
+                  max={1.5}
+                  step={0.1}
+                  defaultValue={0.4}
+                  unit="s"
+                  precision={1}
+                  onChange={(val) =>
+                    onUpdateClip(selectedClip.id, (c) => ({ ...c, transitionDuration: val }))
+                  }
+                />
+
+                {selectedClip.transitionIn === 'custom' && (() => {
+                  const ct: CustomTransitionConfig =
+                    selectedClip.customTransition || createDefaultCustomTransition();
+                  const updateCt = (patch: Partial<CustomTransitionConfig>) =>
+                    onUpdateClip(selectedClip.id, (c) => ({
+                      ...c,
+                      customTransition: { ...(c.customTransition || createDefaultCustomTransition()), ...patch },
+                    }));
+                  return (
+                    <div className="space-y-2.5 pt-3 border-t border-[#25252B]">
+                      <span className="text-[12px] font-medium text-[#F2F2F3] block">
+                        Custom Transition Builder
+                      </span>
+                      <SliderNumberInput
+                        label="Slide X"
+                        ariaLabel="Custom transition slide X"
+                        value={Number(ct.directionX.toFixed(1))}
+                        min={-1}
+                        max={1}
+                        step={0.1}
+                        defaultValue={0}
+                        precision={1}
+                        onChange={(v) => updateCt({ directionX: v })}
+                      />
+                      <SliderNumberInput
+                        label="Slide Y"
+                        ariaLabel="Custom transition slide Y"
+                        value={Number(ct.directionY.toFixed(1))}
+                        min={-1}
+                        max={1}
+                        step={0.1}
+                        defaultValue={0}
+                        precision={1}
+                        onChange={(v) => updateCt({ directionY: v })}
+                      />
+                      <SliderNumberInput
+                        label="Scale From"
+                        ariaLabel="Custom transition scale"
+                        value={Math.round(ct.scaleFrom * 100)}
+                        min={40}
+                        max={180}
+                        step={5}
+                        defaultValue={100}
+                        unit="%"
+                        onChange={(v) => updateCt({ scaleFrom: v / 100 })}
+                      />
+                      <SliderNumberInput
+                        label="Rotate"
+                        ariaLabel="Custom transition rotation"
+                        value={ct.rotateDeg}
+                        min={-45}
+                        max={45}
+                        step={1}
+                        defaultValue={0}
+                        unit="°"
+                        onChange={(v) => updateCt({ rotateDeg: v })}
+                      />
+                      <SliderNumberInput
+                        label="Optical Blur"
+                        ariaLabel="Custom transition blur"
+                        value={ct.blurPx}
+                        min={0}
+                        max={20}
+                        step={1}
+                        defaultValue={0}
+                        unit="px"
+                        onChange={(v) => updateCt({ blurPx: v })}
+                      />
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* VISUAL CLIP: ADJUST (FILTERS & COLOR GRADING) */}
+            {isVisualClip && selectedClip && resolvedTab === 'adjust' && (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#F2F2F3]">Color Filter</span>
+                  <select
+                    aria-label="Quick color filter"
+                    value={selectedClip.filter}
+                    onChange={(e) =>
+                      onUpdateClip(selectedClip.id, (c) => ({
+                        ...c,
+                        filter: e.target.value as FilterPresetId,
+                      }))
+                    }
+                    className="h-7 bg-[#111114] border border-[#2C2C34] rounded-md px-2 text-[12px] text-[#F2F2F3] outline-none cursor-pointer"
+                  >
+                    {FILTER_PRESETS.map((f) => (
+                      <option key={f.id} value={f.id} className="bg-[#18181D]">
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {(
+                  [
+                    { key: 'brightness', label: 'Brightness', min: -50, max: 50 },
+                    { key: 'contrast', label: 'Contrast', min: -50, max: 50 },
+                    { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
+                    { key: 'temperature', label: 'Temperature', min: -60, max: 60 },
+                    { key: 'tint', label: 'Tint', min: -60, max: 60 },
+                    { key: 'vignette', label: 'Vignette', min: 0, max: 100 },
+                  ] as const
+                ).map((adj) => (
+                  <SliderNumberInput
+                    key={adj.key}
+                    label={adj.label}
+                    ariaLabel={adj.label}
+                    value={selectedClip.adjustments[adj.key] ?? 0}
+                    min={adj.min}
+                    max={adj.max}
+                    step={1}
+                    defaultValue={0}
+                    onChange={(val) => updateAdj(adj.key, val)}
+                  />
+                ))}
+
+                <ColorGradingControls
+                  adjustments={selectedClip.adjustments}
+                  onChangeAdjustments={(nextAdj) =>
+                    onUpdateClip(selectedClip.id, (c) => ({ ...c, adjustments: nextAdj }))
+                  }
+                />
+
                 <button
-                  key={fx.id}
                   type="button"
                   onClick={() =>
                     onUpdateClip(selectedClip.id, (c) => ({
                       ...c,
-                      effectPreset: fx.id,
-                      name: fx.label,
+                      filter: 'none',
+                      adjustments: createDefaultAdjustments(),
                     }))
                   }
-                  className={`w-full h-8 px-3 rounded-lg text-left text-[11px] font-medium transition-colors cursor-pointer ${
-                    selectedClip.effectPreset === fx.id
-                      ? 'bg-[#251E35] text-[#C4B5FD]'
-                      : 'bg-[#222225] text-neutral-300 hover:bg-[#2A2A2D]'
-                  }`}
+                  className="w-full h-8 rounded-md bg-[#222228] hover:bg-[#2A2A32] border border-[#2C2C34] text-[12px] text-[#F2F2F3] cursor-pointer"
                 >
-                  {fx.label}
+                  Reset Color Grading
                 </button>
-              ))}
-            </div>
-          </div>
+              </div>
+            )}
 
-          <div className="space-y-1.5 pt-3 border-t border-white/[0.06]">
-            <div className="flex justify-between text-[11px]">
-              <span className="text-neutral-400">Effect Intensity</span>
-              <span className="font-mono-num text-neutral-200">
-                {Math.round((selectedClip.effectIntensity ?? 1) * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              aria-label="Effect intensity"
-              min={0.2}
-              max={2}
-              step={0.05}
-              value={selectedClip.effectIntensity ?? 1}
-              onChange={(e) =>
-                onUpdateClip(selectedClip.id, (c) => ({
-                  ...c,
-                  effectIntensity: Number(e.target.value),
-                }))
-              }
-              className="w-full tc-range"
-            />
+            {/* TEXT OR DOC-CARD CLIP: BASIC TAB */}
+            {selectedClip?.trackType === 'text' && evaluatedTransform && resolvedTab === 'basic' && (
+              <div className="space-y-3.5">
+                {selectedClip.docCard ? (
+                  <DocCardControls
+                    card={selectedClip.docCard}
+                    onChange={(patch) =>
+                      onUpdateClip(selectedClip.id, (c) => ({
+                        ...c,
+                        name: patch.primaryText !== undefined ? patch.primaryText.slice(0, 24) || 'Doc Card' : c.name,
+                        docCard: c.docCard ? { ...c.docCard, ...patch } : undefined,
+                      }))
+                    }
+                  />
+                ) : (
+                  selectedClip.textStyle && (
+                    <TextStyleControls style={selectedClip.textStyle} onChange={updateText} />
+                  )
+                )}
+
+                <TransformControls
+                  clip={selectedClip}
+                  evaluatedTransform={evaluatedTransform}
+                  clipLocalTime={clipLocalTime}
+                  totalKeyframes={totalKeyframes}
+                  renderKfButton={renderKfButton}
+                  onUpdateTransform={updateTransform}
+                  onResetTransform={() =>
+                    onUpdateClip(selectedClip.id, (c) => ({
+                      ...c,
+                      transform: {
+                        x: 0,
+                        y: c.textStyle?.isSubtitle ? 0.34 : 0,
+                        scale: 1,
+                        rotation: 0,
+                        opacity: 1,
+                        anchorX: 0,
+                        anchorY: 0,
+                        flipX: false,
+                      },
+                      keyframes: undefined,
+                    }))
+                  }
+                  onUpdateAnchor={(ax, ay) =>
+                    onUpdateClip(selectedClip.id, (c) => ({
+                      ...c,
+                      transform: { ...c.transform, anchorX: ax, anchorY: ay },
+                    }))
+                  }
+                />
+
+                <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
+              </div>
+            )}
+
+            {/* TEXT CLIP: ANIMATION TAB */}
+            {selectedClip?.trackType === 'text' && selectedClip.textStyle && resolvedTab === 'animation' && (
+              <div className="space-y-2.5">
+                <span className="text-[12px] font-medium text-[#F2F2F3] block">
+                  Text Animation
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {TEXT_ANIMS.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => updateText({ animation: a.id })}
+                      className={`h-8 px-2.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer ${
+                        selectedClip.textStyle?.animation === a.id
+                          ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
+                          : 'bg-[#222228] border-[#2C2C34] text-[#F2F2F3] hover:bg-[#2A2A32]'
+                      }`}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* AUDIO CLIP: AUDIO TAB */}
+            {selectedClip?.trackType === 'audio' && resolvedTab === 'audio' && (
+              <div className="space-y-3.5">
+                <AudioDspControls
+                  clip={selectedClip}
+                  media={selectedMedia}
+                  effectiveVolume={evaluatedVolume}
+                  hasVolumeKeyframe={hasKeyframeNear(selectedClip.keyframes, 'volume', clipLocalTime)}
+                  keyframeCount={selectedClip.keyframes?.volume?.length || 0}
+                  easing={kfEasing}
+                  onChangeEasing={setKfEasing}
+                  onToggleVolumeKeyframe={() => toggleKeyframe('volume', evaluatedVolume)}
+                  onChangeVolume={updateVolumeValue}
+                  onUpdateClip={onUpdateClip}
+                  onAutoSyncAudio={onAutoSyncAudio}
+                  onLoudnessMatchClip={onLoudnessMatchClip}
+                  onRemoveSilences={onRemoveSilences}
+                />
+                <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
+              </div>
+            )}
+
+            {/* EFFECT CLIP INSPECTOR */}
+            {selectedClip?.trackType === 'effect' && (
+              <div className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <span className="text-[12px] font-medium text-[#F2F2F3] block">Effect Preset</span>
+                  <div className="space-y-1.5">
+                    {EFFECT_ITEMS.map((fx) => (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(selectedClip.id, (c) => ({
+                            ...c,
+                            effectPreset: fx.id,
+                            name: fx.label,
+                          }))
+                        }
+                        className={`w-full h-8 px-3 rounded-md border text-left text-[12px] font-medium transition-colors cursor-pointer ${
+                          selectedClip.effectPreset === fx.id
+                            ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
+                            : 'bg-[#222228] border-[#2C2C34] text-[#F2F2F3] hover:bg-[#2A2A32]'
+                        }`}
+                      >
+                        {fx.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-[#25252B]">
+                  <SliderNumberInput
+                    label="Intensity"
+                    ariaLabel="Effect intensity"
+                    value={Math.round((selectedClip.effectIntensity ?? 1) * 100)}
+                    min={20}
+                    max={200}
+                    step={5}
+                    defaultValue={100}
+                    unit="%"
+                    onChange={(val) =>
+                      onUpdateClip(selectedClip.id, (c) => ({ ...c, effectIntensity: val / 100 }))
+                    }
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
-    </div>
-  );
 
-  /* Mobile Sheet Layout: horizontal top tab bar */
-  if (compactMobile) {
-    return (
-      <aside aria-label="Details inspector" className="flex flex-col h-full min-h-0 bg-[#161617] w-full overflow-hidden">
-        <div className="h-9 shrink-0 border-b border-white/[0.06] bg-[#161617] px-3.5 flex items-center justify-between gap-2">
-          <div
-            role="tablist"
-            aria-label="Inspector sections"
-            className="flex items-center gap-4 overflow-x-auto tc-scroll h-full"
-          >
-            {tabs.map((tab) => (
+      {/* Slim 56px Clipchamp-style Right Vertical Icon Rail (Always visible on desktop) */}
+      {!compactMobile && (
+        <nav
+          aria-label="Inspector properties"
+          className="w-[56px] shrink-0 bg-[#141417] py-2 px-1 flex flex-col items-center gap-1 overflow-y-auto no-scrollbar"
+        >
+          {availableTabs.map((tab) => {
+            const active = !collapsed && resolvedTab === tab.id;
+            return (
               <button
                 key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={tab.active}
-                onClick={tab.onClick}
-                className={`h-full relative px-0.5 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  tab.active ? 'text-[#00E5F5]' : 'text-[#8E8E93] hover:text-white'
+                onClick={() => handleRailTabClick(tab.id)}
+                aria-pressed={active}
+                aria-label={`Inspect ${tab.label}`}
+                title={tab.label}
+                className={`w-full py-2 px-0.5 rounded-[7px] relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#222228] text-[#F2F2F3]'
+                    : 'text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228]/60'
                 }`}
               >
-                {tab.label}
-                {tab.active && (
-                  <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#00E5F5] rounded-full" />
+                {active && (
+                  <span className="absolute right-0 top-2 bottom-2 w-[2px] rounded-l bg-[#19D3E0]" />
                 )}
+                <span className={active ? 'text-[#19D3E0]' : ''}>{tab.icon}</span>
+                <span className="leading-none truncate max-w-full">{tab.label}</span>
               </button>
-            ))}
-          </div>
-          {selectedClip && (
-            <button
-              type="button"
-              onClick={() => onDeleteClip(selectedClip.id)}
-              aria-label={`Delete ${selectedClip.name}`}
-              className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-[#8E8E93] hover:text-rose-400 transition-colors shrink-0 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-        {inspectorBody}
-      </aside>
-    );
-  }
-
-  /* CapCut Web Desktop Layout: Collapsible Parameter Drawer + Far-Right Vertical Icon Rail */
-  return (
-    <aside
-      aria-label="Details inspector"
-      className="flex flex-row h-full min-h-0 shrink-0 select-none relative"
-    >
-      {/* Collapse / Expand Edge Handle */}
-      <button
-        type="button"
-        onClick={() => setDrawerOpen((v) => !v)}
-        aria-label={drawerOpen ? 'Collapse inspector panel' : 'Expand inspector panel'}
-        title={drawerOpen ? 'Collapse inspector' : 'Expand inspector'}
-        className="absolute -left-2.5 top-1/2 -translate-y-1/2 z-30 w-5 h-10 rounded-l-md bg-[#222225] border border-r-0 border-white/[0.08] text-[#8E8E93] hover:text-white flex items-center justify-center shadow-md cursor-pointer"
-      >
-        {drawerOpen ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
-      </button>
-
-      {/* Parameter Drawer */}
-      {drawerOpen && (
-        <div className="w-[272px] xl:w-[292px] flex flex-col h-full min-h-0 bg-[#161617] border-l border-white/[0.06] overflow-hidden">
-          {/* Clean Section Header */}
-          <div className="h-9 shrink-0 border-b border-white/[0.06] px-3.5 flex items-center justify-between gap-2">
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="text-[12px] font-semibold text-white truncate">
-                {activeTabObj?.title || 'Details'}
-              </span>
-            </div>
-            {selectedClip && (
-              <button
-                type="button"
-                onClick={() => onDeleteClip(selectedClip.id)}
-                aria-label={`Delete ${selectedClip.name}`}
-                title="Delete selected clip"
-                className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-[#8E8E93] hover:text-rose-400 transition-colors shrink-0 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-          {inspectorBody}
-        </div>
+            );
+          })}
+        </nav>
       )}
-
-      {/* Far-Right Vertical Tool Rail (CapCut Web signature rail) */}
-      <div
-        role="tablist"
-        aria-label="Inspector sections"
-        aria-orientation="vertical"
-        className="w-[56px] shrink-0 bg-[#121213] border-l border-white/[0.06] py-2 flex flex-col items-center gap-1 overflow-y-auto tc-scroll"
-      >
-        {tabs.map((tab) => {
-          const active = tab.active && drawerOpen;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              title={tab.title}
-              onClick={() => {
-                if (tab.active && drawerOpen) {
-                  setDrawerOpen(false);
-                } else {
-                  tab.onClick();
-                  setDrawerOpen(true);
-                }
-              }}
-              className={`w-[46px] py-2 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                active
-                  ? 'text-[#00E5F5] bg-[#222225]'
-                  : 'text-[#8E8E93] hover:text-white hover:bg-white/[0.04]'
-              }`}
-            >
-              {tab.icon}
-              <span className="text-[10px] font-medium leading-none tracking-tight whitespace-nowrap">
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
     </aside>
   );
 });

@@ -344,6 +344,26 @@ export interface TextStyle {
   animation: TextAnimation;
 }
 
+export interface StickerConfig {
+  id: string;
+  label: string;
+  kind:
+    | 'badge-new'
+    | 'arrow-right'
+    | 'arrow-curved'
+    | 'sparkle'
+    | 'heart'
+    | 'flame'
+    | 'subscribe'
+    | 'live-dot'
+    | 'star-burst'
+    | 'check-circle'
+    | 'location-badge'
+    | 'speech-callout';
+  primaryColor: string;
+  secondaryColor?: string;
+}
+
 export interface TimelineClip {
   id: string;
   trackId: string;
@@ -356,6 +376,7 @@ export interface TimelineClip {
   trimStart: number;
   sourceDuration: number;
   speed: number;
+  reverse?: boolean;
   speedRamp?: SpeedRampConfig;
   motionBlur?: number; // 0..100
   blendMode?: BlendMode;
@@ -376,6 +397,7 @@ export interface TimelineClip {
   audioRole?: AudioRole;
   loudnessDb?: number;
   textStyle?: TextStyle;
+  sticker?: StickerConfig;
   docCard?: DocCardConfig;
   docMap?: DocMapConfig;
   docTimelineBar?: DocTimelineBarConfig;
@@ -403,6 +425,8 @@ export interface ProjectDocument {
   aspectRatio: AspectRatio;
   fps: number;
   backgroundColor: string;
+  canvasBlur?: number; // 0..40 background blur px
+  canvasResolution?: '720p' | '1080p' | '4k';
   tracks: TimelineTrack[];
   clips: TimelineClip[];
   beatMarkers: number[];
