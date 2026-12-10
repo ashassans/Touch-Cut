@@ -1,10 +1,16 @@
-import type { TextStyle, TimelineClip } from '../types/editor';
+import type { CaptionWordTiming, TextStyle, TimelineClip } from '../types/editor';
 import { createDefaultAdjustments } from './timeline';
 
 export interface SubtitleCue {
   startTime: number;
   endTime: number;
   text: string;
+  words?: CaptionWordTiming[];
+}
+
+export interface SubtitleClipBuildOptions {
+  wordHighlight?: boolean;
+  highlightColor?: string;
 }
 
 function parseTimestampToken(raw: string): number | null {
@@ -21,6 +27,32 @@ function parseTimestampToken(raw: string): number | null {
     if ([m, s].every(Number.isFinite)) return m * 60 + s;
   }
   return null;
+}
+
+/**
+ * Splits a text cue into word-level timings proportional to word length across `durationSec`.
+ */
+export function distributeWordTimingsForText(
+  text: string,
+  durationSec: number
+): CaptionWordTiming[] {
+  const tokens = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return [];
+  const safeDur = Math.max(0.25, durationSec);
+  const weights = tokens.map((t) => Math.max(2, t.replace(/[^a-zA-Z0-9\u0980-\u09FF]/g, '').length));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+
+  let cursor = 0;
+  return tokens.map((word, idx) => {
+    const slice = (weights[idx] / totalWeight) * safeDur;
+    const start = Number(cursor.toFixed(3));
+    cursor += slice;
+    const end = idx === tokens.length - 1 ? Number(safeDur.toFixed(3)) : Number(cursor.toFixed(3));
+    return { word, start, end };
+  });
 }
 
 /**
@@ -68,7 +100,21 @@ export function parseSrtOrVtt(input: string): SubtitleCue[] {
   return cues.sort((a, b) => a.startTime - b.startTime);
 }
 
-export function createDefaultSubtitleStyle(text: string): TextStyle {
+export function createDefaultSubtitleStyle(
+  text: string,
+  opts?: {
+    durationSec?: number;
+    words?: CaptionWordTiming[];
+    wordHighlight?: boolean;
+    highlightColor?: string;
+  }
+): TextStyle {
+  const durationSec = opts?.durationSec ?? 2.0;
+  const words =
+    opts?.words && opts.words.length > 0
+      ? opts.words
+      : distributeWordTimingsForText(text, durationSec);
+
   return {
     text,
     fontFamily: 'Plus Jakarta Sans',
@@ -87,37 +133,59 @@ export function createDefaultSubtitleStyle(text: string): TextStyle {
     gradientEnd: '#38BDF8',
     gradientAngle: 90,
     isSubtitle: true,
+    wordHighlightEnabled: opts?.wordHighlight ?? false,
+    wordHighlightColor: opts?.highlightColor || '#00E5D1',
+    wordActiveTextColor: '#071316',
+    words,
     align: 'center',
-    animation: 'fade',
+    animation: opts?.wordHighlight ? 'none' : 'fade',
   };
 }
 
 export function cuesToSubtitleClips(
   cues: SubtitleCue[],
   trackId: string,
-  idFactory: (idx: number) => string = (idx) => `sub-${Date.now()}-${idx}`
+  idFactory: (idx: number) => string = (idx) => `sub-${Date.now()}-${idx}`,
+  opts: SubtitleClipBuildOptions = {}
 ): TimelineClip[] {
-  return cues.map((cue, idx) => ({
-    id: idFactory(idx),
-    trackId,
-    trackType: 'text',
-    name: `Sub: ${cue.text.replace(/\n/g, ' ').slice(0, 20)}`,
-    startTime: cue.startTime,
-    duration: Math.max(0.4, Number((cue.endTime - cue.startTime).toFixed(3))),
-    trimStart: 0,
-    sourceDuration: 0,
-    speed: 1,
-    volume: 1,
-    muted: false,
-    fadeIn: 0,
-    fadeOut: 0,
-    transitionIn: 'none',
-    transitionDuration: 0,
-    filter: 'none',
-    adjustments: createDefaultAdjustments(),
-    transform: { x: 0, y: 0.34, scale: 1, rotation: 0, opacity: 1, anchorX: 0, anchorY: 0 },
-    textStyle: createDefaultSubtitleStyle(cue.text),
-  }));
+  return cues.map((cue, idx) => {
+    const duration = Math.max(0.4, Number((cue.endTime - cue.startTime).toFixed(3)));
+    const normalizedWords =
+      cue.words && cue.words.length > 0
+        ? cue.words.map((w) => ({
+            word: w.word,
+            start: Math.max(0, Number(w.start.toFixed(3))),
+            end: Math.min(duration, Math.max(0.05, Number(w.end.toFixed(3)))),
+          }))
+        : distributeWordTimingsForText(cue.text, duration);
+
+    return {
+      id: idFactory(idx),
+      trackId,
+      trackType: 'text',
+      name: `Sub: ${cue.text.replace(/\n/g, ' ').slice(0, 20)}`,
+      startTime: cue.startTime,
+      duration,
+      trimStart: 0,
+      sourceDuration: 0,
+      speed: 1,
+      volume: 1,
+      muted: false,
+      fadeIn: 0,
+      fadeOut: 0,
+      transitionIn: 'none',
+      transitionDuration: 0,
+      filter: 'none',
+      adjustments: createDefaultAdjustments(),
+      transform: { x: 0, y: 0.34, scale: 1, rotation: 0, opacity: 1, anchorX: 0, anchorY: 0 },
+      textStyle: createDefaultSubtitleStyle(cue.text, {
+        durationSec: duration,
+        words: normalizedWords,
+        wordHighlight: opts.wordHighlight,
+        highlightColor: opts.highlightColor,
+      }),
+    };
+  });
 }
 
 /**
@@ -150,7 +218,12 @@ export function buildSubtitleCuesFromScript(
   return chunks.map((text, idx) => {
     const startTime = Number((baseStartTime + idx * secPerCue).toFixed(3));
     const endTime = Number((startTime + Math.max(0.8, secPerCue - 0.1)).toFixed(3));
-    return { startTime, endTime, text };
+    return {
+      startTime,
+      endTime,
+      text,
+      words: distributeWordTimingsForText(text, endTime - startTime),
+    };
   });
 }
 

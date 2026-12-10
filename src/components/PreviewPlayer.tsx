@@ -1,14 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Copy,
   Crosshair,
+  FlipHorizontal2,
   Frame,
   Grid3X3,
   Magnet,
   Pause,
   Play,
+  Plus,
   Ruler,
+  Scissors,
   SkipBack,
   SkipForward,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -19,6 +24,7 @@ import {
   snapCanvasPosition,
 } from '../utils/canvasGuides';
 import { type MediaElementCache, renderProjectFrame } from '../utils/compositor';
+import { evaluateAnnotationAtTime } from '../utils/docFeatures';
 import { formatTimecode, getCanvasDimensions } from '../utils/timecode';
 
 interface PreviewPlayerProps {
@@ -28,6 +34,7 @@ interface PreviewPlayerProps {
   isPlaying: boolean;
   isMuted: boolean;
   selectedClip: TimelineClip | null;
+  selectedAnnotationId?: string | null;
   mediaMap: Map<string, MediaAsset>;
   elementCache: MediaElementCache;
   onTogglePlay: () => void;
@@ -35,7 +42,19 @@ interface PreviewPlayerProps {
   onToggleMute: () => void;
   onChangeAspectRatio: (ratio: AspectRatio) => void;
   onUpdateClipTransform: (clipId: string, x: number, y: number) => void;
+  onSelectAnnotation?: (id: string | null) => void;
+  onUpdateAnnotationRect?: (
+    clipId: string,
+    annId: string,
+    rect: { x: number; y: number; w: number; h: number }
+  ) => void;
   onOpenContextMenu: (e: React.MouseEvent, clip: TimelineClip) => void;
+  onImportFiles?: (files: FileList) => Promise<void>;
+  onSplitSelected?: () => void;
+  onFlipSelected?: () => void;
+  onDuplicateSelected?: () => void;
+  onDeleteSelected?: () => void;
+  mediaFrameTick?: number;
 }
 
 const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1', '4:5'];
@@ -47,6 +66,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   isPlaying,
   isMuted,
   selectedClip,
+  selectedAnnotationId,
   mediaMap,
   elementCache,
   onTogglePlay,
@@ -54,16 +74,26 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   onToggleMute,
   onChangeAspectRatio,
   onUpdateClipTransform,
+  onSelectAnnotation,
+  onUpdateAnnotationRect,
   onOpenContextMenu,
+  onImportFiles,
+  onSplitSelected,
+  onFlipSelected,
+  onDuplicateSelected,
+  onDeleteSelected,
+  mediaFrameTick = 0,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageFileInputRef = useRef<HTMLInputElement | null>(null);
   const [guides, setGuides] = useState<PreviewGuideSettings>(createDefaultPreviewGuides);
   const [snapHighlight, setSnapHighlight] = useState<{ x: boolean; y: boolean }>({
     x: false,
     y: false,
   });
   const [stageZoom, setStageZoom] = useState(100);
+  const [stageDragOver, setStageDragOver] = useState(false);
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 280, h: 360 });
   const dragStateRef = useRef<{
     clipId: string;
@@ -71,6 +101,14 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     startClientY: number;
     initX: number;
     initY: number;
+  } | null>(null);
+  const annDragRef = useRef<{
+    clipId: string;
+    annId: string;
+    mode: 'move' | 'resize';
+    startClientX: number;
+    startClientY: number;
+    initRect: { x: number; y: number; w: number; h: number };
   } | null>(null);
 
   const dims = getCanvasDimensions(project.aspectRatio);
@@ -138,6 +176,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     elementCache,
     playheadTime,
     selectedClip?.id,
+    mediaFrameTick,
   ]);
 
   const canDragOnCanvas =
@@ -177,22 +216,115 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     setSnapHighlight({ x: false, y: false });
   };
 
+  const showAnnotationsOverlay = Boolean(
+    selectedClip &&
+      selectedClip.annotations &&
+      selectedClip.annotations.length > 0 &&
+      playheadTime >= selectedClip.startTime &&
+      playheadTime <= selectedClip.startTime + selectedClip.duration
+  );
+
+  const startAnnotationDrag = (
+    e: React.PointerEvent,
+    annId: string,
+    mode: 'move' | 'resize',
+    initRect: { x: number; y: number; w: number; h: number }
+  ) => {
+    if (!selectedClip || !onUpdateAnnotationRect) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onSelectAnnotation?.(annId);
+
+    annDragRef.current = {
+      clipId: selectedClip.id,
+      annId,
+      mode,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      initRect,
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const st = annDragRef.current;
+      if (!st || stageBox.w <= 0 || stageBox.h <= 0) return;
+      const dx = (ev.clientX - st.startClientX) / stageBox.w;
+      const dy = (ev.clientY - st.startClientY) / stageBox.h;
+      if (st.mode === 'move') {
+        const x = Math.max(0.05, Math.min(0.95, st.initRect.x + dx));
+        const y = Math.max(0.05, Math.min(0.95, st.initRect.y + dy));
+        onUpdateAnnotationRect(st.clipId, st.annId, {
+          x,
+          y,
+          w: st.initRect.w,
+          h: st.initRect.h,
+        });
+      } else {
+        const w = Math.max(0.05, Math.min(0.95, st.initRect.w + dx * 2));
+        const h = Math.max(0.03, Math.min(0.95, st.initRect.h + dy * 2));
+        onUpdateAnnotationRect(st.clipId, st.annId, {
+          x: st.initRect.x,
+          y: st.initRect.y,
+          w,
+          h,
+        });
+      }
+    };
+
+    const onUp = () => {
+      annDragRef.current = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   return (
     <section
       aria-label="Video preview player"
-      className="flex flex-col flex-1 min-w-0 min-h-0 bg-[#15161A] lg:rounded-lg lg:border lg:border-white/[0.05] overflow-hidden"
+      className="flex flex-col flex-1 min-w-0 min-h-0 bg-[#1F1F21] overflow-hidden"
     >
-      {/* CapCut Desktop Player Pane Header with Guide Tools */}
-      <div className="h-8 shrink-0 px-2.5 border-b border-white/[0.05] bg-[#18191E] flex items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-medium text-slate-300 shrink-0">Player</span>
-          <div className="hidden sm:flex items-center gap-0.5 ml-1.5 pl-1.5 border-l border-white/[0.07]">
+      <input
+        ref={stageFileInputRef}
+        type="file"
+        multiple
+        accept="video/*,image/*,audio/*"
+        onChange={(e) => {
+          if (onImportFiles && e.target.files && e.target.files.length > 0) {
+            void onImportFiles(e.target.files);
+            e.target.value = '';
+          }
+        }}
+        className="hidden"
+      />
+
+      {/* CapCut-style Minimal Player Top Controls */}
+      <div className="h-9 shrink-0 px-3 bg-[#1F1F21] border-b border-white/[0.05] flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#2A2A2D] border border-white/[0.06]">
+            <span className="text-[10px] text-[#8E8E93]">Ratio</span>
+            <select
+              aria-label="Canvas aspect ratio"
+              value={project.aspectRatio}
+              onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
+              className="bg-transparent text-[11px] font-medium text-white outline-none cursor-pointer"
+            >
+              {RATIOS.map((r) => (
+                <option key={r} value={r} className="bg-[#222225]">
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="hidden sm:flex items-center gap-0.5 pl-2 border-l border-white/[0.06]">
             {[
-              { key: 'grid' as const, label: 'Grid', icon: <Grid3X3 className="w-3 h-3" /> },
-              { key: 'centerGuide' as const, label: 'Center Guide', icon: <Crosshair className="w-3 h-3" /> },
-              { key: 'safeArea' as const, label: 'Safe Area', icon: <Frame className="w-3 h-3" /> },
-              { key: 'ruler' as const, label: 'Ruler', icon: <Ruler className="w-3 h-3" /> },
-              { key: 'snapToCenter' as const, label: 'Snap to Center', icon: <Magnet className="w-3 h-3" /> },
+              { key: 'grid' as const, label: 'Grid', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
+              { key: 'centerGuide' as const, label: 'Center Guide', icon: <Crosshair className="w-3.5 h-3.5" /> },
+              { key: 'safeArea' as const, label: 'Safe Area', icon: <Frame className="w-3.5 h-3.5" /> },
+              { key: 'ruler' as const, label: 'Ruler', icon: <Ruler className="w-3.5 h-3.5" /> },
+              { key: 'snapToCenter' as const, label: 'Snap to Center', icon: <Magnet className="w-3.5 h-3.5" /> },
             ].map((item) => {
               const active = guides[item.key];
               return (
@@ -203,55 +335,137 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   aria-label={item.label}
                   aria-pressed={active}
                   title={item.label}
-                  className={`h-5 px-1.5 rounded text-[10px] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-6 w-6 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#00C4CC]/15 text-[#00C4CC]'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'
+                      ? 'text-[#00E5F5] bg-white/[0.08]'
+                      : 'text-[#8E8E93] hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   {item.icon}
-                  <span className="hidden xl:inline">{item.label.split(' ')[0]}</span>
                 </button>
               );
             })}
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+
+        <div className="flex items-center gap-2 shrink-0">
           <select
             aria-label="Preview zoom percentage"
             value={stageZoom}
             onChange={(e) => setStageZoom(Number(e.target.value))}
-            className="bg-transparent text-slate-400 hover:text-white text-[11px] outline-none cursor-pointer"
+            className="h-6 px-1.5 rounded-md bg-[#2A2A2D] text-neutral-300 hover:text-white text-[11px] font-mono-num outline-none cursor-pointer"
           >
-            <option value={75} className="bg-[#18191E]">75%</option>
-            <option value={100} className="bg-[#18191E]">100%</option>
-            <option value={115} className="bg-[#18191E]">115%</option>
+            <option value={75} className="bg-[#222225]">75%</option>
+            <option value={100} className="bg-[#222225]">100%</option>
+            <option value={115} className="bg-[#222225]">115%</option>
           </select>
         </div>
       </div>
 
-      {/* Deep Studio Video Well with Optional Rulers */}
+      {/* CapCut Matte Canvas Stage Well */}
       <div
         ref={stageRef}
-        className="flex-1 min-h-0 flex items-center justify-center p-2.5 bg-[#090A0D] overflow-hidden relative"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            setStageDragOver(true);
+          }
+        }}
+        onDragLeave={() => setStageDragOver(false)}
+        onDrop={(e) => {
+          setStageDragOver(false);
+          if (onImportFiles && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            void onImportFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`flex-1 min-h-0 flex flex-col items-center justify-center p-3 bg-[#1F1F21] overflow-hidden relative transition-shadow ${
+          stageDragOver ? 'ring-2 ring-inset ring-[#00E5F5]' : ''
+        }`}
       >
+        {/* Floating Quick-Bar above selected clip */}
+        {selectedClip && (
+          <div className="hidden sm:flex items-center gap-0.5 mb-2 px-1.5 py-1 rounded-lg bg-[#2A2A2D]/95 border border-white/[0.09] shadow-xl z-10">
+            {onSplitSelected && (
+              <button
+                type="button"
+                onClick={onSplitSelected}
+                title="Split clip at playhead (Ctrl+B)"
+                className="h-6 px-2 rounded-md hover:bg-white/[0.08] text-[11px] text-neutral-200 flex items-center gap-1 cursor-pointer"
+              >
+                <Scissors className="w-3 h-3 text-[#00E5F5]" />
+                <span>Split</span>
+              </button>
+            )}
+            {onFlipSelected && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay') && (
+              <button
+                type="button"
+                onClick={onFlipSelected}
+                title="Mirror horizontal"
+                className="h-6 w-6 rounded-md hover:bg-white/[0.08] text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onDuplicateSelected && (
+              <button
+                type="button"
+                onClick={onDuplicateSelected}
+                title="Duplicate clip (Ctrl+D)"
+                className="h-6 w-6 rounded-md hover:bg-white/[0.08] text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onDeleteSelected && (
+              <button
+                type="button"
+                onClick={onDeleteSelected}
+                title="Delete selected clip"
+                className="h-6 w-6 rounded-md hover:bg-rose-500/20 text-neutral-300 hover:text-rose-400 flex items-center justify-center cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
         <div
-          style={{ width: `${stageBox.w}px`, height: `${stageBox.h}px` }}
+          style={
+            project.clips.length === 0
+              ? { width: '100%', height: '100%' }
+              : { width: `${stageBox.w}px`, height: `${stageBox.h}px` }
+          }
           onContextMenu={(e) => {
             if (selectedClip) {
               e.preventDefault();
               onOpenContextMenu(e, selectedClip);
             }
           }}
-          className="relative bg-black rounded-[3px] shadow-[0_12px_32px_rgba(0,0,0,0.75)] ring-1 ring-white/[0.07]"
+          className={`relative rounded-[3px] ${
+            project.clips.length === 0
+              ? 'flex items-center justify-center'
+              : `bg-black shadow-[0_18px_46px_rgba(0,0,0,0.85)] ${
+                  selectedClip ? 'ring-1 ring-[#00E5F5]' : 'ring-1 ring-white/[0.08]'
+                }`
+          }`}
         >
+          {/* CapCut-style corner handles when visual/text clip selected */}
+          {selectedClip && project.clips.length > 0 && (
+            <>
+              <span className="pointer-events-none absolute -top-1 -left-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
+              <span className="pointer-events-none absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
+              <span className="pointer-events-none absolute -bottom-1 -left-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
+              <span className="pointer-events-none absolute -bottom-1 -right-1 w-2 h-2 rounded-full bg-white border border-[#00E5F5] z-20" />
+            </>
+          )}
           {/* Horizontal & Vertical Stage Rulers */}
           {guides.ruler && (
             <>
               <div
                 data-testid="preview-ruler-x"
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-[#12141A]/95 border-b border-white/15 flex items-end justify-between px-0.5 text-[8px] font-mono-num text-slate-400 select-none"
+                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-[#121213]/95 border-b border-white/15 flex items-end justify-between px-0.5 text-[8px] font-mono-num text-neutral-400 select-none"
               >
                 {['0', '25', '50', '75', '100%'].map((tk) => (
                   <span key={tk} className="leading-none pb-0.5">
@@ -262,7 +476,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 data-testid="preview-ruler-y"
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-[#12141A]/95 border-r border-white/15 flex flex-col items-end justify-between py-0.5 pr-0.5 text-[7px] font-mono-num text-slate-400 select-none"
+                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-[#121213]/95 border-r border-white/15 flex flex-col items-end justify-between py-0.5 pr-0.5 text-[7px] font-mono-num text-neutral-400 select-none"
               >
                 {['0', '25', '50', '75', '100'].map((tk) => (
                   <span key={tk} className="leading-none">
@@ -281,32 +495,36 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className={`w-full h-full block rounded-[3px] ${
-              canDragOnCanvas ? 'cursor-move' : 'cursor-default'
+            className={`w-full h-full block rounded-[4px] ${
+              project.clips.length === 0
+                ? 'opacity-0 pointer-events-none absolute inset-0'
+                : canDragOnCanvas
+                  ? 'cursor-move'
+                  : 'cursor-default'
             }`}
           />
 
           {/* 3x3 Rule-of-Thirds Grid */}
-          {guides.grid && (
+          {guides.grid && project.clips.length > 0 && (
             <div
               data-testid="preview-grid-overlay"
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3"
             >
-              <div className="border-r border-b border-white/20" />
-              <div className="border-r border-b border-white/20" />
-              <div className="border-b border-white/20" />
-              <div className="border-r border-b border-white/20" />
-              <div className="border-r border-b border-white/20" />
-              <div className="border-b border-white/20" />
-              <div className="border-r border-white/20" />
-              <div className="border-r border-white/20" />
+              <div className="border-r border-b border-white/15" />
+              <div className="border-r border-b border-white/15" />
+              <div className="border-b border-white/15" />
+              <div className="border-r border-b border-white/15" />
+              <div className="border-r border-b border-white/15" />
+              <div className="border-b border-white/15" />
+              <div className="border-r border-white/15" />
+              <div className="border-r border-white/15" />
               <div />
             </div>
           )}
 
           {/* Center Guide Crosshair (highlights bright cyan when snapped) */}
-          {(guides.centerGuide || snapHighlight.x || snapHighlight.y) && (
+          {(guides.centerGuide || snapHighlight.x || snapHighlight.y) && project.clips.length > 0 && (
             <div
               data-testid="preview-center-guide"
               aria-hidden="true"
@@ -315,34 +533,34 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1px] transition-colors ${
                   snapHighlight.x
-                    ? 'bg-[#00E5D1] shadow-[0_0_6px_#00E5D1]'
-                    : 'bg-white/20'
+                    ? 'bg-[#00E5F5] shadow-[0_0_6px_#00E5F5]'
+                    : 'bg-white/15'
                 }`}
               />
               <div
                 className={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1px] transition-colors ${
                   snapHighlight.y
-                    ? 'bg-[#00E5D1] shadow-[0_0_6px_#00E5D1]'
-                    : 'bg-white/20'
+                    ? 'bg-[#00E5F5] shadow-[0_0_6px_#00E5F5]'
+                    : 'bg-white/15'
                 }`}
               />
             </div>
           )}
 
           {/* Safe Area Overlay (Action Safe 90% & Title Safe 80%) */}
-          {guides.safeArea && (
+          {guides.safeArea && project.clips.length > 0 && (
             <div
               data-testid="preview-safe-area"
               aria-hidden="true"
               className="pointer-events-none absolute inset-0"
             >
-              <div className="absolute inset-[5%] border border-amber-400/55 rounded-[2px]">
-                <span className="absolute top-0.5 left-1 text-[8px] font-mono-num text-amber-300/90">
+              <div className="absolute inset-[5%] border border-amber-400/50 rounded-[2px]">
+                <span className="absolute top-0.5 left-1 text-[8px] font-mono-num text-amber-300/85">
                   Action Safe
                 </span>
               </div>
-              <div className="absolute inset-[10%] border border-dashed border-[#00E5D1]/70 rounded-[2px]">
-                <span className="absolute bottom-0.5 right-1 text-[8px] font-mono-num text-[#00E5D1]/90">
+              <div className="absolute inset-[10%] border border-dashed border-[#00E5F5]/60 rounded-[2px]">
+                <span className="absolute bottom-0.5 right-1 text-[8px] font-mono-num text-[#00E5F5]/85">
                   Title Safe
                 </span>
               </div>
@@ -361,43 +579,89 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   top: `${(0.5 + selectedClip.transform.y + (selectedClip.transform.anchorY ?? 0)) * 100}%`,
                 }}
               >
-                <span className="w-2.5 h-2.5 rounded-full border border-[#FACC15] bg-[#0B0C0E]/80 shadow" />
+                <span className="w-2.5 h-2.5 rounded-full border border-[#FACC15] bg-[#121213]/80 shadow" />
                 <span className="absolute w-3.5 h-[1px] bg-[#FACC15]" />
                 <span className="absolute h-3.5 w-[1px] bg-[#FACC15]" />
               </div>
             )}
 
+          {/* Interactive Documentary Highlight / Privacy Blur Handles */}
+          {showAnnotationsOverlay &&
+            selectedClip?.annotations?.map((ann) => {
+              const localT = Math.max(0, playheadTime - selectedClip.startTime);
+              const rect = evaluateAnnotationAtTime(ann, localT);
+              const isAnnSelected = selectedAnnotationId === ann.id;
+              return (
+                <div
+                  key={ann.id}
+                  onPointerDown={(e) => startAnnotationDrag(e, ann.id, 'move', rect)}
+                  style={{
+                    left: `${(rect.x - rect.w / 2) * 100}%`,
+                    top: `${(rect.y - rect.h / 2) * 100}%`,
+                    width: `${rect.w * 100}%`,
+                    height: `${rect.h * 100}%`,
+                  }}
+                  className={`absolute cursor-move rounded-sm border transition-colors ${
+                    isAnnSelected
+                      ? 'border-[#00E5F5] ring-1 ring-[#00E5F5]/70 bg-[#00E5F5]/5'
+                      : 'border-amber-300/75 hover:border-white bg-transparent'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none absolute -top-4 left-0 px-1 py-0.2 rounded text-[8px] font-semibold uppercase tracking-wide whitespace-nowrap ${
+                      isAnnSelected
+                        ? 'bg-[#00E5F5] text-[#121213]'
+                        : 'bg-black/75 text-amber-200'
+                    }`}
+                  >
+                    {ann.label || ann.kind}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Resize ${ann.label || ann.kind}`}
+                    onPointerDown={(e) => startAnnotationDrag(e, ann.id, 'resize', rect)}
+                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-sm bg-white border border-black shadow cursor-nwse-resize"
+                  />
+                </div>
+              );
+            })}
+
           {project.clips.length === 0 && (
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-              <p className="text-xs font-medium text-slate-300">
-                Add stock video, local media, or text
-              </p>
-              <p className="text-[11px] text-slate-500 mt-1 font-mono-num">
-                {dims.width} × {dims.height} · {project.aspectRatio}
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => stageFileInputRef.current?.click()}
+              className="flex flex-col items-center justify-center p-6 text-center rounded-2xl hover:bg-white/[0.03] transition-colors cursor-pointer group"
+            >
+              <span className="w-12 h-12 rounded-2xl bg-[#00E5F5] group-hover:bg-[#33ECFA] text-[#121213] flex items-center justify-center shadow-lg transition-colors mb-3">
+                <Plus className="w-6 h-6 stroke-[2.5]" />
+              </span>
+              <span className="text-sm font-semibold text-white">Click to upload</span>
+              <span className="text-xs text-[#8E8E93] mt-1">
+                Or drag and drop file here
+              </span>
+            </button>
           )}
         </div>
       </div>
 
-      {/* CapCut Desktop Player Footer Strip (Timecode | Play Controls | Ratio & Grid) */}
-      <div className="h-9 shrink-0 px-2 sm:px-3 border-t border-white/[0.05] bg-[#17181D] flex items-center justify-between gap-1 sm:gap-2">
-        <div className="flex items-center gap-0.5 sm:gap-1 font-mono-num text-[10px] sm:text-[11px] shrink-0">
-          <span className="text-[#00C4CC] font-semibold" data-testid="current-timecode">
+      {/* Studio Player Transport Footer */}
+      <div className="h-10 shrink-0 px-3 border-t border-white/[0.06] bg-[#161617] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1 font-mono-num text-[11px] shrink-0">
+          <span className="text-[#F5F5F7] font-semibold" data-testid="current-timecode">
             {formatTimecode(playheadTime)}
           </span>
-          <span className="text-slate-600">/</span>
-          <span className="text-slate-400" data-testid="total-timecode">
+          <span className="text-neutral-600">/</span>
+          <span className="text-neutral-500" data-testid="total-timecode">
             {formatTimecode(totalDuration)}
           </span>
         </div>
 
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => onSeek(Math.max(0, playheadTime - 0.1))}
             aria-label="Step backward"
-            className="min-h-[28px] min-w-[24px] sm:min-w-[28px] flex items-center justify-center rounded hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+            className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-neutral-400 hover:text-white transition-colors cursor-pointer"
           >
             <SkipBack className="w-3.5 h-3.5" />
           </button>
@@ -407,40 +671,27 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause playback' : 'Play preview'}
             data-testid="play-toggle-btn"
-            className="min-h-[28px] min-w-[28px] sm:min-w-[32px] flex items-center justify-center rounded hover:bg-white/10 text-white cursor-pointer"
+            className="w-7 h-7 flex items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] text-white transition-colors cursor-pointer"
           >
-            {isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white" />}
+            {isPlaying ? <Pause className="w-3.5 h-3.5 fill-white" /> : <Play className="w-3.5 h-3.5 fill-white ml-0.5" />}
           </button>
 
           <button
             type="button"
             onClick={() => onSeek(Math.min(Math.max(0.1, totalDuration), playheadTime + 0.1))}
             aria-label="Step forward"
-            className="min-h-[28px] min-w-[24px] sm:min-w-[28px] flex items-center justify-center rounded hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+            className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-neutral-400 hover:text-white transition-colors cursor-pointer"
           >
             <SkipForward className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <select
-            aria-label="Canvas aspect ratio"
-            value={project.aspectRatio}
-            onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
-            className="bg-[#1E2027] border border-white/10 text-[10px] sm:text-[11px] font-medium text-slate-200 rounded px-1 sm:px-1.5 py-0.5 outline-none cursor-pointer"
-          >
-            {RATIOS.map((r) => (
-              <option key={r} value={r} className="bg-[#18191E]">
-                {r}
-              </option>
-            ))}
-          </select>
-
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-            className="min-h-[28px] min-w-[26px] sm:min-w-[28px] flex items-center justify-center rounded hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+            className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white/[0.06] text-neutral-400 hover:text-white transition-colors cursor-pointer"
           >
             {isMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
@@ -450,8 +701,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             onClick={() => toggleGuide('grid')}
             aria-label="Toggle composition grid"
             aria-pressed={guides.grid}
-            className={`min-h-[28px] min-w-[26px] sm:min-w-[28px] flex items-center justify-center rounded cursor-pointer ${
-              guides.grid ? 'bg-[#00C4CC]/20 text-[#00C4CC]' : 'text-slate-300 hover:text-white hover:bg-white/10'
+            className={`sm:hidden w-7 h-7 flex items-center justify-center rounded-md cursor-pointer ${
+              guides.grid ? 'text-[#00E5F5] bg-white/[0.06]' : 'text-neutral-400 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
             <Grid3X3 className="w-3.5 h-3.5" />
@@ -462,8 +713,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             onClick={() => toggleGuide('safeArea')}
             aria-label="Toggle safe area"
             aria-pressed={guides.safeArea}
-            className={`sm:hidden min-h-[28px] min-w-[26px] flex items-center justify-center rounded cursor-pointer ${
-              guides.safeArea ? 'bg-[#00C4CC]/20 text-[#00C4CC]' : 'text-slate-300 hover:text-white hover:bg-white/10'
+            className={`sm:hidden w-7 h-7 flex items-center justify-center rounded-md cursor-pointer ${
+              guides.safeArea ? 'text-[#00E5F5] bg-white/[0.06]' : 'text-neutral-400 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
             <Frame className="w-3.5 h-3.5" />

@@ -3,6 +3,7 @@ import type { MediaAsset, ProjectDocument } from '../types/editor';
 import { buildAudioDspChain, computeEffectiveClipAudioGain } from './audioDsp';
 import { type MediaElementCache, renderProjectFrame } from '../utils/compositor';
 import { computeMediaSyncDecision } from '../utils/playbackSync';
+import { evaluateClipSpeedAtTime, integrateSpeedRampSourceTime } from '../utils/speedRamp';
 import { getCanvasDimensions } from '../utils/timecode';
 import { getSourceTimeForClip, getTimelineDuration } from '../utils/timeline';
 
@@ -52,7 +53,12 @@ async function mixProjectAudioOffline(
 ): Promise<AudioBuffer | null> {
   const mutedTrackIds = new Set(project.tracks.filter((t) => t.muted).map((t) => t.id));
   const audioClips = project.clips.filter(
-    (c) => c.trackType === 'audio' && !c.muted && !mutedTrackIds.has(c.trackId) && c.mediaId
+    (c) =>
+      (c.trackType === 'audio' || c.trackType === 'main' || c.trackType === 'overlay') &&
+      !c.muted &&
+      !mutedTrackIds.has(c.trackId) &&
+      c.mediaId &&
+      c.volume > 0.001
   );
   if (audioClips.length === 0) return null;
 
@@ -76,7 +82,21 @@ async function mixProjectAudioOffline(
       const decoded = await offlineCtx.decodeAudioData(arr);
       const src = offlineCtx.createBufferSource();
       src.buffer = decoded;
-      src.playbackRate.value = Math.max(0.25, aClip.speed || 1);
+      const hasRamp = Boolean(aClip.speedRamp && aClip.speedRamp.preset !== 'none');
+      if (hasRamp) {
+        const rateSteps = Math.max(4, Math.ceil(aClip.duration / 0.05));
+        const rateCurve = new Float32Array(rateSteps + 1);
+        for (let i = 0; i <= rateSteps; i++) {
+          rateCurve[i] = evaluateClipSpeedAtTime(aClip, (i / rateSteps) * aClip.duration);
+        }
+        src.playbackRate.setValueCurveAtTime(
+          rateCurve,
+          aClip.startTime,
+          Math.max(0.05, aClip.duration)
+        );
+      } else {
+        src.playbackRate.value = Math.max(0.25, aClip.speed || 1);
+      }
 
       const chain = buildAudioDspChain(offlineCtx, aClip.audioDsp);
       src.connect(chain.input);
@@ -94,7 +114,9 @@ async function mixProjectAudioOffline(
         Math.max(0.05, aClip.duration)
       );
 
-      src.start(aClip.startTime, aClip.trimStart, aClip.duration * (aClip.speed || 1));
+      const sourceEnd = integrateSpeedRampSourceTime(aClip, aClip.startTime + aClip.duration);
+      const sourceSpan = Math.max(0.05, sourceEnd - aClip.trimStart);
+      src.start(aClip.startTime, aClip.trimStart, sourceSpan);
       attachedCount++;
     } catch {
       // Ignore unreadable audio track during offline mix
@@ -551,7 +573,8 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
           });
 
           vid.muted = true;
-          vid.playbackRate = Math.max(0.25, clip.speed || 1);
+          const instSpeed = evaluateClipSpeedAtTime(clip, Math.max(0, t - clip.startTime));
+          vid.playbackRate = Math.max(0.25, Math.min(4, instSpeed));
 
           if (decision.shouldSeek) {
             try {

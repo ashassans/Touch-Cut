@@ -1,4 +1,5 @@
 import type { TimelineClip } from '../types/editor';
+import { integrateSpeedRampSourceTime } from './speedRamp';
 
 export interface MediaSyncDecision {
   active: boolean;
@@ -33,14 +34,13 @@ export function computeMediaSyncDecision(params: {
     isMediaSeeking,
   } = params;
 
-  const speed = Math.max(0.25, clip.speed || 1);
   const clipEnd = clip.startTime + clip.duration;
   const active = timelineTime >= clip.startTime && timelineTime < clipEnd;
   const timeUntilStart = clip.startTime - timelineTime;
   const precue = !active && isPlaying && timeUntilStart > 0 && timeUntilStart <= 0.45;
 
   const rawTarget = active
-    ? clip.trimStart + (timelineTime - clip.startTime) * speed
+    ? integrateSpeedRampSourceTime(clip, timelineTime)
     : clip.trimStart;
   const clampedTarget =
     mediaDuration > 0 && Number.isFinite(mediaDuration)

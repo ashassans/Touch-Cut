@@ -1,14 +1,36 @@
 import type {
   ClipAdjustments,
+  ClipAnnotation,
+  ClipMaskConfig,
+  DocCardConfig,
+  DocMapConfig,
+  DocTimelineBarConfig,
   FilterPresetId,
   MediaAsset,
   TimelineClip,
   TimelineTrack,
 } from '../types/editor';
 import { computeAnchoredPivot } from './canvasGuides';
+import { applyChromaKeyToPixels } from './chromaKey';
 import { applyAdvancedGradingToPixels, hasAdvancedColorGrading } from './colorGrading';
+import { evaluateAnnotationAtTime, evaluateKenBurnsDelta } from './docFeatures';
 import { applyEasing, evaluateClipTransformAtTime } from './keyframes';
+import { evaluateClipSpeedAtTime } from './speedRamp';
+import { distributeWordTimingsForText } from './subtitles';
 import { getActiveClipsAtTime, getSourceTimeForClip } from '../utils/timeline';
+
+let pixelateScratchCanvas: HTMLCanvasElement | null = null;
+function getPixelateScratch(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!pixelateScratchCanvas) {
+    pixelateScratchCanvas = document.createElement('canvas');
+  }
+  if (pixelateScratchCanvas.width !== w || pixelateScratchCanvas.height !== h) {
+    pixelateScratchCanvas.width = w;
+    pixelateScratchCanvas.height = h;
+  }
+  return pixelateScratchCanvas;
+}
 
 let gradingScratchCanvas: HTMLCanvasElement | null = null;
 function getGradingScratch(w: number, h: number): HTMLCanvasElement | null {
@@ -21,6 +43,83 @@ function getGradingScratch(w: number, h: number): HTMLCanvasElement | null {
     gradingScratchCanvas.height = h;
   }
   return gradingScratchCanvas;
+}
+
+let layerScratchCanvas: HTMLCanvasElement | null = null;
+function getLayerScratch(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!layerScratchCanvas) {
+    layerScratchCanvas = document.createElement('canvas');
+  }
+  if (layerScratchCanvas.width !== w || layerScratchCanvas.height !== h) {
+    layerScratchCanvas.width = w;
+    layerScratchCanvas.height = h;
+  }
+  return layerScratchCanvas;
+}
+
+let maskScratchCanvas: HTMLCanvasElement | null = null;
+function getMaskScratch(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!maskScratchCanvas) {
+    maskScratchCanvas = document.createElement('canvas');
+  }
+  if (maskScratchCanvas.width !== w || maskScratchCanvas.height !== h) {
+    maskScratchCanvas.width = w;
+    maskScratchCanvas.height = h;
+  }
+  return maskScratchCanvas;
+}
+
+function drawMaskShape(
+  mCtx: CanvasRenderingContext2D,
+  mask: ClipMaskConfig,
+  canvasW: number,
+  canvasH: number
+): void {
+  const cx = canvasW / 2 + mask.x * canvasW;
+  const cy = canvasH / 2 + mask.y * canvasH;
+  const mw = Math.max(16, mask.width * canvasW);
+  const mh = Math.max(16, mask.height * canvasH);
+  const feather = Math.max(0, Math.min(60, mask.feather || 0));
+
+  mCtx.save();
+  mCtx.clearRect(0, 0, canvasW, canvasH);
+  mCtx.translate(cx, cy);
+  mCtx.rotate((mask.rotation * Math.PI) / 180);
+
+  if (mask.shape === 'linear') {
+    const fadeSpan = Math.max(4, feather * 2.5);
+    const grad = mCtx.createLinearGradient(0, -fadeSpan, 0, fadeSpan);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    mCtx.fillStyle = grad;
+    const big = Math.max(canvasW, canvasH) * 2.5;
+    mCtx.fillRect(-big, -big, big * 2, big + fadeSpan);
+    mCtx.restore();
+    return;
+  }
+
+  if (feather > 0) {
+    mCtx.filter = `blur(${feather.toFixed(1)}px)`;
+  }
+  mCtx.fillStyle = '#FFFFFF';
+
+  if (mask.shape === 'circle') {
+    mCtx.beginPath();
+    mCtx.ellipse(0, 0, mw / 2, mh / 2, 0, 0, Math.PI * 2);
+    mCtx.fill();
+  } else if (mask.shape === 'rectangle') {
+    const rad = Math.min(24, Math.min(mw, mh) * 0.08);
+    mCtx.beginPath();
+    mCtx.roundRect(-mw / 2, -mh / 2, mw, mh, rad);
+    mCtx.fill();
+  } else if (mask.shape === 'mirror') {
+    const bigH = Math.max(canvasW, canvasH) * 2.5;
+    mCtx.fillRect(-mw / 2, -bigH, mw, bigH * 2);
+  }
+  mCtx.filter = 'none';
+  mCtx.restore();
 }
 
 export const FILTER_PRESETS: Array<{ id: FilterPresetId; label: string; css: string; accent: string }> = [
@@ -396,13 +495,61 @@ function drawVisualFit(
   clipLocalTime = sourceTime,
   alphaOverride?: number
 ) {
+  // Motion blur trailing ghost samples when motionBlur > 0 (skipped for sub-samples via alphaOverride)
+  const motionBlurPct = clip.motionBlur ?? 0;
+  if (alphaOverride === undefined && motionBlurPct > 1) {
+    const mb = Math.min(1, motionBlurPct / 100);
+    const instSpeed = evaluateClipSpeedAtTime(clip, clipLocalTime);
+    const speedFactor = Math.max(0.6, Math.min(2.5, instSpeed));
+    const subOffsets = [-0.036, -0.018];
+    for (let sIdx = 0; sIdx < subOffsets.length; sIdx++) {
+      const dt = subOffsets[sIdx] * speedFactor * (0.4 + mb * 0.8);
+      const subLocal = Math.max(0, clipLocalTime + dt);
+      const subSource = Math.max(0, sourceTime + dt * instSpeed);
+      const trSub = evaluateClipTransformAtTime(clip, subLocal);
+      const ghostAlpha = trSub.opacity * (sIdx === 0 ? 0.16 : 0.24) * mb;
+      if (ghostAlpha > 0.02) {
+        drawVisualFit(
+          ctx,
+          source,
+          srcW,
+          srcH,
+          canvasW,
+          canvasH,
+          clip,
+          asset,
+          subSource,
+          subLocal,
+          ghostAlpha
+        );
+      }
+    }
+  }
+
+  const hasMask = Boolean(clip.mask && clip.mask.shape !== 'none');
+  const hasChroma = Boolean(clip.chromaKey?.enabled);
+  const blendMode = clip.blendMode && clip.blendMode !== 'source-over' ? clip.blendMode : null;
+
+  // Render onto an offscreen canvas first when masking is active so destination-in/out only clips this layer
+  let targetCtx = ctx;
+  let layerScratch: HTMLCanvasElement | null = null;
+  if (hasMask) {
+    layerScratch = getLayerScratch(canvasW, canvasH);
+    const lCtx = layerScratch?.getContext('2d');
+    if (layerScratch && lCtx) {
+      lCtx.clearRect(0, 0, canvasW, canvasH);
+      targetCtx = lCtx;
+    }
+  }
+
   // Cover-fit base scale inside project canvas
   const scaleCover = Math.max(canvasW / Math.max(1, srcW), canvasH / Math.max(1, srcH));
   const drawW = srcW * scaleCover;
   const drawH = srcH * scaleCover;
 
-  // Evaluate keyframed transform smoothly at clip-local time
+  // Evaluate keyframed transform smoothly at clip-local time + Ken Burns motion
   const tr = evaluateClipTransformAtTime(clip, Math.max(0, clipLocalTime));
+  const kb = evaluateKenBurnsDelta(clip.kenBurns, clip.kenBurnsIntensity ?? 1, clipLocalTime, clip.duration);
   const { pivotX, pivotY } = computeAnchoredPivot(
     canvasW,
     canvasH,
@@ -410,11 +557,17 @@ function drawVisualFit(
     tr.anchorY ?? 0
   );
 
-  ctx.save();
-  ctx.translate(canvasW / 2 + tr.x * canvasW + pivotX, canvasH / 2 + tr.y * canvasH + pivotY);
-  ctx.rotate((tr.rotation * Math.PI) / 180);
-  ctx.scale(tr.scale * (tr.flipX ? -1 : 1), tr.scale);
-  ctx.translate(-pivotX, -pivotY);
+  targetCtx.save();
+  if (!hasMask && blendMode) {
+    targetCtx.globalCompositeOperation = blendMode;
+  }
+  targetCtx.translate(
+    canvasW / 2 + (tr.x + kb.offsetX) * canvasW + pivotX,
+    canvasH / 2 + (tr.y + kb.offsetY) * canvasH + pivotY
+  );
+  targetCtx.rotate((tr.rotation * Math.PI) / 180);
+  targetCtx.scale(tr.scale * kb.scaleMul * (tr.flipX ? -1 : 1), tr.scale * kb.scaleMul);
+  targetCtx.translate(-pivotX, -pivotY);
 
   // Transition progress (first transitionDuration seconds of clip)
   const localT = Math.max(0, clipLocalTime);
@@ -434,15 +587,15 @@ function drawVisualFit(
     if (clip.transitionIn === 'fade' || clip.transitionIn === 'cross-dissolve') {
       trAlpha = p;
     } else if (clip.transitionIn === 'slide-left') {
-      ctx.translate((1 - p) * canvasW * 0.65, 0);
+      targetCtx.translate((1 - p) * canvasW * 0.65, 0);
       trAlpha = Math.min(1, p * 1.4);
     } else if (clip.transitionIn === 'zoom-in') {
       const z = 1.28 - 0.28 * p;
-      ctx.scale(z, z);
+      targetCtx.scale(z, z);
       trAlpha = Math.min(1, p * 1.3);
     } else if (clip.transitionIn === 'zoom-out') {
       const z = 0.72 + 0.28 * p;
-      ctx.scale(z, z);
+      targetCtx.scale(z, z);
       trAlpha = Math.min(1, p * 1.3);
     } else if (clip.transitionIn === 'blur') {
       trBlurPx = (1 - p) * 18;
@@ -450,21 +603,21 @@ function drawVisualFit(
     } else if (clip.transitionIn === 'glitch') {
       const decay = 1 - p;
       glitchShift = Math.sin(localT * 95) * decay * 28;
-      ctx.translate(glitchShift, Math.cos(localT * 60) * decay * 6);
+      targetCtx.translate(glitchShift, Math.cos(localT * 60) * decay * 6);
       trAlpha = Math.min(1, 0.4 + p * 0.6);
     } else if (clip.transitionIn === 'shake') {
       const decay = 1 - p;
       const dx = Math.sin(localT * 52) * decay * canvasW * 0.045;
       const dy = Math.cos(localT * 43) * decay * canvasH * 0.035;
       const rot = Math.sin(localT * 38) * decay * 0.06;
-      ctx.translate(dx, dy);
-      ctx.rotate(rot);
+      targetCtx.translate(dx, dy);
+      targetCtx.rotate(rot);
     } else if (clip.transitionIn === 'custom' && clip.customTransition) {
       const cfg = clip.customTransition;
-      ctx.translate((1 - p) * cfg.directionX * canvasW * 0.6, (1 - p) * cfg.directionY * canvasH * 0.6);
-      ctx.rotate(((1 - p) * cfg.rotateDeg * Math.PI) / 180);
+      targetCtx.translate((1 - p) * cfg.directionX * canvasW * 0.6, (1 - p) * cfg.directionY * canvasH * 0.6);
+      targetCtx.rotate(((1 - p) * cfg.rotateDeg * Math.PI) / 180);
       const z = cfg.scaleFrom + (1 - cfg.scaleFrom) * p;
-      ctx.scale(z, z);
+      targetCtx.scale(z, z);
       trBlurPx = (1 - p) * cfg.blurPx;
       trAlpha = Math.min(1, 0.2 + p * 0.8);
     } else if (clip.transitionIn === 'flash') {
@@ -472,7 +625,7 @@ function drawVisualFit(
     }
   }
 
-  ctx.globalAlpha = Math.max(0, Math.min(1, tr.opacity * trAlpha));
+  targetCtx.globalAlpha = Math.max(0, Math.min(1, alphaOverride !== undefined ? trAlpha : tr.opacity * trAlpha));
   const baseFilter = buildCanvasFilterString(clip.filter, clip.adjustments);
   const fullFilter = trBlurPx > 0.4
     ? `${baseFilter === 'none' ? '' : `${baseFilter} `}blur(${trBlurPx.toFixed(1)}px)`
@@ -480,8 +633,8 @@ function drawVisualFit(
 
   const useAdvancedGrading = hasAdvancedColorGrading(clip.adjustments);
 
-  if (useAdvancedGrading) {
-    // Render base visual into pooled scratch buffer at grading resolution, apply LUT/Curves/Wheels
+  if (useAdvancedGrading || hasChroma) {
+    // Render base visual into pooled scratch buffer, apply pixel-level Color Grading & Chroma Key
     const gradScale = Math.min(1, 540 / Math.max(canvasW, canvasH));
     const gw = Math.max(120, Math.round(canvasW * gradScale));
     const gh = Math.max(120, Math.round(canvasH * gradScale));
@@ -503,56 +656,61 @@ function drawVisualFit(
       sCtx.restore();
 
       const imgData = sCtx.getImageData(0, 0, gw, gh);
-      applyAdvancedGradingToPixels(imgData.data, clip.adjustments);
+      if (useAdvancedGrading) {
+        applyAdvancedGradingToPixels(imgData.data, clip.adjustments);
+      }
+      if (hasChroma && clip.chromaKey) {
+        applyChromaKeyToPixels(imgData.data, clip.chromaKey);
+      }
       sCtx.putImageData(imgData, 0, 0);
 
-      ctx.drawImage(scratch, -canvasW / 2, -canvasH / 2, canvasW, canvasH);
+      targetCtx.drawImage(scratch, -canvasW / 2, -canvasH / 2, canvasW, canvasH);
     }
   } else {
-    ctx.filter = fullFilter;
+    targetCtx.filter = fullFilter;
     if (asset?.source === 'procedural' && asset.sceneId) {
-      ctx.save();
-      ctx.translate(-canvasW / 2, -canvasH / 2);
-      drawProceduralScene(ctx, asset.sceneId, asset.palette, canvasW, canvasH, sourceTime);
-      ctx.restore();
+      targetCtx.save();
+      targetCtx.translate(-canvasW / 2, -canvasH / 2);
+      drawProceduralScene(targetCtx, asset.sceneId, asset.palette, canvasW, canvasH, sourceTime);
+      targetCtx.restore();
     } else if (source) {
-      ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+      targetCtx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
     }
-    ctx.filter = 'none';
+    targetCtx.filter = 'none';
   }
 
   // Glitch transition chromatic slices
   if (clip.transitionIn === 'glitch' && localT < trDur && Math.abs(glitchShift) > 2) {
-    ctx.fillStyle = 'rgba(0, 229, 209, 0.14)';
-    ctx.fillRect(-canvasW / 2 + glitchShift, -canvasH * 0.25, canvasW, canvasH * 0.12);
-    ctx.fillStyle = 'rgba(255, 45, 115, 0.14)';
-    ctx.fillRect(-canvasW / 2 - glitchShift, canvasH * 0.08, canvasW, canvasH * 0.1);
+    targetCtx.fillStyle = 'rgba(0, 229, 209, 0.14)';
+    targetCtx.fillRect(-canvasW / 2 + glitchShift, -canvasH * 0.25, canvasW, canvasH * 0.12);
+    targetCtx.fillStyle = 'rgba(255, 45, 115, 0.14)';
+    targetCtx.fillRect(-canvasW / 2 - glitchShift, canvasH * 0.08, canvasW, canvasH * 0.1);
   }
 
   // Temperature overlay
   if (clip.adjustments.temperature !== 0) {
     const tempRatio = Math.min(0.35, Math.abs(clip.adjustments.temperature) / 280);
-    ctx.fillStyle =
+    targetCtx.fillStyle =
       clip.adjustments.temperature > 0
         ? `rgba(255, 165, 60, ${tempRatio})`
         : `rgba(70, 155, 255, ${tempRatio})`;
-    ctx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
+    targetCtx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
   }
 
   // Tint overlay (Green ↔ Magenta)
   if (clip.adjustments.tint && clip.adjustments.tint !== 0) {
     const tintRatio = Math.min(0.32, Math.abs(clip.adjustments.tint) / 300);
-    ctx.fillStyle =
+    targetCtx.fillStyle =
       clip.adjustments.tint > 0
         ? `rgba(235, 72, 195, ${tintRatio})`
         : `rgba(60, 215, 120, ${tintRatio})`;
-    ctx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
+    targetCtx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
   }
 
   // Vignette overlay
   if (clip.adjustments.vignette > 0) {
     const strength = Math.min(0.85, clip.adjustments.vignette / 100);
-    const vig = ctx.createRadialGradient(
+    const vig = targetCtx.createRadialGradient(
       0,
       0,
       Math.min(canvasW, canvasH) * 0.25,
@@ -562,17 +720,584 @@ function drawVisualFit(
     );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, `rgba(0,0,0,${strength})`);
-    ctx.fillStyle = vig;
-    ctx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
+    targetCtx.fillStyle = vig;
+    targetCtx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
   }
 
   // Flash transition burst
   if (clip.transitionIn === 'flash' && localT < trDur) {
     const flashAlpha = Math.max(0, 1 - localT / trDur) * 0.85;
-    ctx.fillStyle = `rgba(255,255,255,${flashAlpha})`;
-    ctx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
+    targetCtx.fillStyle = `rgba(255,255,255,${flashAlpha})`;
+    targetCtx.fillRect(-canvasW / 2, -canvasH / 2, canvasW, canvasH);
   }
 
+  targetCtx.restore();
+
+  // Composite feathered mask & blend mode onto main canvas when mask is active
+  if (hasMask && clip.mask && layerScratch && targetCtx !== ctx) {
+    const maskCanvas = getMaskScratch(canvasW, canvasH);
+    const mCtx = maskCanvas?.getContext('2d');
+    if (maskCanvas && mCtx) {
+      drawMaskShape(mCtx, clip.mask, canvasW, canvasH);
+      targetCtx.save();
+      targetCtx.globalCompositeOperation = clip.mask.invert ? 'destination-out' : 'destination-in';
+      targetCtx.drawImage(maskCanvas, 0, 0);
+      targetCtx.restore();
+    }
+    ctx.save();
+    if (blendMode) ctx.globalCompositeOperation = blendMode;
+    ctx.drawImage(layerScratch, 0, 0);
+    ctx.restore();
+  }
+
+  if (alphaOverride === undefined && clip.annotations && clip.annotations.length > 0) {
+    drawClipAnnotations(ctx, clip.annotations, canvasW, canvasH, Math.max(0, clipLocalTime));
+  }
+}
+
+function drawClipAnnotations(
+  ctx: CanvasRenderingContext2D,
+  annotations: ClipAnnotation[],
+  w: number,
+  h: number,
+  localTime: number
+): void {
+  for (const ann of annotations) {
+    const rect = evaluateAnnotationAtTime(ann, localTime);
+    const bw = Math.max(12, rect.w * w);
+    const bh = Math.max(12, rect.h * h);
+    const bx = rect.x * w - bw / 2;
+    const by = rect.y * h - bh / 2;
+    const radius = Math.min(14, Math.min(bw, bh) * 0.22);
+
+    ctx.save();
+    if (ann.kind === 'highlight') {
+      const revealDur = Math.max(0.15, ann.revealDuration ?? 0.65);
+      const p = ann.animatedReveal === false ? 1 : Math.min(1, Math.max(0.05, localTime / revealDur));
+      const drawW = bw * p;
+      const alpha = Math.max(0.15, Math.min(0.8, ann.intensity ?? 0.44));
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = ann.color || '#FACC15';
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, drawW, bh, Math.min(6, bh * 0.25));
+      ctx.fill();
+
+      // Subtle bright top edge sheen
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(bx, by, drawW, Math.max(2, bh * 0.14));
+    } else if (ann.kind === 'blur') {
+      const blurPx = Math.max(4, Math.min(36, ann.intensity ?? 16));
+      const pad = Math.ceil(blurPx * 1.4);
+      const sx = Math.max(0, Math.floor(bx - pad));
+      const sy = Math.max(0, Math.floor(by - pad));
+      const sw = Math.min(w - sx, Math.ceil(bw + pad * 2));
+      const sh = Math.min(h - sy, Math.ceil(bh + pad * 2));
+      const scratch = getGradingScratch(Math.max(1, sw), Math.max(1, sh));
+      const sCtx = scratch?.getContext('2d');
+      if (scratch && sCtx && sw > 2 && sh > 2) {
+        sCtx.clearRect(0, 0, sw, sh);
+        sCtx.filter = `blur(${blurPx}px)`;
+        sCtx.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+        sCtx.filter = 'none';
+
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, radius);
+        ctx.clip();
+        ctx.drawImage(scratch, sx, sy, sw, sh, sx, sy, sw, sh);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+        ctx.fillRect(bx, by, bw, bh);
+      }
+    } else if (ann.kind === 'pixelate') {
+      const blockSize = Math.max(6, Math.min(42, ann.intensity ?? 18));
+      const sx = Math.max(0, Math.floor(bx));
+      const sy = Math.max(0, Math.floor(by));
+      const sw = Math.max(4, Math.min(w - sx, Math.ceil(bw)));
+      const sh = Math.max(4, Math.min(h - sy, Math.ceil(bh)));
+      const tinyW = Math.max(3, Math.round(sw / blockSize));
+      const tinyH = Math.max(3, Math.round(sh / blockSize));
+      const tiny = getPixelateScratch(tinyW, tinyH);
+      const tCtx = tiny?.getContext('2d');
+      if (tiny && tCtx) {
+        tCtx.imageSmoothingEnabled = true;
+        tCtx.clearRect(0, 0, tinyW, tinyH);
+        tCtx.drawImage(ctx.canvas, sx, sy, sw, sh, 0, 0, tinyW, tinyH);
+
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, radius);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(tiny, 0, 0, tinyW, tinyH, bx, by, bw, bh);
+        ctx.imageSmoothingEnabled = true;
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function drawDocCardOverlay(
+  ctx: CanvasRenderingContext2D,
+  clip: TimelineClip,
+  card: DocCardConfig,
+  w: number,
+  h: number,
+  timelineTime: number,
+  isSelected: boolean,
+  showGuides: boolean
+): void {
+  const elapsed = Math.max(0, timelineTime - clip.startTime);
+  const tr = evaluateClipTransformAtTime(clip, elapsed);
+  const introDur = 0.45;
+  const outroDur = 0.35;
+  const remaining = Math.max(0, clip.duration - elapsed);
+  const inP = showGuides && elapsed <= 0.001 ? 1 : Math.min(1, elapsed / introDur);
+  const outP = remaining < outroDur ? Math.max(0, remaining / outroDur) : 1;
+  const ease = 1 - Math.pow(1 - inP, 3);
+  const alpha = Math.max(0, Math.min(1, tr.opacity * ease * outP));
+
+  const scaleBase = Math.min(w, h) / 720;
+  const accent = card.accentColor || '#00C4CC';
+  const primary = card.primaryText || 'Speaker Name';
+  const secondary = card.secondaryText || '';
+
+  // Base anchor position from card.position + user drag offset tr.x / tr.y
+  let anchorX = w * 0.07;
+  let anchorY = h * 0.8;
+  if (card.position === 'bottom-right') {
+    anchorX = w * 0.93;
+    anchorY = h * 0.8;
+  } else if (card.position === 'top-left') {
+    anchorX = w * 0.07;
+    anchorY = h * 0.12;
+  } else if (card.position === 'top-right') {
+    anchorX = w * 0.93;
+    anchorY = h * 0.12;
+  } else if (card.position === 'center') {
+    anchorX = w * 0.5;
+    anchorY = h * 0.5;
+  }
+
+  ctx.save();
+  ctx.translate(anchorX + tr.x * w, anchorY + tr.y * h);
+  ctx.rotate((tr.rotation * Math.PI) / 180);
+  ctx.scale(tr.scale, tr.scale);
+  ctx.globalAlpha = alpha;
+
+  const pSize = Math.max(18, Math.round(30 * scaleBase));
+  const sSize = Math.max(12, Math.round(17 * scaleBase));
+
+  ctx.font = `700 ${pSize}px "Plus Jakarta Sans", sans-serif`;
+  const pWidth = ctx.measureText(primary).width;
+  ctx.font = `500 ${sSize}px "DM Sans", sans-serif`;
+  const sWidth = secondary ? ctx.measureText(secondary).width : 0;
+
+  const padX = Math.round(20 * scaleBase);
+  const padY = Math.round(14 * scaleBase);
+  const barW = Math.max(4, Math.round(5 * scaleBase));
+  const iconSpace = card.variant === 'location-pin' ? Math.round(28 * scaleBase) : 0;
+  const boxW = Math.max(pWidth, sWidth) + padX * 2 + barW + iconSpace;
+  const boxH = secondary ? pSize + sSize + padY * 2.1 : pSize + padY * 1.8;
+
+  const isRight = card.position === 'bottom-right' || card.position === 'top-right';
+  const isCenter = card.position === 'center' || card.variant === 'chapter-card';
+  const bx = isCenter ? -boxW / 2 : isRight ? -boxW : 0;
+  const by = -boxH / 2;
+
+  const slideOffset = (1 - ease) * (isRight ? 28 : -28);
+  ctx.translate(slideOffset, 0);
+
+  if (card.variant === 'chapter-card') {
+    const cw = Math.max(boxW, w * 0.48);
+    const cx = -cw / 2;
+    ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(cx, by - 8 * scaleBase, cw, boxH + 16 * scaleBase, 10 * scaleBase);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1.5, 2 * scaleBase);
+    ctx.beginPath();
+    ctx.moveTo(cx + 28 * scaleBase, by + 6 * scaleBase);
+    ctx.lineTo(cx + cw - 28 * scaleBase, by + 6 * scaleBase);
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = accent;
+    ctx.font = `600 ${Math.max(11, Math.round(14 * scaleBase))}px "JetBrains Mono", monospace`;
+    if (secondary) ctx.fillText(secondary.toUpperCase(), 0, by + padY * 1.1);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 ${Math.round(pSize * 1.15)}px "Playfair Display", serif`;
+    ctx.fillText(primary, 0, secondary ? by + boxH - padY * 1.15 : 0);
+  } else if (card.variant === 'date-stamp') {
+    ctx.fillStyle = 'rgba(12, 14, 18, 0.88)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1.5, 2 * scaleBase);
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 6 * scaleBase);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const tx = bx + padX;
+    ctx.fillStyle = accent;
+    ctx.font = `700 ${pSize}px "JetBrains Mono", monospace`;
+    ctx.fillText(primary, tx, secondary ? by + padY + pSize * 0.45 : 0);
+    if (secondary) {
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = `500 ${sSize}px "JetBrains Mono", monospace`;
+      ctx.fillText(secondary.toUpperCase(), tx, by + boxH - padY - sSize * 0.35);
+    }
+  } else {
+    // lower-third-accent, lower-third-glass, lower-third-editorial, location-pin
+    ctx.fillStyle =
+      card.variant === 'lower-third-glass'
+        ? 'rgba(18, 22, 30, 0.68)'
+        : card.variant === 'lower-third-editorial'
+          ? 'rgba(10, 10, 12, 0.82)'
+          : 'rgba(14, 16, 22, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 8 * scaleBase);
+    ctx.fill();
+
+    if (card.variant === 'lower-third-glass') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Accent bar
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, barW, boxH, [8 * scaleBase, 0, 0, 8 * scaleBase]);
+    ctx.fill();
+
+    // Location pin vector icon if location-pin
+    if (card.variant === 'location-pin') {
+      const px = bx + barW + padX + 8 * scaleBase;
+      const py = -2 * scaleBase;
+      const pr = 7.5 * scaleBase;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(px, py - pr * 0.35, pr, Math.PI, 0);
+      ctx.lineTo(px, py + pr * 1.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#0B0C0E';
+      ctx.beginPath();
+      ctx.arc(px, py - pr * 0.35, pr * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const tx = bx + barW + padX + iconSpace;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font =
+      card.variant === 'lower-third-editorial'
+        ? `700 ${pSize}px "Playfair Display", serif`
+        : `700 ${pSize}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(primary, tx, secondary ? by + padY + pSize * 0.42 : 0);
+
+    if (secondary) {
+      ctx.fillStyle = accent;
+      ctx.font = `600 ${sSize}px "DM Sans", sans-serif`;
+      ctx.fillText(secondary, tx, by + boxH - padY - sSize * 0.35);
+    }
+  }
+
+  if (isSelected && showGuides) {
+    ctx.strokeStyle = '#00E5D1';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(bx - 6, by - 6, boxW + 12, boxH + 12);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function drawDocMapOverlay(
+  ctx: CanvasRenderingContext2D,
+  clip: TimelineClip,
+  mapCfg: DocMapConfig,
+  w: number,
+  h: number,
+  timelineTime: number,
+  isSelected: boolean,
+  showGuides: boolean
+): void {
+  const elapsed = Math.max(0, timelineTime - clip.startTime);
+  const tr = evaluateClipTransformAtTime(clip, elapsed);
+  const progress = Math.min(1, Math.max(0.02, elapsed / Math.max(0.4, clip.duration * 0.85)));
+
+  const boxW = Math.round(w * 0.78);
+  const boxH = Math.round(h * 0.44);
+  const bx = -boxW / 2;
+  const by = -boxH / 2;
+  const scaleBase = Math.min(w, h) / 720;
+
+  ctx.save();
+  ctx.translate(w / 2 + tr.x * w, h / 2 + tr.y * h);
+  ctx.rotate((tr.rotation * Math.PI) / 180);
+  ctx.scale(tr.scale, tr.scale);
+  ctx.globalAlpha = Math.max(0, Math.min(1, tr.opacity));
+
+  // Map backdrop theme
+  const palette =
+    mapCfg.style === 'vintage-parchment'
+      ? { bg: '#2A2218', grid: 'rgba(245, 222, 179, 0.12)', land: '#3C3022', text: '#FDE68A', border: 'rgba(245, 158, 11, 0.45)' }
+      : mapCfg.style === 'blueprint'
+        ? { bg: '#0B1D36', grid: 'rgba(56, 189, 248, 0.16)', land: '#112B4E', text: '#E0F2FE', border: 'rgba(56, 189, 248, 0.5)' }
+        : { bg: '#10141C', grid: 'rgba(255, 255, 255, 0.08)', land: '#1A2230', text: '#F8FAFC', border: 'rgba(0, 196, 204, 0.45)' };
+
+  ctx.fillStyle = palette.bg;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 14 * scaleBase);
+  ctx.fill();
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = Math.max(1.5, 2 * scaleBase);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 14 * scaleBase);
+  ctx.clip();
+
+  // Stylized landmass silhouettes + lat/lon grid
+  ctx.fillStyle = palette.land;
+  ctx.beginPath();
+  ctx.ellipse(bx + boxW * 0.25, by + boxH * 0.52, boxW * 0.24, boxH * 0.34, 0.25, 0, Math.PI * 2);
+  ctx.ellipse(bx + boxW * 0.72, by + boxH * 0.44, boxW * 0.22, boxH * 0.3, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = palette.grid;
+  ctx.lineWidth = 1;
+  for (let gx = 1; gx < 8; gx++) {
+    const x = bx + (boxW * gx) / 8;
+    ctx.beginPath();
+    ctx.moveTo(x, by);
+    ctx.lineTo(x, by + boxH);
+    ctx.stroke();
+  }
+  for (let gy = 1; gy < 5; gy++) {
+    const y = by + (boxH * gy) / 5;
+    ctx.beginPath();
+    ctx.moveTo(bx, y);
+    ctx.lineTo(bx + boxW, y);
+    ctx.stroke();
+  }
+
+  // Title header
+  if (mapCfg.title) {
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(bx, by, boxW, 32 * scaleBase);
+    ctx.fillStyle = palette.text;
+    ctx.font = `700 ${Math.max(11, Math.round(15 * scaleBase))}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(mapCfg.title.toUpperCase(), bx + 14 * scaleBase, by + 16 * scaleBase);
+  }
+
+  const pts = mapCfg.points.length >= 2
+    ? mapCfg.points
+    : [{ label: 'Origin', x: 0.2, y: 0.65 }, { label: 'Destination', x: 0.8, y: 0.35 }];
+  const pxPts = pts.map((p) => ({
+    label: p.label,
+    x: bx + boxW * Math.max(0.08, Math.min(0.92, p.x)),
+    y: by + boxH * Math.max(0.2, Math.min(0.88, p.y)),
+  }));
+
+  // Faint full route dashed preview
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = Math.max(2, 2.5 * scaleBase);
+  ctx.setLineDash([6 * scaleBase, 6 * scaleBase]);
+  ctx.beginPath();
+  pxPts.forEach((pt, idx) => {
+    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Animated progressive route line
+  const segCount = pxPts.length - 1;
+  const totalSegProg = progress * segCount;
+  const lineCol = mapCfg.lineColor || '#00E5D1';
+  ctx.strokeStyle = lineCol;
+  ctx.lineWidth = Math.max(3, 4 * scaleBase);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pxPts[0].x, pxPts[0].y);
+  let headX = pxPts[0].x;
+  let headY = pxPts[0].y;
+  let heading = 0;
+
+  for (let s = 0; s < segCount; s++) {
+    const a = pxPts[s];
+    const b = pxPts[s + 1];
+    if (totalSegProg >= s + 1) {
+      ctx.lineTo(b.x, b.y);
+      headX = b.x;
+      headY = b.y;
+      heading = Math.atan2(b.y - a.y, b.x - a.x);
+    } else if (totalSegProg > s) {
+      const localP = totalSegProg - s;
+      headX = a.x + (b.x - a.x) * localP;
+      headY = a.y + (b.y - a.y) * localP;
+      heading = Math.atan2(b.y - a.y, b.x - a.x);
+      ctx.lineTo(headX, headY);
+    }
+  }
+  ctx.stroke();
+
+  // Waypoint pins + labels
+  pxPts.forEach((pt, idx) => {
+    const reached = totalSegProg >= idx - 0.05;
+    ctx.fillStyle = reached ? lineCol : '#64748B';
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 5.5 * scaleBase, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0B0C0E';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = `700 ${Math.max(11, Math.round(14 * scaleBase))}px "Plus Jakarta Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = palette.text;
+    ctx.fillText(pt.label, pt.x, pt.y - 10 * scaleBase);
+  });
+
+  // Moving route indicator arrow / plane
+  if (mapCfg.showVehicle) {
+    ctx.save();
+    ctx.translate(headX, headY);
+    ctx.rotate(heading);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(10 * scaleBase, 0);
+    ctx.lineTo(-6 * scaleBase, -5.5 * scaleBase);
+    ctx.lineTo(-3 * scaleBase, 0);
+    ctx.lineTo(-6 * scaleBase, 5.5 * scaleBase);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  if (isSelected && showGuides) {
+    ctx.strokeStyle = '#00E5D1';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(bx - 6, by - 6, boxW + 12, boxH + 12);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+function drawDocTimelineBarOverlay(
+  ctx: CanvasRenderingContext2D,
+  clip: TimelineClip,
+  barCfg: DocTimelineBarConfig,
+  w: number,
+  h: number,
+  timelineTime: number,
+  isSelected: boolean,
+  showGuides: boolean
+): void {
+  const elapsed = Math.max(0, timelineTime - clip.startTime);
+  const tr = evaluateClipTransformAtTime(clip, elapsed);
+  const progress = Math.min(1, Math.max(0.02, elapsed / Math.max(0.4, clip.duration * 0.85)));
+  const scaleBase = Math.min(w, h) / 720;
+
+  const boxW = Math.round(w * 0.84);
+  const boxH = Math.round(88 * scaleBase);
+  const bx = -boxW / 2;
+  const by = -boxH / 2;
+  const accent = barCfg.accentColor || '#00C4CC';
+
+  ctx.save();
+  ctx.translate(w / 2 + tr.x * w, h * 0.82 + tr.y * h);
+  ctx.rotate((tr.rotation * Math.PI) / 180);
+  ctx.scale(tr.scale, tr.scale);
+  ctx.globalAlpha = Math.max(0, Math.min(1, tr.opacity));
+
+  ctx.fillStyle = barCfg.style === 'editorial-card' ? 'rgba(12, 14, 18, 0.9)' : 'rgba(14, 16, 22, 0.78)';
+  ctx.beginPath();
+  ctx.roundRect(bx, by, boxW, boxH, 10 * scaleBase);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  if (barCfg.title) {
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `600 ${Math.max(10, Math.round(12 * scaleBase))}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(barCfg.title.toUpperCase(), bx + 16 * scaleBase, by + 10 * scaleBase);
+  }
+
+  const milestones = barCfg.milestones.length >= 2
+    ? barCfg.milestones
+    : [{ year: '1952', label: 'Start' }, { year: '1971', label: 'Turning Point' }, { year: '2026', label: 'Present' }];
+  const padX = 36 * scaleBase;
+  const trackX0 = bx + padX;
+  const trackX1 = bx + boxW - padX;
+  const trackW = Math.max(40, trackX1 - trackX0);
+  const trackY = by + boxH * 0.56;
+
+  // Base track
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = Math.max(3, 4 * scaleBase);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(trackX0, trackY);
+  ctx.lineTo(trackX1, trackY);
+  ctx.stroke();
+
+  // Animated progress fill
+  ctx.strokeStyle = accent;
+  ctx.beginPath();
+  ctx.moveTo(trackX0, trackY);
+  ctx.lineTo(trackX0 + trackW * progress, trackY);
+  ctx.stroke();
+
+  milestones.forEach((m, idx) => {
+    const frac = milestones.length === 1 ? 0 : idx / (milestones.length - 1);
+    const mx = trackX0 + trackW * frac;
+    const reached = progress >= frac - 0.02;
+
+    ctx.fillStyle = reached ? accent : '#334155';
+    ctx.beginPath();
+    ctx.arc(mx, trackY, (reached ? 6 : 4.5) * scaleBase, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = reached ? '#FFFFFF' : '#94A3B8';
+    ctx.font = `700 ${Math.max(11, Math.round(14 * scaleBase))}px "JetBrains Mono", monospace`;
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(m.year, mx, trackY - 9 * scaleBase);
+
+    if (m.label) {
+      ctx.fillStyle = reached ? accent : '#64748B';
+      ctx.font = `500 ${Math.max(9, Math.round(11 * scaleBase))}px "DM Sans", sans-serif`;
+      ctx.textBaseline = 'top';
+      ctx.fillText(m.label, mx, trackY + 10 * scaleBase);
+    }
+  });
+
+  if (isSelected && showGuides) {
+    ctx.strokeStyle = '#00E5D1';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(bx - 6, by - 6, boxW + 12, boxH + 12);
+    ctx.setLineDash([]);
+  }
   ctx.restore();
 }
 
@@ -714,74 +1439,143 @@ function drawTextOverlay(
       ? Math.max(0, Math.min(1, elapsed / Math.max(0.5, clip.duration * 0.85)))
       : 0;
 
-  lines.forEach((line, idx) => {
-    const ly = -totalH / 2 + lineHeight * (idx + 0.5);
+  if (style.wordHighlightEnabled && visibleText.trim().length > 0) {
+    const baseWords =
+      style.words && style.words.length > 0
+        ? style.words
+        : distributeWordTimingsForText(visibleText, clip.duration);
 
-    if (style.animation === 'wave' && line.length > 0) {
-      // Draw per-character subtle vertical wave
-      const totalLineW = ctx.measureText(line).width;
-      let cursorX = style.align === 'left' ? 0 : style.align === 'right' ? -totalLineW : -totalLineW / 2;
+    let globalWordIdx = 0;
+    lines.forEach((line, idx) => {
+      const ly = -totalH / 2 + lineHeight * (idx + 0.5);
+      const tokens = line.trim().split(/\s+/).filter(Boolean);
+      const spaceW = ctx.measureText(' ').width;
+      const wordWidths = tokens.map((tok) => ctx.measureText(tok).width);
+      const totalLineW =
+        wordWidths.reduce((a, b) => a + b, 0) + Math.max(0, tokens.length - 1) * spaceW;
+
+      let cursorX =
+        style.align === 'left'
+          ? 0
+          : style.align === 'right'
+            ? -totalLineW
+            : -totalLineW / 2;
       const savedAlign = ctx.textAlign;
       ctx.textAlign = 'left';
-      for (let cIdx = 0; cIdx < line.length; cIdx++) {
-        const ch = line[cIdx];
-        const chW = ctx.measureText(ch).width;
-        const wy = ly + Math.sin(elapsed * 7 + cIdx * 0.55) * (pxSize * 0.14);
-        if (style.strokeWidth > 0) {
+
+      for (let wIdx = 0; wIdx < tokens.length; wIdx++) {
+        const tok = tokens[wIdx];
+        const ww = wordWidths[wIdx];
+        const timing = baseWords[globalWordIdx];
+        globalWordIdx++;
+
+        const isActive = timing
+          ? elapsed >= timing.start - 0.02 && elapsed <= timing.end + 0.02
+          : false;
+
+        if (isActive) {
           clearShadow();
-          ctx.lineJoin = 'round';
-          ctx.lineWidth = style.strokeWidth * fontScale * 2;
-          ctx.strokeStyle = style.strokeColor || '#000000';
-          ctx.strokeText(ch, cursorX, wy);
+          const padPillX = pxSize * 0.16;
+          const padPillY = pxSize * 0.14;
+          ctx.fillStyle = style.wordHighlightColor || '#00E5D1';
+          ctx.beginPath();
+          ctx.roundRect(
+            cursorX - padPillX,
+            ly - pxSize * 0.5 - padPillY * 0.4,
+            ww + padPillX * 2,
+            pxSize + padPillY,
+            Math.max(4, pxSize * 0.18)
+          );
+          ctx.fill();
+          ctx.fillStyle = style.wordActiveTextColor || '#071316';
+          ctx.fillText(tok, cursorX, ly);
+        } else {
+          if (style.strokeWidth > 0) {
+            clearShadow();
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = style.strokeWidth * fontScale * 2;
+            ctx.strokeStyle = style.strokeColor || '#000000';
+            ctx.strokeText(tok, cursorX, ly);
+          }
+          applyShadow();
+          ctx.fillStyle = textFillStyle;
+          ctx.fillText(tok, cursorX, ly);
+          clearShadow();
         }
-        applyShadow();
-        ctx.fillStyle = textFillStyle;
-        ctx.fillText(ch, cursorX, wy);
-        cursorX += chW;
+        cursorX += ww + spaceW;
       }
       ctx.textAlign = savedAlign;
-      clearShadow();
-      return;
-    }
+    });
+  } else {
+    lines.forEach((line, idx) => {
+      const ly = -totalH / 2 + lineHeight * (idx + 0.5);
 
-    if (style.animation === 'glitch') {
-      clearShadow();
-      const shift = Math.sin(elapsed * 42) * 3.5 * fontScale;
-      ctx.fillStyle = 'rgba(0, 229, 209, 0.55)';
-      ctx.fillText(line, shift, ly);
-      ctx.fillStyle = 'rgba(255, 59, 127, 0.55)';
-      ctx.fillText(line, -shift, ly);
-    }
+      if (style.animation === 'wave' && line.length > 0) {
+        // Draw per-character subtle vertical wave
+        const totalLineW = ctx.measureText(line).width;
+        let cursorX = style.align === 'left' ? 0 : style.align === 'right' ? -totalLineW : -totalLineW / 2;
+        const savedAlign = ctx.textAlign;
+        ctx.textAlign = 'left';
+        for (let cIdx = 0; cIdx < line.length; cIdx++) {
+          const ch = line[cIdx];
+          const chW = ctx.measureText(ch).width;
+          const wy = ly + Math.sin(elapsed * 7 + cIdx * 0.55) * (pxSize * 0.14);
+          if (style.strokeWidth > 0) {
+            clearShadow();
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = style.strokeWidth * fontScale * 2;
+            ctx.strokeStyle = style.strokeColor || '#000000';
+            ctx.strokeText(ch, cursorX, wy);
+          }
+          applyShadow();
+          ctx.fillStyle = textFillStyle;
+          ctx.fillText(ch, cursorX, wy);
+          cursorX += chW;
+        }
+        ctx.textAlign = savedAlign;
+        clearShadow();
+        return;
+      }
 
-    if (style.strokeWidth > 0) {
-      clearShadow();
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = style.strokeWidth * fontScale * 2;
-      ctx.strokeStyle = style.strokeColor || '#000000';
-      ctx.strokeText(line, 0, ly);
-    }
+      if (style.animation === 'glitch') {
+        clearShadow();
+        const shift = Math.sin(elapsed * 42) * 3.5 * fontScale;
+        ctx.fillStyle = 'rgba(0, 229, 209, 0.55)';
+        ctx.fillText(line, shift, ly);
+        ctx.fillStyle = 'rgba(255, 59, 127, 0.55)';
+        ctx.fillText(line, -shift, ly);
+      }
 
-    applyShadow();
-    if (style.animation === 'karaoke' && line.length > 0) {
-      // Dim unreached text and highlight reached portion in crisp cyan/gold
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillText(line, 0, ly);
+      if (style.strokeWidth > 0) {
+        clearShadow();
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = style.strokeWidth * fontScale * 2;
+        ctx.strokeStyle = style.strokeColor || '#000000';
+        ctx.strokeText(line, 0, ly);
+      }
+
+      applyShadow();
+      if (style.animation === 'karaoke' && line.length > 0) {
+        // Dim unreached text and highlight reached portion in crisp cyan/gold
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillText(line, 0, ly);
+        clearShadow();
+        const totalLineW = ctx.measureText(line).width;
+        const startX = style.align === 'left' ? 0 : style.align === 'right' ? -totalLineW : -totalLineW / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(startX - 4, ly - lineHeight * 0.6, (totalLineW + 8) * karaokeProgress, lineHeight * 1.2);
+        ctx.clip();
+        ctx.fillStyle = style.gradientEnabled ? textFillStyle : style.color || '#00E5D1';
+        ctx.fillText(line, 0, ly);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = textFillStyle;
+        ctx.fillText(line, 0, ly);
+      }
       clearShadow();
-      const totalLineW = ctx.measureText(line).width;
-      const startX = style.align === 'left' ? 0 : style.align === 'right' ? -totalLineW : -totalLineW / 2;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(startX - 4, ly - lineHeight * 0.6, (totalLineW + 8) * karaokeProgress, lineHeight * 1.2);
-      ctx.clip();
-      ctx.fillStyle = style.gradientEnabled ? textFillStyle : style.color || '#00E5D1';
-      ctx.fillText(line, 0, ly);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = textFillStyle;
-      ctx.fillText(line, 0, ly);
-    }
-    clearShadow();
-  });
+    });
+  }
 
   if (isSelected && showGuides) {
     ctx.strokeStyle = '#00E5D1';
@@ -936,7 +1730,21 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
     if (clip.trackType === 'audio') continue;
 
     if (clip.trackType === 'text') {
-      drawTextOverlay(ctx, clip, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+      if (clip.docCard) {
+        drawDocCardOverlay(ctx, clip, clip.docCard, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+      } else {
+        drawTextOverlay(ctx, clip, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+      }
+      continue;
+    }
+
+    if (clip.docMap) {
+      drawDocMapOverlay(ctx, clip, clip.docMap, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+      continue;
+    }
+
+    if (clip.docTimelineBar) {
+      drawDocTimelineBarOverlay(ctx, clip, clip.docTimelineBar, width, height, time, clip.id === selectedClipId, showSelectionGuides);
       continue;
     }
 

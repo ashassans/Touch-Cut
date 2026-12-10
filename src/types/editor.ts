@@ -82,11 +82,100 @@ export type EffectPresetId =
   | 'glitch'
   | 'shake';
 
+export type KenBurnsPreset =
+  | 'none'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'pan-left'
+  | 'pan-right'
+  | 'pan-up'
+  | 'pan-down'
+  | 'diagonal-zoom';
+
+export type DocCardVariant =
+  | 'lower-third-accent'
+  | 'lower-third-glass'
+  | 'lower-third-editorial'
+  | 'location-pin'
+  | 'date-stamp'
+  | 'chapter-card';
+
+export interface DocCardConfig {
+  variant: DocCardVariant;
+  primaryText: string;
+  secondaryText: string;
+  accentColor: string;
+  position: 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right' | 'center';
+}
+
+export type AnnotationKind = 'highlight' | 'blur' | 'pixelate';
+
+export interface AnnotationKeyframe {
+  time: number; // clip-local seconds
+  x: number; // normalized 0..1 center
+  y: number; // normalized 0..1 center
+  w: number; // normalized 0..1 width
+  h: number; // normalized 0..1 height
+}
+
+export interface ClipAnnotation {
+  id: string;
+  kind: AnnotationKind;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color?: string;
+  intensity?: number; // blur px (6..32), pixel size (8..36), or highlight alpha (0.25..0.75)
+  animatedReveal?: boolean;
+  revealDuration?: number;
+  keyframes?: AnnotationKeyframe[];
+}
+
+export interface MapRoutePoint {
+  label: string;
+  x: number; // normalized 0..1 inside map box
+  y: number; // normalized 0..1 inside map box
+}
+
+export interface DocMapConfig {
+  title: string;
+  style: 'dark-atlas' | 'vintage-parchment' | 'blueprint';
+  points: MapRoutePoint[];
+  lineColor: string;
+  showVehicle: boolean;
+}
+
+export interface DocTimelineMilestone {
+  year: string;
+  label: string;
+}
+
+export interface DocTimelineBarConfig {
+  title: string;
+  milestones: DocTimelineMilestone[];
+  accentColor: string;
+  style: 'minimal-bar' | 'editorial-card';
+}
+
+export type AudioRole = 'dialogue' | 'voiceover' | 'music' | 'ambient';
+
+export type MarkerColor = '#00E5F5' | '#00C4CC' | '#F59E0B' | '#FB7185' | '#A78BFA' | '#10B981';
+
+export interface TimelineMarker {
+  id: string;
+  time: number;
+  label: string;
+  note: string;
+  color: MarkerColor;
+}
+
 export interface MediaAsset {
   id: string;
   name: string;
   mediaType: 'video' | 'image' | 'audio';
-  source: 'local' | 'pixabay' | 'procedural' | 'synth-audio';
+  source: 'local' | 'pixabay' | 'procedural' | 'synth-audio' | 'voiceover';
   duration: number;
   width: number;
   height: number;
@@ -99,6 +188,7 @@ export interface MediaAsset {
   waveform?: number[];
   beats?: number[];
   bpm?: number;
+  lufs?: number;
   synthPreset?: string;
   createdAt: number;
 }
@@ -172,6 +262,62 @@ export interface AudioDspSettings {
   eq: AudioEqualizer;
 }
 
+export type BlendMode =
+  | 'source-over'
+  | 'screen'
+  | 'multiply'
+  | 'overlay'
+  | 'lighten'
+  | 'darken'
+  | 'color-dodge';
+
+export type SpeedRampPresetId =
+  | 'none'
+  | 'montage'
+  | 'hero'
+  | 'bullet'
+  | 'jump-cut'
+  | 'flash-in'
+  | 'flash-out'
+  | 'custom';
+
+export interface SpeedRampPoint {
+  tNorm: number; // 0..1 normalized position along clip duration
+  speed: number; // 0.25..4.0 playback multiplier
+}
+
+export interface SpeedRampConfig {
+  preset: SpeedRampPresetId;
+  points: SpeedRampPoint[];
+}
+
+export type ClipMaskShape = 'none' | 'circle' | 'rectangle' | 'linear' | 'mirror';
+
+export interface ClipMaskConfig {
+  shape: ClipMaskShape;
+  x: number; // -0.5..0.5 center offset relative to canvas width
+  y: number; // -0.5..0.5 center offset relative to canvas height
+  width: number; // 0.05..1.5 normalized width
+  height: number; // 0.05..1.5 normalized height
+  rotation: number; // degrees
+  feather: number; // 0..60 px soft edge
+  invert: boolean;
+}
+
+export interface ChromaKeyConfig {
+  enabled: boolean;
+  color: string; // hex e.g. '#00FF00'
+  similarity: number; // 0..100
+  smoothness: number; // 0..100
+  spillSuppression: number; // 0..100
+}
+
+export interface CaptionWordTiming {
+  word: string;
+  start: number; // clip-local seconds
+  end: number; // clip-local seconds
+}
+
 export interface TextStyle {
   text: string;
   fontFamily: TextFontFamily;
@@ -190,6 +336,10 @@ export interface TextStyle {
   gradientEnd?: string;
   gradientAngle?: number;
   isSubtitle?: boolean;
+  wordHighlightEnabled?: boolean;
+  wordHighlightColor?: string;
+  wordActiveTextColor?: string;
+  words?: CaptionWordTiming[];
   align: 'left' | 'center' | 'right';
   animation: TextAnimation;
 }
@@ -206,6 +356,11 @@ export interface TimelineClip {
   trimStart: number;
   sourceDuration: number;
   speed: number;
+  speedRamp?: SpeedRampConfig;
+  motionBlur?: number; // 0..100
+  blendMode?: BlendMode;
+  mask?: ClipMaskConfig;
+  chromaKey?: ChromaKeyConfig;
   volume: number;
   muted: boolean;
   fadeIn: number;
@@ -218,7 +373,16 @@ export interface TimelineClip {
   transform: ClipTransform;
   keyframes?: ClipKeyframes;
   audioDsp?: AudioDspSettings;
+  audioRole?: AudioRole;
+  loudnessDb?: number;
   textStyle?: TextStyle;
+  docCard?: DocCardConfig;
+  docMap?: DocMapConfig;
+  docTimelineBar?: DocTimelineBarConfig;
+  annotations?: ClipAnnotation[];
+  kenBurns?: KenBurnsPreset;
+  kenBurnsIntensity?: number; // 0.5..2
+  storyNote?: string;
   effectPreset?: EffectPresetId;
   effectIntensity?: number; // 0.2..2
 }
@@ -242,6 +406,8 @@ export interface ProjectDocument {
   tracks: TimelineTrack[];
   clips: TimelineClip[];
   beatMarkers: number[];
+  markers?: TimelineMarker[];
+  projectNotes?: string;
   updatedAt: number;
   createdAt: number;
 }

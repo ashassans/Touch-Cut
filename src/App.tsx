@@ -33,13 +33,21 @@ import {
   type DspChainNodes,
 } from './services/audioDsp';
 import type {
+  AnnotationKind,
+  ClipAnnotation,
+  DocCardConfig,
+  DocMapConfig,
+  DocTimelineBarConfig,
   EffectPresetId,
   FilterPresetId,
+  KenBurnsPreset,
+  MarkerColor,
   MediaAsset,
   ProjectDocument,
   StockVideoHit,
   TextStyle,
   TimelineClip,
+  TimelineMarker,
   TrackType,
   TransitionType,
 } from './types/editor';
@@ -49,9 +57,23 @@ import {
   exportClipsToSrt,
   parseSrtOrVtt,
 } from './utils/subtitles';
-import { syncClipsToAudioBeats } from './utils/audioSync';
+import { extractClipAudioWavBase64, requestAutoCaptions } from './services/captionsClient';
+import { analyzeAudioSamples, syncClipsToAudioBeats } from './utils/audioSync';
 import { type MediaElementCache, renderProjectFrame } from './utils/compositor';
+import {
+  applyJCutLCut,
+  computeLoudnessMatchVolume,
+  measureSamplesRmsDb,
+  upsertAnnotationKeyframe,
+} from './utils/docFeatures';
 import { computeMediaSyncDecision } from './utils/playbackSync';
+import {
+  detectActiveSpeechSegmentsFromPcm,
+  detectActiveSpeechSegmentsFromWaveform,
+  splitClipKeepActiveSegments,
+  type SilenceRemovalOptions,
+} from './utils/silenceRemoval';
+import { evaluateClipSpeedAtTime } from './utils/speedRamp';
 import { getCanvasDimensions } from './utils/timecode';
 import {
   addTimelineTrack,
@@ -59,6 +81,8 @@ import {
   collectSnapTargets,
   compactMainTrackClips,
   createDefaultAdjustments,
+  createDefaultAudioDsp,
+  createDefaultCustomTransition,
   createDefaultTracks,
   createDefaultTransform,
   getTimelineDuration,
@@ -89,6 +113,8 @@ function createEmptyProject(name: string): ProjectDocument {
     tracks: createDefaultTracks(),
     clips: [],
     beatMarkers: [],
+    markers: [],
+    projectNotes: '',
     createdAt: now,
     updatedAt: now,
   };
@@ -133,12 +159,19 @@ export default function App() {
   }, []);
 
   const [clipboardClip, setClipboardClip] = useState<TimelineClip | null>(null);
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
+  const [isRecordingVo, setIsRecordingVo] = useState(false);
+  const [voElapsedSec, setVoElapsedSec] = useState(0);
+  const [voLevel, setVoLevel] = useState(0);
+  const [playWhileRecording, setPlayWhileRecording] = useState(true);
+  const [autoDuckOnVo, setAutoDuckOnVo] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [mobileSheet, setMobileSheet] = useState<MobileSheetMode>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [mediaFrameTick, setMediaFrameTick] = useState(0);
 
   const elementCacheRef = useRef<MediaElementCache>({
     videos: new Map(),
@@ -153,6 +186,37 @@ export default function App() {
   const blobUrlMapRef = useRef<Map<string, string>>(new Map());
   const playheadRef = useRef(0);
   playheadRef.current = playheadTime;
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const voChunksRef = useRef<Blob[]>([]);
+  const voStreamRef = useRef<MediaStream | null>(null);
+  const voAudioCtxRef = useRef<AudioContext | null>(null);
+  const voRafRef = useRef<number>(0);
+  const voTimerRef = useRef<number>(0);
+  const voStartTimelineTimeRef = useRef<number>(0);
+  const voStartWallMsRef = useRef<number>(0);
+  const autoDuckOnVoRef = useRef(autoDuckOnVo);
+  autoDuckOnVoRef.current = autoDuckOnVo;
+
+  useEffect(() => {
+    setSelectedAnnotationId(null);
+  }, [selectedClipId]);
+
+  useEffect(() => {
+    return () => {
+      if (voRafRef.current) cancelAnimationFrame(voRafRef.current);
+      if (voTimerRef.current) window.clearInterval(voTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      voStreamRef.current?.getTracks().forEach((t) => t.stop());
+      voAudioCtxRef.current?.close().catch(() => {});
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -215,17 +279,24 @@ export default function App() {
     }
     if (!url) return;
 
+    const bumpFrame = () => setMediaFrameTick((n) => (n + 1) % 1_000_000);
+
     if (asset.mediaType === 'video') {
       const vid = document.createElement('video');
-      vid.src = url;
       vid.preload = 'auto';
       vid.muted = true;
       vid.playsInline = true;
       vid.crossOrigin = 'anonymous';
+      vid.addEventListener('loadeddata', bumpFrame);
+      vid.addEventListener('canplay', bumpFrame);
+      vid.addEventListener('seeked', bumpFrame);
+      vid.src = url;
+      vid.load();
       elementCacheRef.current.videos.set(asset.id, vid);
     } else if (asset.mediaType === 'image') {
       const img = new Image();
       img.crossOrigin = 'anonymous';
+      img.onload = bumpFrame;
       img.src = url;
       elementCacheRef.current.images.set(asset.id, img);
     } else if (asset.mediaType === 'audio') {
@@ -461,7 +532,10 @@ export default function App() {
 
       for (const clip of activeProject.clips) {
         if (!clip.mediaId) continue;
-        const speed = Math.max(0.25, clip.speed || 1);
+        const speed = Math.max(
+          0.25,
+          Math.min(4, evaluateClipSpeedAtTime(clip, Math.max(0, time - clip.startTime)))
+        );
         const effGain = computeEffectiveClipAudioGain(
           clip,
           activeProject.clips,
@@ -547,7 +621,12 @@ export default function App() {
 
   useEffect(() => {
     if (!isPlaying) {
-      syncMediaPlayback(playheadRef.current, false);
+      syncMediaPlayback(playheadTime, false);
+    }
+  }, [isPlaying, playheadTime, syncMediaPlayback]);
+
+  useEffect(() => {
+    if (!isPlaying) {
       return;
     }
 
@@ -640,6 +719,11 @@ export default function App() {
             : p.beatMarkers,
       }));
       setSelectedClipId(newClip.id);
+      if (targetType === 'main' || targetType === 'overlay') {
+        const jumpTime = Number((startTime + 0.05).toFixed(3));
+        setPlayheadTime(jumpTime);
+        setMediaFrameTick((n) => (n + 1) % 1_000_000);
+      }
       setMobileSheet(null);
       showToast(`Added "${asset.name}" to ${track.label}`);
     },
@@ -864,7 +948,7 @@ export default function App() {
   );
 
   const handleGenerateSubtitles = useCallback(
-    (scriptText: string, secPerCue: number) => {
+    (scriptText: string, secPerCue: number, wordHighlight = false) => {
       const cues = buildSubtitleCuesFromScript(scriptText, playheadRef.current, secPerCue);
       if (cues.length === 0) {
         showToast('Enter at least one caption line first');
@@ -872,7 +956,10 @@ export default function App() {
       }
       const textTrack = activeProject.tracks.find((t) => t.type === 'text');
       if (!textTrack) return;
-      const newClips = cuesToSubtitleClips(cues, textTrack.id, (idx) => makeId(`sub${idx}`));
+      const newClips = cuesToSubtitleClips(cues, textTrack.id, (idx) => makeId(`sub${idx}`), {
+        wordHighlight,
+        highlightColor: '#00E5D1',
+      });
       commitProjectChange((p) => ({ ...p, clips: [...p.clips, ...newClips] }));
       setSelectedClipId(newClips[0].id);
       setMobileSheet(null);
@@ -1152,6 +1239,75 @@ export default function App() {
     [commitProjectChange, setSelectedClipId, showToast]
   );
 
+  const handleApplyTransition = useCallback(
+    (transitionId: TransitionType, duration: number, applyAll = false) => {
+      const mainClips = activeProject.clips
+        .filter((c) => c.trackType === 'main')
+        .sort((a, b) => a.startTime - b.startTime);
+
+      if (applyAll) {
+        const targets = mainClips.length > 1 ? mainClips.slice(1) : mainClips;
+        if (targets.length === 0) {
+          showToast('Add video clips first to apply transitions');
+          return;
+        }
+        const ids = new Set(targets.map((c) => c.id));
+        commitProjectChange((p) => ({
+          ...p,
+          clips: p.clips.map((c) =>
+            ids.has(c.id)
+              ? {
+                  ...c,
+                  transitionIn: transitionId,
+                  transitionDuration: duration,
+                  customTransition:
+                    transitionId === 'custom' && !c.customTransition
+                      ? createDefaultCustomTransition()
+                      : c.customTransition,
+                }
+              : c
+          ),
+        }));
+        showToast(`Applied ${transitionId} transition to ${targets.length} cut(s)`);
+        return;
+      }
+
+      const target =
+        (selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay')
+          ? selectedClip
+          : null) ||
+        mainClips.find(
+          (c) => playheadRef.current >= c.startTime && playheadRef.current < c.startTime + c.duration
+        ) ||
+        mainClips[0];
+
+      if (!target) {
+        showToast('Add a video clip first to apply a transition');
+        return;
+      }
+
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === target.id
+            ? {
+                ...c,
+                transitionIn: transitionId,
+                transitionDuration: duration,
+                customTransition:
+                  transitionId === 'custom' && !c.customTransition
+                    ? createDefaultCustomTransition()
+                    : c.customTransition,
+              }
+            : c
+        ),
+      }));
+      setSelectedClipId(target.id);
+      showToast(`Applied "${transitionId}" transition to "${target.name}"`);
+    },
+    [activeProject.clips, selectedClip, commitProjectChange, setSelectedClipId, showToast]
+  );
+
   const handleCreateNewProject = useCallback(async () => {
     const name = `Project ${projects.length + 1}`;
     const fresh = createEmptyProject(name);
@@ -1204,7 +1360,816 @@ export default function App() {
     showToast('Compacted Main video track');
   }, [activeProject.tracks, commitProjectChange, showToast]);
 
-  // Keyboard shortcuts matching CapCut Web ContextMenu
+  const resolveTargetVisualClip = useCallback((): TimelineClip | null => {
+    if (selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay')) {
+      return selectedClip;
+    }
+    const t = playheadRef.current;
+    return (
+      activeProject.clips.find(
+        (c) =>
+          (c.trackType === 'main' || c.trackType === 'overlay') &&
+          !c.docMap &&
+          !c.docTimelineBar &&
+          t >= c.startTime &&
+          t < c.startTime + c.duration
+      ) ||
+      activeProject.clips.find((c) => c.trackType === 'main') ||
+      null
+    );
+  }, [selectedClip, activeProject.clips]);
+
+  const handleApplyKenBurns = useCallback(
+    (preset: KenBurnsPreset) => {
+      const target = resolveTargetVisualClip();
+      if (!target) {
+        showToast('Add a photo or video clip first to apply Ken Burns motion');
+        return;
+      }
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === target.id
+            ? { ...c, kenBurns: preset, kenBurnsIntensity: c.kenBurnsIntensity ?? 1 }
+            : c
+        ),
+      }));
+      setSelectedClipId(target.id);
+      showToast(
+        preset === 'none' ? `Disabled Ken Burns on "${target.name}"` : `Applied Ken Burns (${preset})`
+      );
+    },
+    [resolveTargetVisualClip, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddDocCard = useCallback(
+    (card: DocCardConfig, label: string) => {
+      let textTrack = activeProject.tracks.find((t) => t.type === 'text');
+      let extraTracks = activeProject.tracks;
+      if (!textTrack) {
+        const res = addTimelineTrack(activeProject.tracks, 'text', () => makeId('trk'));
+        extraTracks = res.tracks;
+        textTrack = res.createdTrack;
+      }
+      const clip: TimelineClip = {
+        id: makeId('card'),
+        trackId: textTrack.id,
+        trackType: 'text',
+        name: card.primaryText.slice(0, 24) || label,
+        startTime: Number(playheadRef.current.toFixed(3)),
+        duration: 4.5,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        docCard: structuredClone(card),
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: extraTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${label}" card`);
+    },
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddAnnotation = useCallback(
+    (kind: AnnotationKind) => {
+      const target = resolveTargetVisualClip();
+      if (!target) {
+        showToast('Select or add a photo/video clip first');
+        return;
+      }
+      const ann: ClipAnnotation = {
+        id: makeId('ann'),
+        kind,
+        label: kind === 'highlight' ? 'Highlight' : kind === 'blur' ? 'Face Blur' : 'Pixelate',
+        x: 0.5,
+        y: 0.5,
+        w: kind === 'highlight' ? 0.48 : 0.22,
+        h: kind === 'highlight' ? 0.065 : 0.22,
+        color: kind === 'highlight' ? '#FACC15' : undefined,
+        intensity: kind === 'highlight' ? 0.44 : kind === 'blur' ? 16 : 18,
+        animatedReveal: kind === 'highlight',
+        revealDuration: 0.65,
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === target.id ? { ...c, annotations: [...(c.annotations || []), ann] } : c
+        ),
+      }));
+      setSelectedClipId(target.id);
+      setSelectedAnnotationId(ann.id);
+      setMobileSheet(null);
+      showToast(`Added ${ann.label} to "${target.name}" — drag on player to position`);
+    },
+    [resolveTargetVisualClip, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleUpdateAnnotationRect = useCallback(
+    (clipId: string, annId: string, rect: { x: number; y: number; w: number; h: number }) => {
+      setActiveProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id !== clipId || !c.annotations) return c;
+          const localT = Math.max(0, playheadRef.current - c.startTime);
+          return {
+            ...c,
+            annotations: c.annotations.map((a) => {
+              if (a.id !== annId) return a;
+              if (a.keyframes && a.keyframes.length > 0) {
+                return upsertAnnotationKeyframe(a, localT, rect);
+              }
+              return { ...a, ...rect };
+            }),
+          };
+        }),
+        updatedAt: Date.now(),
+      }));
+    },
+    []
+  );
+
+  const handleAddDocMap = useCallback(
+    (cfg: DocMapConfig, label: string) => {
+      let overlayTrack = activeProject.tracks.find((t) => t.type === 'overlay');
+      let nextTracks = activeProject.tracks;
+      if (!overlayTrack) {
+        const res = addTimelineTrack(activeProject.tracks, 'overlay', () => makeId('trk'));
+        nextTracks = res.tracks;
+        overlayTrack = res.createdTrack;
+      }
+      const clip: TimelineClip = {
+        id: makeId('map'),
+        trackId: overlayTrack.id,
+        trackType: 'overlay',
+        name: cfg.title || label,
+        startTime: Number(playheadRef.current.toFixed(3)),
+        duration: 6,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0.3,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        docMap: structuredClone(cfg),
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: nextTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${label}" overlay`);
+    },
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddDocTimelineBar = useCallback(
+    (cfg: DocTimelineBarConfig, label: string) => {
+      let overlayTrack = activeProject.tracks.find((t) => t.type === 'overlay');
+      let nextTracks = activeProject.tracks;
+      if (!overlayTrack) {
+        const res = addTimelineTrack(activeProject.tracks, 'overlay', () => makeId('trk'));
+        nextTracks = res.tracks;
+        overlayTrack = res.createdTrack;
+      }
+      const clip: TimelineClip = {
+        id: makeId('tbar'),
+        trackId: overlayTrack.id,
+        trackType: 'overlay',
+        name: cfg.title || label,
+        startTime: Number(playheadRef.current.toFixed(3)),
+        duration: 6,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0.3,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        docTimelineBar: structuredClone(cfg),
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: nextTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${label}" overlay`);
+    },
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddMarker = useCallback(
+    (label?: string, color: MarkerColor = '#F59E0B') => {
+      const t = Number(playheadRef.current.toFixed(3));
+      const existingCount = activeProject.markers?.length || 0;
+      const marker: TimelineMarker = {
+        id: makeId('mkr'),
+        time: t,
+        label: label || `Cue ${existingCount + 1}`,
+        note: '',
+        color,
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        markers: [...(p.markers || []), marker],
+      }));
+      showToast(`Added marker "${marker.label}" at ${t.toFixed(1)}s`);
+    },
+    [activeProject.markers, commitProjectChange, showToast]
+  );
+
+  const handleUpdateMarker = useCallback(
+    (markerId: string, patch: Partial<TimelineMarker>) => {
+      commitProjectChange((p) => ({
+        ...p,
+        markers: (p.markers || []).map((m) => (m.id === markerId ? { ...m, ...patch } : m)),
+      }));
+    },
+    [commitProjectChange]
+  );
+
+  const handleDeleteMarker = useCallback(
+    (markerId: string) => {
+      commitProjectChange((p) => ({
+        ...p,
+        markers: (p.markers || []).filter((m) => m.id !== markerId),
+      }));
+      showToast('Removed timeline marker');
+    },
+    [commitProjectChange, showToast]
+  );
+
+  const handleUpdateProjectNotes = useCallback(
+    (notes: string) => {
+      setActiveProject((prev) => ({
+        ...prev,
+        projectNotes: notes,
+        updatedAt: Date.now(),
+      }));
+    },
+    []
+  );
+
+  const handleApplyJCutLCut = useCallback(
+    (clipId: string, leadSec: number, trailSec: number) => {
+      const res = applyJCutLCut({
+        clips: activeProject.clips,
+        tracks: activeProject.tracks,
+        videoClipId: clipId,
+        audioLeadSec: leadSec,
+        audioTrailSec: trailSec,
+        idFactory: makeId,
+      });
+      if (!res.audioClipId) {
+        showToast('Select a video clip with media to split or offset audio');
+        return;
+      }
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: res.tracks,
+        clips: res.clips,
+      }));
+      showToast(
+        leadSec > 0
+          ? `Applied ${leadSec.toFixed(1)}s J-Cut (audio leads video)`
+          : trailSec > 0
+            ? `Applied ${trailSec.toFixed(1)}s L-Cut (audio trails video)`
+            : 'Separated clip audio onto Audio track'
+      );
+    },
+    [activeProject.clips, activeProject.tracks, commitProjectChange, showToast]
+  );
+
+  const loadClipAudioBuffer = useCallback(
+    async (clip: TimelineClip): Promise<ArrayBuffer | null> => {
+      if (!clip.mediaId) return null;
+      const asset = mediaMap.get(clip.mediaId);
+      if (asset?.source === 'procedural') return null;
+
+      const blob = await getMediaBlobFromDb(clip.mediaId);
+      if (blob) {
+        return blob.arrayBuffer();
+      }
+      const url = blobUrlMapRef.current.get(clip.mediaId) || asset?.streamUrl;
+      if (url && !url.startsWith('procedural:')) {
+        const resp = await fetch(url);
+        if (resp.ok) return resp.arrayBuffer();
+      }
+      return null;
+    },
+    [mediaMap]
+  );
+
+  const measureClipLoudnessDb = useCallback(
+    async (clip: TimelineClip): Promise<number | null> => {
+      if (!clip.mediaId) return null;
+      const asset = mediaMap.get(clip.mediaId);
+      if (asset?.lufs !== undefined && Number.isFinite(asset.lufs)) {
+        return asset.lufs;
+      }
+      const arrayBuffer = await loadClipAudioBuffer(clip);
+      if (!arrayBuffer) return null;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      const ctx = new AudioCtx();
+      try {
+        const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+        const db = measureSamplesRmsDb(decoded.getChannelData(0));
+        setMediaAssets((prev) =>
+          prev.map((m) => (m.id === clip.mediaId ? { ...m, lufs: db } : m))
+        );
+        return db;
+      } catch {
+        return null;
+      } finally {
+        ctx.close().catch(() => {});
+      }
+    },
+    [mediaMap, loadClipAudioBuffer]
+  );
+
+  const handleLoudnessMatchClip = useCallback(
+    async (clipId: string) => {
+      const target = activeProject.clips.find((c) => c.id === clipId);
+      if (!target) return;
+      const db = await measureClipLoudnessDb(target);
+      if (db === null) {
+        showToast('No decodable audio track found on this clip');
+        return;
+      }
+      const nextVol = computeLoudnessMatchVolume(db, -16);
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === clipId ? { ...c, loudnessDb: db, volume: nextVol } : c
+        ),
+      }));
+      showToast(`Matched "${target.name}" (${db.toFixed(1)} dB → ${Math.round(nextVol * 100)}%)`);
+    },
+    [activeProject.clips, measureClipLoudnessDb, commitProjectChange, showToast]
+  );
+
+  const handleLoudnessMatchAll = useCallback(async () => {
+    const speechClips = activeProject.clips.filter(
+      (c) =>
+        !c.muted &&
+        Boolean(c.mediaId) &&
+        (c.audioRole === 'voiceover' ||
+          c.audioRole === 'dialogue' ||
+          ((c.trackType === 'main' || c.trackType === 'audio') &&
+            c.audioRole !== 'music' &&
+            c.audioRole !== 'ambient'))
+    );
+    if (speechClips.length === 0) {
+      showToast('No speech or voiceover clips found to loudness-match');
+      return;
+    }
+    const updates = new Map<string, { db: number; vol: number }>();
+    for (const c of speechClips) {
+      const db = await measureClipLoudnessDb(c);
+      if (db !== null) {
+        updates.set(c.id, { db, vol: computeLoudnessMatchVolume(db, -16) });
+      }
+    }
+    if (updates.size === 0) {
+      showToast('No decodable speech audio found');
+      return;
+    }
+    commitProjectChange((p) => ({
+      ...p,
+      clips: p.clips.map((c) => {
+        const u = updates.get(c.id);
+        return u ? { ...c, loudnessDb: u.db, volume: u.vol } : c;
+      }),
+    }));
+    showToast(`Loudness-matched ${updates.size} speech clip${updates.size === 1 ? '' : 's'} to -16 LUFS`);
+  }, [activeProject.clips, measureClipLoudnessDb, commitProjectChange, showToast]);
+
+  const handleRemoveClipSilences = useCallback(
+    async (clipId: string, opts: SilenceRemovalOptions) => {
+      const clip = activeProject.clips.find((c) => c.id === clipId);
+      if (!clip) return;
+      const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : undefined;
+
+      let activeSegments: Array<{ start: number; end: number }> = [];
+      const arrayBuffer = await loadClipAudioBuffer(clip);
+      if (arrayBuffer) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          try {
+            const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+            activeSegments = detectActiveSpeechSegmentsFromPcm(
+              decoded.getChannelData(0),
+              decoded.sampleRate,
+              opts
+            );
+          } catch {
+            // fallback to waveform below
+          } finally {
+            ctx.close().catch(() => {});
+          }
+        }
+      }
+
+      if (activeSegments.length === 0 && asset?.waveform && asset.waveform.length > 0) {
+        activeSegments = detectActiveSpeechSegmentsFromWaveform(
+          asset.waveform,
+          asset.duration || clip.sourceDuration || clip.duration,
+          opts
+        );
+      }
+
+      if (activeSegments.length === 0) {
+        showToast('No decodable audio stream or silent gaps detected in this clip');
+        return;
+      }
+
+      const newClips = splitClipKeepActiveSegments(clip, activeSegments, opts.rippleClose, (idx) =>
+        makeId(`sil${idx}`)
+      );
+
+      if (newClips.length <= 1 && Math.abs((newClips[0]?.duration || clip.duration) - clip.duration) < 0.15) {
+        showToast('No long silent gaps detected with current threshold');
+        return;
+      }
+
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips
+          .flatMap((c) => (c.id === clipId ? newClips : [c]))
+          .sort((a, b) => a.startTime - b.startTime),
+      }));
+      setSelectedClipId(newClips[0].id);
+      showToast(`Removed silences → ${newClips.length} active segments`);
+    },
+    [activeProject.clips, mediaMap, loadClipAudioBuffer, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAutoTranscribeCaptions = useCallback(
+    async ({
+      clipId,
+      languageHint,
+      wordHighlight,
+    }: {
+      clipId: string;
+      languageHint: 'auto' | 'en' | 'bn';
+      wordHighlight: boolean;
+    }) => {
+      const clip = activeProject.clips.find((c) => c.id === clipId);
+      if (!clip) {
+        throw new Error('Select a video or audio clip first.');
+      }
+      const arrayBuffer = await loadClipAudioBuffer(clip);
+      if (!arrayBuffer) {
+        throw new Error(
+          'Procedural clips have no audio track — import a video/audio file or record a voiceover first.'
+        );
+      }
+
+      const speed = Math.max(0.25, clip.speed || 1);
+      const { audioBase64, mimeType, durationSec } = await extractClipAudioWavBase64(
+        arrayBuffer,
+        clip.trimStart,
+        clip.duration * speed
+      );
+
+      const res = await requestAutoCaptions({
+        audioBase64,
+        mimeType,
+        durationSec,
+        languageHint,
+      });
+
+      if (!res.segments || res.segments.length === 0) {
+        showToast('No speech detected in this clip');
+        return;
+      }
+
+      const cues = res.segments.map((seg) => {
+        const startTime = Number((clip.startTime + seg.startTime / speed).toFixed(3));
+        const endTime = Number(
+          Math.max(startTime + 0.4, clip.startTime + seg.endTime / speed).toFixed(3)
+        );
+        const cueDur = endTime - startTime;
+        const words = (seg.words || []).map((w) => ({
+          word: w.word,
+          start: Math.max(0, Number(((w.start - seg.startTime) / speed).toFixed(3))),
+          end: Math.min(cueDur, Math.max(0.05, Number(((w.end - seg.startTime) / speed).toFixed(3)))),
+        }));
+        return {
+          startTime,
+          endTime,
+          text: seg.text,
+          words,
+        };
+      });
+
+      let createdFirstId: string | null = null;
+      commitProjectChange((p) => {
+        let nextTracks = p.tracks;
+        let textTrack = nextTracks.find((t) => t.type === 'text');
+        if (!textTrack) {
+          const added = addTimelineTrack(nextTracks, 'text', () => makeId('trk'));
+          nextTracks = added.tracks;
+          textTrack = added.createdTrack;
+        }
+        const newClips = cuesToSubtitleClips(
+          cues,
+          textTrack.id,
+          (idx) => makeId(`aicap${idx}`),
+          { wordHighlight, highlightColor: '#00E5D1' }
+        );
+        createdFirstId = newClips[0]?.id || null;
+        return {
+          ...p,
+          tracks: nextTracks,
+          clips: [...p.clips, ...newClips],
+        };
+      });
+
+      if (createdFirstId) setSelectedClipId(createdFirstId);
+      setMobileSheet(null);
+      showToast(`Generated ${cues.length} AI caption cues`);
+    },
+    [activeProject.clips, loadClipAudioBuffer, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleStartVoiceoverRecording = useCallback(async () => {
+    if (isRecordingVo) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Microphone recording is unavailable in this browser');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voStreamRef.current = stream;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        voAudioCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.fftSize);
+        const updateLevel = () => {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / data.length);
+          setVoLevel(Math.min(1, rms * 3.5));
+          voRafRef.current = requestAnimationFrame(updateLevel);
+        };
+        voRafRef.current = requestAnimationFrame(updateLevel);
+      }
+
+      const preferredMime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) =>
+        MediaRecorder.isTypeSupported(m)
+      );
+      const recorder = new MediaRecorder(
+        stream,
+        preferredMime ? { mimeType: preferredMime } : undefined
+      );
+      mediaRecorderRef.current = recorder;
+      voChunksRef.current = [];
+      voStartTimelineTimeRef.current = playheadRef.current;
+      voStartWallMsRef.current = Date.now();
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          voChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        if (voRafRef.current) cancelAnimationFrame(voRafRef.current);
+        if (voTimerRef.current) window.clearInterval(voTimerRef.current);
+        voStreamRef.current?.getTracks().forEach((t) => t.stop());
+        voStreamRef.current = null;
+        voAudioCtxRef.current?.close().catch(() => {});
+        voAudioCtxRef.current = null;
+        setIsRecordingVo(false);
+        setVoLevel(0);
+        setVoElapsedSec(0);
+
+        const blob = new Blob(voChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        voChunksRef.current = [];
+        if (blob.size === 0) return;
+
+        let duration = Math.max(0.5, (Date.now() - voStartWallMsRef.current) / 1000);
+        let waveform: number[] = Array.from({ length: 48 }, () => 0.35);
+        let beats: number[] = [];
+        let lufs = -18;
+
+        try {
+          const DecodeCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          if (DecodeCtx) {
+            const dCtx = new DecodeCtx();
+            try {
+              const decoded = await dCtx.decodeAudioData(await blob.arrayBuffer());
+              duration = Math.max(0.4, decoded.duration);
+              const ch0 = decoded.getChannelData(0);
+              const analysis = analyzeAudioSamples(ch0, decoded.sampleRate, 96);
+              waveform = analysis.waveform;
+              beats = analysis.beats;
+              lufs = measureSamplesRmsDb(ch0);
+            } finally {
+              dCtx.close().catch(() => {});
+            }
+          }
+        } catch {
+          // fallback to elapsed wall duration
+        }
+
+        const assetId = makeId('vo');
+        const label = `Voiceover ${new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })}`;
+        const asset: MediaAsset = {
+          id: assetId,
+          name: label,
+          mediaType: 'audio',
+          source: 'voiceover',
+          duration: Number(duration.toFixed(2)),
+          width: 0,
+          height: 0,
+          mimeType: blob.type || 'audio/webm',
+          waveform,
+          beats,
+          lufs,
+          createdAt: Date.now(),
+        };
+
+        await saveMediaAssetToDb(asset, blob);
+        setMediaAssets((prev) => [asset, ...prev]);
+        await hydrateMediaElement(asset);
+
+        const startAt = Number(voStartTimelineTimeRef.current.toFixed(3));
+        const newVoId = makeId('aud');
+        commitProjectChange((p) => {
+          let nextTracks = p.tracks;
+          let voTrack = nextTracks.find(
+            (t) =>
+              t.type === 'audio' &&
+              !p.clips.some(
+                (c) =>
+                  c.trackId === t.id &&
+                  startAt < c.startTime + c.duration - 0.02 &&
+                  startAt + asset.duration > c.startTime + 0.02
+              )
+          );
+          if (!voTrack) {
+            const added = addTimelineTrack(nextTracks, 'audio', () => makeId('trk'));
+            nextTracks = added.tracks;
+            voTrack = added.createdTrack;
+          }
+
+          const voClip: TimelineClip = {
+            id: newVoId,
+            trackId: voTrack.id,
+            trackType: 'audio',
+            mediaId: asset.id,
+            name: label,
+            startTime: startAt,
+            duration: asset.duration,
+            trimStart: 0,
+            sourceDuration: asset.duration,
+            speed: 1,
+            volume: 1,
+            muted: false,
+            fadeIn: 0.08,
+            fadeOut: 0.12,
+            transitionIn: 'none',
+            transitionDuration: 0,
+            filter: 'none',
+            adjustments: createDefaultAdjustments(),
+            transform: createDefaultTransform(),
+            audioDsp: createDefaultAudioDsp(),
+            audioRole: 'voiceover',
+            loudnessDb: lufs,
+          };
+
+          const updatedClips = p.clips.map((c) => {
+            if (
+              autoDuckOnVoRef.current &&
+              c.trackType === 'audio' &&
+              c.audioRole !== 'voiceover' &&
+              c.audioRole !== 'dialogue'
+            ) {
+              return {
+                ...c,
+                audioRole: c.audioRole || ('music' as const),
+                audioDsp: {
+                  ...(c.audioDsp || createDefaultAudioDsp()),
+                  ducking: true,
+                },
+              };
+            }
+            return c;
+          });
+
+          return {
+            ...p,
+            tracks: nextTracks,
+            clips: [...updatedClips, voClip],
+          };
+        });
+
+        setSelectedClipId(newVoId);
+        showToast(
+          autoDuckOnVoRef.current
+            ? `Recorded voiceover (${asset.duration.toFixed(1)}s) with BGM auto-duck`
+            : `Recorded voiceover (${asset.duration.toFixed(1)}s)`
+        );
+      };
+
+      recorder.start(150);
+      setIsRecordingVo(true);
+      setVoElapsedSec(0);
+      voTimerRef.current = window.setInterval(() => {
+        setVoElapsedSec(Number(((Date.now() - voStartWallMsRef.current) / 1000).toFixed(1)));
+      }, 100);
+
+      if (playWhileRecording && totalDuration > 0.1) {
+        setIsPlaying(true);
+      }
+    } catch (err) {
+      voStreamRef.current?.getTracks().forEach((t) => t.stop());
+      voStreamRef.current = null;
+      showToast(err instanceof Error ? err.message : 'Microphone access denied');
+    }
+  }, [
+    isRecordingVo,
+    playWhileRecording,
+    totalDuration,
+    hydrateMediaElement,
+    commitProjectChange,
+    setSelectedClipId,
+    showToast,
+  ]);
+
+  const handleStopVoiceoverRecording = useCallback(() => {
+    if (playWhileRecording) {
+      setIsPlaying(false);
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    }
+  }, [playWhileRecording]);
+
+  const handleToggleRecordVo = useCallback(() => {
+    if (isRecordingVo) handleStopVoiceoverRecording();
+    else void handleStartVoiceoverRecording();
+  }, [isRecordingVo, handleStopVoiceoverRecording, handleStartVoiceoverRecording]);
+
+  // Keyboard shortcuts matching CapCut Web ContextMenu + Documentary Marker (M)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1216,6 +2181,9 @@ export default function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         handleTogglePlay();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        handleAddMarker();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -1246,6 +2214,15 @@ export default function App() {
           e.preventDefault();
           handleDuplicateSelected();
         }
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        if (
+          selectedClip &&
+          (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay') &&
+          selectedClip.mediaId
+        ) {
+          e.preventDefault();
+          handleApplyJCutLCut(selectedClip.id, 0, 0);
+        }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedClipId) {
           e.preventDefault();
@@ -1257,6 +2234,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     handleTogglePlay,
+    handleAddMarker,
     handleUndo,
     handleRedo,
     handleSplitAtPlayhead,
@@ -1265,7 +2243,9 @@ export default function App() {
     handlePasteClipboard,
     handleDuplicateSelected,
     handleDeleteSelected,
+    handleApplyJCutLCut,
     selectedClipId,
+    selectedClip,
     clipboardClip,
   ]);
 
@@ -1327,7 +2307,7 @@ export default function App() {
   const hasTextClips = activeProject.clips.some((c) => c.trackType === 'text');
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#0B0C0E] text-[#F2F4F8] lg:gap-1.5">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#121213] text-[#F5F5F7]">
       <TopBar
         projectName={activeProject.name}
         lastSavedAt={activeProject.updatedAt}
@@ -1338,9 +2318,9 @@ export default function App() {
         onOpenExport={handleOpenExport}
       />
 
-      {/* CapCut Desktop Upper Workspace: 3 Side-by-Side Rounded Studio Panes */}
-      <main className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(320px,35%)_minmax(320px,37%)_minmax(280px,28%)] lg:gap-1.5 lg:px-1.5 overflow-hidden">
-        <div className="hidden lg:flex min-h-0 overflow-hidden">
+      {/* CapCut Studio Workspace: Collapsible Left Rail + Fluid Center Stage + Collapsible Right Rail */}
+      <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
           <ResourceSidebar
             activeTab={sidebarTab}
             onChangeTab={setSidebarTab}
@@ -1354,11 +2334,36 @@ export default function App() {
             onAddTextPreset={handleAddTextPreset}
             onImportSubtitles={handleImportSubtitles}
             onGenerateSubtitles={handleGenerateSubtitles}
+            onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
             onExportSrt={handleExportSrt}
             hasTextClips={hasTextClips}
             onApplyFilter={handleApplyFilter}
             onAddEffect={handleAddEffect}
+            onApplyTransition={handleApplyTransition}
             activeFilter={activeFilter}
+            project={activeProject}
+            playheadTime={playheadTime}
+            selectedClip={selectedClip}
+            isRecordingVo={isRecordingVo}
+            voElapsedSec={voElapsedSec}
+            voLevel={voLevel}
+            playWhileRecording={playWhileRecording}
+            autoDuckOnVo={autoDuckOnVo}
+            onTogglePlayWhileRecording={() => setPlayWhileRecording((v) => !v)}
+            onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
+            onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
+            onStopVoiceoverRecording={handleStopVoiceoverRecording}
+            onApplyKenBurns={handleApplyKenBurns}
+            onAddDocCard={handleAddDocCard}
+            onAddAnnotation={handleAddAnnotation}
+            onAddDocMap={handleAddDocMap}
+            onAddDocTimelineBar={handleAddDocTimelineBar}
+            onAddMarker={handleAddMarker}
+            onUpdateMarker={handleUpdateMarker}
+            onDeleteMarker={handleDeleteMarker}
+            onSeek={handleSeek}
+            onUpdateProjectNotes={handleUpdateProjectNotes}
+            onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
           />
         </div>
 
@@ -1369,6 +2374,7 @@ export default function App() {
           isPlaying={isPlaying}
           isMuted={isMuted}
           selectedClip={selectedClip}
+          selectedAnnotationId={selectedAnnotationId}
           mediaMap={mediaMap}
           elementCache={elementCacheRef.current}
           onTogglePlay={handleTogglePlay}
@@ -1376,25 +2382,39 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onChangeAspectRatio={handleChangeAspectRatio}
           onUpdateClipTransform={handleUpdateClipTransform}
+          onSelectAnnotation={setSelectedAnnotationId}
+          onUpdateAnnotationRect={handleUpdateAnnotationRect}
           onOpenContextMenu={handleOpenContextMenu}
+          onImportFiles={handleImportFiles}
+          onSplitSelected={handleSplitAtPlayhead}
+          onFlipSelected={handleFlipSelected}
+          onDuplicateSelected={handleDuplicateSelected}
+          onDeleteSelected={handleDeleteSelected}
+          mediaFrameTick={mediaFrameTick}
         />
 
-        <div className="hidden lg:flex min-h-0 overflow-hidden">
+        <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
           <InspectorPanel
             project={activeProject}
             playheadTime={playheadTime}
             selectedClip={selectedClip}
             selectedMedia={selectedMedia}
+            selectedAnnotationId={selectedAnnotationId}
+            onSelectAnnotation={setSelectedAnnotationId}
+            onAddAnnotation={handleAddAnnotation}
             onUpdateClip={handleUpdateClip}
             onDeleteClip={handleDeleteClipById}
             onUpdateProject={handleUpdateProject}
             onAutoSyncAudio={handleAutoSyncAudio}
+            onApplyJCutLCut={handleApplyJCutLCut}
+            onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
+            onRemoveSilences={handleRemoveClipSilences}
           />
         </div>
       </main>
 
-      {/* CapCut Desktop Bottom Half: Compact Full-Width Multi-Track Timeline */}
-      <div className="lg:px-1.5 lg:pb-1.5 shrink-0">
+      {/* CapCut Desktop Bottom Half: Full-Width Multi-Track Timeline */}
+      <div className="shrink-0">
         <TimelinePanel
           project={activeProject}
           playheadTime={playheadTime}
@@ -1435,7 +2455,8 @@ export default function App() {
               activeProject.clips,
               clipId,
               playheadRef.current,
-              activeProject.beatMarkers
+              activeProject.beatMarkers,
+              activeProject.markers
             );
             const snapped = snapTime(candidateStart, targets, 12 / pixelsPerSecond, snapEnabled);
             setActiveProject((prev) => ({
@@ -1456,6 +2477,11 @@ export default function App() {
             }));
           }}
           onOpenContextMenu={(e, clip) => setContextMenu({ x: e.clientX, y: e.clientY, clip })}
+          onImportFiles={handleImportFiles}
+          isRecordingVo={isRecordingVo}
+          onQuickToggleRecordVo={handleToggleRecordVo}
+          onAddMarkerAtPlayhead={() => handleAddMarker()}
+          onSelectMarker={() => setSidebarTab('doc')}
         />
       </div>
 
@@ -1485,7 +2511,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="h-[68vh] bg-[#16181D] rounded-t-3xl border-t border-white/15 flex flex-col overflow-hidden shadow-2xl"
+            className="h-[68vh] bg-[#161617] rounded-t-3xl border-t border-white/15 flex flex-col overflow-hidden shadow-2xl"
           >
             <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between shrink-0 relative">
               <div className="w-10 h-1 rounded-full bg-white/20 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
@@ -1496,7 +2522,7 @@ export default function App() {
                 type="button"
                 onClick={() => setMobileSheet(null)}
                 aria-label="Close drawer"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#8E8E93] hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1516,11 +2542,36 @@ export default function App() {
                   onAddTextPreset={handleAddTextPreset}
                   onImportSubtitles={handleImportSubtitles}
                   onGenerateSubtitles={handleGenerateSubtitles}
+                  onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
                   onExportSrt={handleExportSrt}
                   hasTextClips={hasTextClips}
                   onApplyFilter={handleApplyFilter}
                   onAddEffect={handleAddEffect}
+                  onApplyTransition={handleApplyTransition}
                   activeFilter={activeFilter}
+                  project={activeProject}
+                  playheadTime={playheadTime}
+                  selectedClip={selectedClip}
+                  isRecordingVo={isRecordingVo}
+                  voElapsedSec={voElapsedSec}
+                  voLevel={voLevel}
+                  playWhileRecording={playWhileRecording}
+                  autoDuckOnVo={autoDuckOnVo}
+                  onTogglePlayWhileRecording={() => setPlayWhileRecording((v) => !v)}
+                  onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
+                  onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
+                  onStopVoiceoverRecording={handleStopVoiceoverRecording}
+                  onApplyKenBurns={handleApplyKenBurns}
+                  onAddDocCard={handleAddDocCard}
+                  onAddAnnotation={handleAddAnnotation}
+                  onAddDocMap={handleAddDocMap}
+                  onAddDocTimelineBar={handleAddDocTimelineBar}
+                  onAddMarker={handleAddMarker}
+                  onUpdateMarker={handleUpdateMarker}
+                  onDeleteMarker={handleDeleteMarker}
+                  onSeek={handleSeek}
+                  onUpdateProjectNotes={handleUpdateProjectNotes}
+                  onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
                   compactMobile
                 />
               ) : (
@@ -1529,6 +2580,9 @@ export default function App() {
                   playheadTime={playheadTime}
                   selectedClip={selectedClip}
                   selectedMedia={selectedMedia}
+                  selectedAnnotationId={selectedAnnotationId}
+                  onSelectAnnotation={setSelectedAnnotationId}
+                  onAddAnnotation={handleAddAnnotation}
                   onUpdateClip={(clipId, updater) =>
                     commitProjectChange((p) => ({
                       ...p,
@@ -1547,6 +2601,9 @@ export default function App() {
                   }}
                   onUpdateProject={(updater) => commitProjectChange(updater)}
                   onAutoSyncAudio={handleAutoSyncAudio}
+                  onApplyJCutLCut={handleApplyJCutLCut}
+                  onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
+                  onRemoveSilences={handleRemoveClipSilences}
                   compactMobile
                 />
               )}
@@ -1575,6 +2632,9 @@ export default function App() {
         onUngroup={handleUngroupSelected}
         onFlip={handleFlipSelected}
         onDownloadFrame={handleDownloadFramePng}
+        onSeparateAudio={() => {
+          if (contextMenu) handleApplyJCutLCut(contextMenu.clip.id, 0, 0);
+        }}
       />
 
       {/* Projects Switcher Modal */}
@@ -1654,7 +2714,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-xl bg-[#18191E] border border-white/12 shadow-2xl overflow-hidden"
+            className="w-full max-w-md rounded-xl bg-[#161617] border border-white/12 shadow-2xl overflow-hidden"
           >
             <div className="px-4 py-3 border-b border-white/8 flex items-center justify-between">
               <h2 className="text-sm font-display font-semibold text-white">Keyboard Shortcuts</h2>
@@ -1662,7 +2722,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
                 aria-label="Close shortcuts"
-                className="p-1 rounded hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1 rounded hover:bg-white/10 text-[#8E8E93] hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1670,6 +2730,7 @@ export default function App() {
             <div className="p-4 space-y-2 text-xs">
               {[
                 ['Play / Pause', 'Space'],
+                ['Add timeline marker', 'M'],
                 ['Split clip at playhead', 'Ctrl / Cmd + B'],
                 ['Undo', 'Ctrl / Cmd + Z'],
                 ['Redo', 'Ctrl / Cmd + Shift + Z'],
@@ -1677,14 +2738,15 @@ export default function App() {
                 ['Cut clip', 'Ctrl / Cmd + X'],
                 ['Paste clip', 'Ctrl / Cmd + V'],
                 ['Duplicate clip', 'Ctrl / Cmd + D'],
+                ['Separate audio', 'Ctrl / Cmd + Shift + S'],
                 ['Delete selected clip', 'Backspace / Delete'],
               ].map(([label, keys]) => (
                 <div
                   key={label}
                   className="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0"
                 >
-                  <span className="text-slate-300">{label}</span>
-                  <kbd className="px-2 py-0.5 rounded bg-[#101114] border border-white/12 font-mono-num text-[11px] text-[#00C4CC]">
+                  <span className="text-neutral-300">{label}</span>
+                  <kbd className="px-2 py-0.5 rounded-md bg-[#222225] font-mono-num text-[11px] text-neutral-200">
                     {keys}
                   </kbd>
                 </div>
@@ -1699,7 +2761,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-[#1F222A] border border-[#00C4CC]/40 text-xs font-medium text-white shadow-xl pointer-events-none"
+          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[#222225] border border-white/[0.08] text-xs font-medium text-white shadow-2xl pointer-events-none"
         >
           {toast}
         </div>

@@ -141,11 +141,11 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
   const activeStroke = CURVE_CHANNEL_META.find((c) => c.id === curveChannel)?.stroke || '#E2E8F0';
 
   return (
-    <div className="space-y-4 pt-3 border-t border-white/[0.06]">
+    <div className="space-y-4 pt-3.5 border-t border-white/[0.05]">
       {/* RGB Curves */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-slate-200">RGB Curves</span>
+          <span className="text-[11px] font-medium text-neutral-200">RGB Curves</span>
           <button
             type="button"
             onClick={() =>
@@ -154,23 +154,23 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                 curves: { ...curves, [curveChannel]: createDefaultCurvePoints() },
               })
             }
-            className="text-[10px] text-slate-400 hover:text-[#00C4CC] flex items-center gap-0.5 cursor-pointer"
+            className="text-[10px] text-neutral-400 hover:text-[#00E5F5] flex items-center gap-0.5 cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" />
             <span>Reset</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-0.5 rounded bg-[#0F1014]">
+        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#121213]">
           {CURVE_CHANNEL_META.map((ch) => (
             <button
               key={ch.id}
               type="button"
               onClick={() => setCurveChannel(ch.id)}
-              className={`h-6 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`h-6 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
                 curveChannel === ch.id
-                  ? 'bg-[#262933] text-white ring-1 ring-white/15'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#2A2A2D] text-white'
+                  : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
               {ch.label}
@@ -178,18 +178,18 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
           ))}
         </div>
 
-        <div className="rounded-md bg-[#0E0F13] border border-white/[0.06] p-2">
+        <div className="rounded-lg bg-[#121213] p-2">
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             className="w-full h-20 overflow-visible block"
           >
-            <line x1="25" y1="0" x2="25" y2="100" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" />
-            <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" />
-            <line x1="75" y1="0" x2="75" y2="100" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" />
-            <line x1="0" y1="25" x2="100" y2="25" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" />
-            <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" />
-            <line x1="0" y1="75" x2="100" y2="75" stroke="rgba(255,255,255,0.06)" strokeWidth="0.6" />
+            <line x1="25" y1="0" x2="25" y2="100" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
+            <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
+            <line x1="75" y1="0" x2="75" y2="100" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
+            <line x1="0" y1="25" x2="100" y2="25" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
+            <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
+            <line x1="0" y1="75" x2="100" y2="75" stroke="rgba(255,255,255,0.05)" strokeWidth="0.6" />
             <line x1="0" y1="100" x2="100" y2="0" stroke="rgba(255,255,255,0.12)" strokeDasharray="2 2" strokeWidth="0.6" />
             <path d={buildCurvePath(activeCurve)} fill="none" stroke={activeStroke} strokeWidth="1.8" />
           </svg>
@@ -205,8 +205,8 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
           ).map((pt) => (
             <div key={pt.key} className="space-y-0.5">
               <div className="flex justify-between text-[10px]">
-                <span className="text-slate-400">{pt.label}</span>
-                <span className="font-mono-num text-slate-300">{activeCurve[pt.key]}</span>
+                <span className="text-neutral-400">{pt.label}</span>
+                <span className="font-mono-num text-neutral-300">{activeCurve[pt.key]}</span>
               </div>
               <input
                 type="range"
@@ -224,9 +224,9 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
       </div>
 
       {/* 3-Way Color Wheels */}
-      <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+      <div className="space-y-2 pt-3 border-t border-white/[0.05]">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-slate-200">Color Wheels</span>
+          <span className="text-[11px] font-medium text-neutral-200">Color Wheels</span>
           <button
             type="button"
             onClick={() =>
@@ -235,7 +235,7 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                 colorWheels: createDefaultColorWheels(),
               })
             }
-            className="text-[10px] text-slate-400 hover:text-[#00C4CC] flex items-center gap-0.5 cursor-pointer"
+            className="text-[10px] text-neutral-400 hover:text-[#00E5F5] flex items-center gap-0.5 cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" />
             <span>Reset</span>
@@ -262,7 +262,7 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                       },
                     })
                   }
-                  className="w-16 h-16 rounded-full relative cursor-crosshair border border-white/15 shadow-inner touch-none"
+                  className="w-16 h-16 rounded-full relative cursor-crosshair border border-white/10 shadow-inner touch-none"
                   style={{
                     background:
                       'radial-gradient(circle, rgba(255,255,255,0.08) 0%, rgba(16,17,22,0.5) 75%), conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #d946ef, #ef4444)',
@@ -277,7 +277,7 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                     }}
                   />
                 </div>
-                <span className="text-[10px] text-slate-400">{w.label}</span>
+                <span className="text-[10px] text-neutral-400">{w.label}</span>
               </div>
             );
           })}
@@ -285,9 +285,9 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
       </div>
 
       {/* LUT Import & Presets */}
-      <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+      <div className="space-y-2 pt-3 border-t border-white/[0.05]">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-slate-200">3D LUT (.cube)</span>
+          <span className="text-[11px] font-medium text-neutral-200">3D LUT (.cube)</span>
           <input
             ref={lutInputRef}
             type="file"
@@ -304,23 +304,23 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
           <button
             type="button"
             onClick={() => lutInputRef.current?.click()}
-            className="px-2 py-1 rounded bg-[#21232B] hover:bg-[#2A2D37] text-[10px] font-medium text-slate-200 flex items-center gap-1 cursor-pointer"
+            className="h-7 px-2.5 rounded-md bg-[#222225] hover:bg-[#2A2A2D] text-[10px] font-medium text-neutral-200 flex items-center gap-1 cursor-pointer"
           >
-            <Upload className="w-2.5 h-2.5 text-[#00C4CC]" />
+            <Upload className="w-2.5 h-2.5 text-[#00E5F5]" />
             <span>Import LUT</span>
           </button>
         </div>
 
         {adjustments.lut && (
-          <div className="px-2 py-1 rounded bg-[#00C4CC]/15 border border-[#00C4CC]/40 flex items-center justify-between gap-2">
-            <span className="text-[10px] text-[#00C4CC] font-medium truncate">
+          <div className="px-2.5 py-1.5 rounded-lg bg-[#112F33] flex items-center justify-between gap-2">
+            <span className="text-[10px] text-[#00E5F5] font-medium truncate">
               Active: {adjustments.lut.name}
             </span>
             <button
               type="button"
               onClick={() => onChangeAdjustments({ ...adjustments, lut: null })}
               aria-label="Clear active LUT"
-              className="text-[#00C4CC] hover:text-white cursor-pointer"
+              className="text-[#00E5F5] hover:text-white cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -329,7 +329,7 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
 
         {lutError && <p className="text-[10px] text-rose-400">{lutError}</p>}
 
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-3 gap-1.5">
           {BUILTIN_LUTS.map((preset) => {
             const active = adjustments.lut?.name === preset.name;
             return (
@@ -342,10 +342,10 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                     lut: active ? null : preset,
                   })
                 }
-                className={`h-7 px-1.5 rounded text-[10px] font-medium truncate cursor-pointer ${
+                className={`h-7 px-1.5 rounded-md text-[10px] font-medium truncate transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#00C4CC]/20 text-[#00C4CC] ring-1 ring-[#00C4CC]/60'
-                    : 'bg-[#1D1F26] text-slate-300 hover:bg-[#262933]'
+                    ? 'bg-[#112F33] text-[#00E5F5]'
+                    : 'bg-[#222225] text-neutral-300 hover:bg-[#2A2A2D]'
                 }`}
               >
                 {preset.name}

@@ -102,10 +102,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       aria-labelledby="export-modal-title"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-md rounded-2xl bg-[#15181E] border border-white/12 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-md rounded-2xl bg-[#161617] border border-white/12 shadow-2xl overflow-hidden">
         <div className="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Film className="w-4 h-4 text-[#00E5D1]" />
+            <Film className="w-4 h-4 text-[#00E5F5]" />
             <h2 id="export-modal-title" className="text-sm font-display font-bold text-white">
               Export Video
             </h2>
@@ -114,22 +114,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             type="button"
             onClick={handleClose}
             aria-label="Close export dialog"
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-neutral-400 hover:text-white hover:bg-white/10"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-4 space-y-4">
-          <div className="flex items-center justify-between text-xs text-slate-300 bg-[#0B0C0E] p-3 rounded-xl border border-white/8">
+          <div className="flex items-center justify-between text-xs text-neutral-300 bg-[#121213] p-3 rounded-xl border border-white/8">
             <span>{project.name}</span>
-            <span className="font-mono-num text-slate-400">
+            <span className="font-mono-num text-neutral-400">
               {outW}×{outH} · {formatTimecode(totalDur)}
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <span className="text-[11px] font-medium text-slate-400">Resolution Preset</span>
+            <span className="text-[11px] font-medium text-neutral-400">Resolution Preset</span>
             <div className="grid grid-cols-3 gap-2">
               {[
                 { scale: 0.5 as const, label: '480p Fast' },
@@ -143,8 +143,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onClick={() => setResolutionScale(opt.scale)}
                   className={`min-h-[38px] rounded-lg text-xs font-medium transition-colors ${
                     resolutionScale === opt.scale
-                      ? 'bg-[#00E5D1] text-[#080B0D] font-semibold'
-                      : 'bg-[#1A1D24] text-slate-300 hover:bg-[#232732]'
+                      ? 'bg-[#00E5F5] text-[#121213] font-semibold'
+                      : 'bg-[#222225] text-neutral-300 hover:bg-[#2A2A2D]'
                   }`}
                 >
                   {opt.label}
@@ -156,12 +156,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {(rendering || progress > 0) && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-300">{statusText}</span>
-                <span className="font-mono-num text-[#00E5D1] font-semibold">{progress}%</span>
+                <span className="text-neutral-300">{statusText}</span>
+                <span className="font-mono-num text-[#00E5F5] font-semibold">{progress}%</span>
               </div>
               <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
                 <div
-                  className="h-full bg-[#00E5D1] transition-all duration-150"
+                  className="h-full bg-[#00E5F5] transition-all duration-150"
                   style={{ width: `${progress}%` }}
                 />
               </div>
@@ -176,7 +176,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {downloadUrl ? (
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs text-[#00E5D1] font-medium">
+              <div className="flex items-center gap-2 text-xs text-[#00E5F5] font-medium">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Rendered in browser and ready to download</span>
               </div>
@@ -188,7 +188,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <a
                 href={downloadUrl}
                 download={`${project.name.replace(/[^a-z0-9-_]+/gi, '_')}.webm`}
-                className="w-full min-h-[44px] rounded-xl bg-[#00E5D1] hover:bg-[#00CCBA] text-[#080B0D] font-display font-bold text-xs flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] rounded-xl bg-[#00E5F5] hover:bg-[#33ECFA] text-[#121213] font-display font-bold text-xs flex items-center justify-center gap-2"
               >
                 <Download className="w-4 h-4" />
                 <span>Download Video (.webm)</span>
@@ -199,7 +199,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               type="button"
               disabled={rendering}
               onClick={startRender}
-              className="w-full min-h-[44px] rounded-xl bg-[#00E5D1] hover:bg-[#00CCBA] disabled:opacity-50 text-[#080B0D] font-display font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] rounded-xl bg-[#00E5F5] hover:bg-[#33ECFA] disabled:opacity-50 text-[#121213] font-display font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>{rendering ? 'Rendering in Browser...' : 'Render & Export Video'}</span>

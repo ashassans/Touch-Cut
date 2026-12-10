@@ -11,22 +11,40 @@ export function computeDuckedMultiplier(
   if (!dsp?.ducking) return 1;
 
   const mutedTrackIds = new Set(tracks.filter((t) => t.muted).map((t) => t.id));
-  const hasForegroundSpeechOrOtherAudio = allClips.some((other) => {
-    if (other.id === clip.id) return false;
-    if (other.muted || mutedTrackIds.has(other.trackId)) return false;
-    if (other.trackType !== 'audio' && other.trackType !== 'main' && other.trackType !== 'overlay') {
-      return false;
-    }
-    if (other.trackType === 'audio' && other.audioDsp?.ducking) {
-      return false; // two background beds don't duck each other
-    }
-    if (other.volume <= 0.05) return false;
-    return timelineTime >= other.startTime && timelineTime < other.startTime + other.duration;
-  });
-
-  if (!hasForegroundSpeechOrOtherAudio) return 1;
   const amount = Math.max(0, Math.min(0.85, dsp.duckingAmount ?? 0.55));
-  return 1 - amount;
+  const rampSec = 0.18;
+
+  let maxDuckFactor = 0;
+  for (const other of allClips) {
+    if (other.id === clip.id) continue;
+    if (other.muted || mutedTrackIds.has(other.trackId)) continue;
+    if (other.trackType !== 'audio' && other.trackType !== 'main' && other.trackType !== 'overlay') {
+      continue;
+    }
+    if (other.audioRole === 'music' || other.audioRole === 'ambient') continue;
+    if (other.trackType === 'audio' && other.audioDsp?.ducking) {
+      continue; // two background beds don't duck each other
+    }
+    if (other.volume <= 0.05) continue;
+
+    const start = other.startTime;
+    const end = other.startTime + other.duration;
+    if (timelineTime >= start && timelineTime < end) {
+      maxDuckFactor = 1;
+      break;
+    }
+    // Smooth attack just before speech begins and smooth release after speech ends
+    if (timelineTime >= start - rampSec && timelineTime < start) {
+      const p = (timelineTime - (start - rampSec)) / rampSec;
+      maxDuckFactor = Math.max(maxDuckFactor, p);
+    } else if (timelineTime >= end && timelineTime < end + rampSec) {
+      const p = 1 - (timelineTime - end) / rampSec;
+      maxDuckFactor = Math.max(maxDuckFactor, p);
+    }
+  }
+
+  if (maxDuckFactor <= 0) return 1;
+  return 1 - amount * maxDuckFactor;
 }
 
 export function computeEffectiveClipAudioGain(

@@ -1,6 +1,7 @@
 import type {
   AudioDspSettings,
   ClipAdjustments,
+  ClipMaskConfig,
   ClipTransform,
   CustomTransitionConfig,
   TimelineClip,
@@ -8,6 +9,7 @@ import type {
   TrackType,
 } from '../types/editor';
 import { createDefaultColorWheels, createDefaultRgbCurves } from './colorGrading';
+import { integrateSpeedRampSourceTime } from './speedRamp';
 
 export const MIN_CLIP_DURATION = 0.25;
 
@@ -54,6 +56,19 @@ export function createDefaultCustomTransition(): CustomTransitionConfig {
     rotateDeg: 0,
     blurPx: 6,
     easing: 'ease-out',
+  };
+}
+
+export function createDefaultClipMask(): ClipMaskConfig {
+  return {
+    shape: 'none',
+    x: 0,
+    y: 0,
+    width: 0.65,
+    height: 0.65,
+    rotation: 0,
+    feather: 12,
+    invert: false,
   };
 }
 
@@ -224,7 +239,8 @@ export function collectSnapTargets(
   clips: TimelineClip[],
   excludeClipId: string,
   playheadTime: number,
-  beatMarkers: number[] = []
+  beatMarkers: number[] = [],
+  timelineMarkers: Array<{ time: number }> = []
 ): number[] {
   const targets = new Set<number>([0, playheadTime]);
   for (const clip of clips) {
@@ -234,6 +250,9 @@ export function collectSnapTargets(
   }
   for (const beat of beatMarkers) {
     targets.add(beat);
+  }
+  for (const marker of timelineMarkers) {
+    targets.add(marker.time);
   }
   return Array.from(targets);
 }
@@ -428,22 +447,23 @@ export function getActiveClipsAtTime(
 }
 
 export function getSourceTimeForClip(clip: TimelineClip, timelineTime: number): number {
-  const elapsed = Math.max(0, timelineTime - clip.startTime);
-  const speed = Math.max(0.25, clip.speed || 1);
-  const rawSourceTime = clip.trimStart + elapsed * speed;
-  if (clip.sourceDuration > 0) {
-    return Math.min(clip.sourceDuration, rawSourceTime);
-  }
-  return rawSourceTime;
+  return integrateSpeedRampSourceTime(clip, timelineTime);
 }
 
 export function cloneClipForClipboard(clip: TimelineClip): TimelineClip {
   return {
     ...clip,
     groupId: undefined,
-    adjustments: { ...clip.adjustments },
+    adjustments: structuredClone(clip.adjustments),
     transform: { ...clip.transform },
-    textStyle: clip.textStyle ? { ...clip.textStyle } : undefined,
+    speedRamp: clip.speedRamp ? structuredClone(clip.speedRamp) : undefined,
+    mask: clip.mask ? { ...clip.mask } : undefined,
+    chromaKey: clip.chromaKey ? { ...clip.chromaKey } : undefined,
+    textStyle: clip.textStyle ? structuredClone(clip.textStyle) : undefined,
+    docCard: clip.docCard ? structuredClone(clip.docCard) : undefined,
+    docMap: clip.docMap ? structuredClone(clip.docMap) : undefined,
+    docTimelineBar: clip.docTimelineBar ? structuredClone(clip.docTimelineBar) : undefined,
+    annotations: clip.annotations ? structuredClone(clip.annotations) : undefined,
     keyframes: clip.keyframes ? structuredClone(clip.keyframes) : undefined,
     audioDsp: clip.audioDsp ? structuredClone(clip.audioDsp) : undefined,
   };

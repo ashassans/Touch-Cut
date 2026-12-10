@@ -39,18 +39,18 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
 
   return (
     <div className="space-y-3.5">
-      <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+      <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.05]">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-white truncate">{clip.name}</p>
-          <p className="text-[10px] text-slate-400 font-mono-num">
-            {clip.trackType.toUpperCase()} · t={clipLocalTime.toFixed(2)}s
+          <p className="text-xs font-medium text-white truncate">{clip.name}</p>
+          <p className="text-[10px] text-neutral-400 font-mono-num">
+            {clip.trackType.toUpperCase()} · {clipLocalTime.toFixed(2)}s
           </p>
         </div>
         <button
           type="button"
           onClick={onResetTransform}
           aria-label="Reset transform"
-          className="text-[11px] text-slate-400 hover:text-[#00C4CC] flex items-center gap-1 cursor-pointer shrink-0"
+          className="text-[11px] text-neutral-400 hover:text-[#00E5F5] flex items-center gap-1 cursor-pointer shrink-0"
         >
           <RotateCcw className="w-3 h-3" />
           <span>Reset</span>
@@ -60,10 +60,10 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       {/* Scale */}
       <div className="space-y-1">
         <div className="flex justify-between items-center text-[11px]">
-          <span className="flex items-center gap-1 text-slate-400">
+          <span className="flex items-center gap-1 text-neutral-400">
             Scale {renderKfButton('scale', evaluatedTransform.scale, 'scale')}
           </span>
-          <span className="font-mono-num text-slate-200">
+          <span className="font-mono-num text-neutral-200">
             {Math.round(evaluatedTransform.scale * 100)}%
           </span>
         </div>
@@ -80,10 +80,10 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       </div>
 
       {/* Position X / Y */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2.5">
         <div className="space-y-1">
           <div className="flex items-center justify-between">
-            <label htmlFor={`pos-x-${clip.id}`} className="text-[11px] text-slate-400">
+            <label htmlFor={`pos-x-${clip.id}`} className="text-[11px] text-neutral-400">
               Position X (%)
             </label>
             {renderKfButton('x', evaluatedTransform.x, 'position X')}
@@ -100,12 +100,12 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                 Math.max(-0.48, Math.min(0.48, Number(e.target.value) / 100 || 0))
               )
             }
-            className="w-full h-7 rounded bg-[#101114] border border-white/10 focus:border-[#00C4CC] px-2 text-xs font-mono-num text-white outline-none"
+            className="w-full h-7 rounded-md bg-[#121213] border border-white/[0.06] focus:border-[#00E5F5] px-2 text-xs font-mono-num text-white outline-none"
           />
         </div>
         <div className="space-y-1">
           <div className="flex items-center justify-between">
-            <label htmlFor={`pos-y-${clip.id}`} className="text-[11px] text-slate-400">
+            <label htmlFor={`pos-y-${clip.id}`} className="text-[11px] text-neutral-400">
               Position Y (%)
             </label>
             {renderKfButton('y', evaluatedTransform.y, 'position Y')}
@@ -122,7 +122,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                 Math.max(-0.48, Math.min(0.48, Number(e.target.value) / 100 || 0))
               )
             }
-            className="w-full h-7 rounded bg-[#101114] border border-white/10 focus:border-[#00C4CC] px-2 text-xs font-mono-num text-white outline-none"
+            className="w-full h-7 rounded-md bg-[#121213] border border-white/[0.06] focus:border-[#00E5F5] px-2 text-xs font-mono-num text-white outline-none"
           />
         </div>
       </div>
@@ -130,10 +130,10 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       {/* Rotation */}
       <div className="space-y-1">
         <div className="flex justify-between items-center text-[11px]">
-          <span className="flex items-center gap-1 text-slate-400">
+          <span className="flex items-center gap-1 text-neutral-400">
             Rotation {renderKfButton('rotation', evaluatedTransform.rotation, 'rotation')}
           </span>
-          <span className="font-mono-num text-slate-200">
+          <span className="font-mono-num text-neutral-200">
             {Math.round(evaluatedTransform.rotation)}°
           </span>
         </div>
@@ -150,16 +150,16 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       </div>
 
       {/* Anchor Point */}
-      <div className="p-2.5 rounded-lg bg-[#101116] border border-white/[0.06] space-y-2">
+      <div className="pt-3 border-t border-white/[0.05] space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-slate-200 flex items-center gap-1.5">
+          <span className="text-[11px] font-medium text-neutral-200 flex items-center gap-1.5">
             <Crosshair className="w-3.5 h-3.5 text-[#FACC15]" />
             <span>Anchor Point</span>
           </span>
           <button
             type="button"
             onClick={() => onUpdateAnchor(0, 0)}
-            className="text-[10px] text-slate-400 hover:text-[#00C4CC] cursor-pointer"
+            className="text-[10px] text-neutral-400 hover:text-[#00E5F5] cursor-pointer"
           >
             Center
           </button>
@@ -169,7 +169,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
           <div
             role="group"
             aria-label="Anchor point presets"
-            className="grid grid-cols-3 gap-0.5 p-1 rounded bg-[#181A20] border border-white/[0.06] shrink-0"
+            className="grid grid-cols-3 gap-0.5 p-1 rounded-lg bg-[#121213] shrink-0"
           >
             {ANCHOR_PRESETS.map((pt) => {
               const active =
@@ -183,8 +183,8 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                   onClick={() => onUpdateAnchor(pt.ax, pt.ay)}
                   className={`w-5 h-5 rounded text-[10px] flex items-center justify-center cursor-pointer transition-colors ${
                     active
-                      ? 'bg-[#FACC15] text-[#080B0D] font-bold'
-                      : 'text-slate-400 hover:text-white hover:bg-white/10'
+                      ? 'bg-[#FACC15] text-[#121213] font-bold'
+                      : 'text-neutral-400 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {pt.label}
@@ -195,7 +195,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
 
           <div className="flex-1 grid grid-cols-2 gap-1.5">
             <div className="space-y-0.5">
-              <label htmlFor={`anchor-x-${clip.id}`} className="text-[10px] text-slate-400 block">
+              <label htmlFor={`anchor-x-${clip.id}`} className="text-[10px] text-neutral-400 block">
                 Anchor X (%)
               </label>
               <input
@@ -208,11 +208,11 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                   const v = Math.max(-0.5, Math.min(0.5, (Number(e.target.value) || 0) / 100));
                   onUpdateAnchor(v, anchorY);
                 }}
-                className="w-full h-7 rounded bg-[#181A20] border border-white/10 focus:border-[#FACC15] px-1.5 text-xs font-mono-num text-white outline-none"
+                className="w-full h-7 rounded-md bg-[#121213] border border-white/[0.06] focus:border-[#FACC15] px-1.5 text-xs font-mono-num text-white outline-none"
               />
             </div>
             <div className="space-y-0.5">
-              <label htmlFor={`anchor-y-${clip.id}`} className="text-[10px] text-slate-400 block">
+              <label htmlFor={`anchor-y-${clip.id}`} className="text-[10px] text-neutral-400 block">
                 Anchor Y (%)
               </label>
               <input
@@ -225,7 +225,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                   const v = Math.max(-0.5, Math.min(0.5, (Number(e.target.value) || 0) / 100));
                   onUpdateAnchor(anchorX, v);
                 }}
-                className="w-full h-7 rounded bg-[#181A20] border border-white/10 focus:border-[#FACC15] px-1.5 text-xs font-mono-num text-white outline-none"
+                className="w-full h-7 rounded-md bg-[#121213] border border-white/[0.06] focus:border-[#FACC15] px-1.5 text-xs font-mono-num text-white outline-none"
               />
             </div>
           </div>
@@ -236,10 +236,10 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       <button
         type="button"
         onClick={() => onUpdateTransform('flipX', !clip.transform.flipX)}
-        className={`w-full min-h-[30px] rounded px-2.5 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
+        className={`w-full h-8 rounded-lg px-2.5 text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
           clip.transform.flipX
-            ? 'bg-[#00C4CC]/20 text-[#00C4CC] border border-[#00C4CC]/50'
-            : 'bg-[#21232B] text-slate-200 hover:bg-[#2A2D37]'
+            ? 'bg-[#112F33] text-[#00E5F5]'
+            : 'bg-[#222225] text-neutral-200 hover:bg-[#2A2A2D]'
         }`}
       >
         <FlipHorizontal2 className="w-3.5 h-3.5" />
@@ -247,12 +247,12 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       </button>
 
       {/* Blend / Opacity */}
-      <div className="space-y-1.5 pt-2.5 border-t border-white/[0.06]">
+      <div className="space-y-1.5 pt-3 border-t border-white/[0.05]">
         <div className="flex justify-between items-center text-[11px]">
-          <span className="flex items-center gap-1 text-slate-400">
+          <span className="flex items-center gap-1 text-neutral-400">
             Opacity {renderKfButton('opacity', evaluatedTransform.opacity, 'opacity')}
           </span>
-          <span className="font-mono-num text-slate-200">
+          <span className="font-mono-num text-neutral-200">
             {Math.round(evaluatedTransform.opacity * 100)}%
           </span>
         </div>

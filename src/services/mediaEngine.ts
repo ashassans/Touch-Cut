@@ -177,7 +177,8 @@ export async function createProceduralMediaAsset(hit: StockVideoHit): Promise<Me
 }
 
 async function extractVideoMetadata(
-  blob: Blob
+  blob: Blob,
+  fallbackDuration = 6
 ): Promise<{ duration: number; width: number; height: number; thumbnailDataUrl: string; filmstrip: string[] }> {
   const url = URL.createObjectURL(blob);
   try {
@@ -185,14 +186,44 @@ async function extractVideoMetadata(
     video.muted = true;
     video.playsInline = true;
     video.preload = 'auto';
-    video.src = url;
 
     await new Promise<void>((resolve, reject) => {
-      video.onloadedmetadata = () => resolve();
-      video.onerror = () => reject(new Error('Unable to read video metadata'));
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Timed out reading video metadata'));
+        }
+      }, 12000);
+      video.onloadeddata = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      video.onloadedmetadata = () => {
+        if (video.readyState >= 2 && !settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        }
+      };
+      video.onerror = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(new Error('Unable to read video metadata'));
+        }
+      };
+      video.src = url;
+      video.load();
     });
 
-    const duration = Math.max(1, Number.isFinite(video.duration) ? video.duration : 5);
+    const duration = Math.max(
+      1,
+      Number.isFinite(video.duration) && video.duration > 0 ? video.duration : fallbackDuration
+    );
     const width = video.videoWidth || 1280;
     const height = video.videoHeight || 720;
 
@@ -205,18 +236,35 @@ async function extractVideoMetadata(
     if (ctx) {
       const sampleCount = 5;
       for (let i = 0; i < sampleCount; i++) {
-        const targetTime = Math.min(duration - 0.05, (i / sampleCount) * duration);
-        video.currentTime = Math.max(0, targetTime);
-        await new Promise<void>((res) => {
-          const onSeeked = () => {
-            video.removeEventListener('seeked', onSeeked);
-            res();
-          };
-          video.addEventListener('seeked', onSeeked);
-          setTimeout(res, 350);
-        });
+        const targetTime = Math.min(Math.max(0, duration - 0.08), (i / sampleCount) * duration);
+        if (Math.abs(video.currentTime - targetTime) > 0.04) {
+          await new Promise<void>((res) => {
+            let done = false;
+            const onSeeked = () => {
+              if (done) return;
+              done = true;
+              video.removeEventListener('seeked', onSeeked);
+              res();
+            };
+            video.addEventListener('seeked', onSeeked);
+            try {
+              video.currentTime = Math.max(0, targetTime);
+            } catch {
+              done = true;
+              video.removeEventListener('seeked', onSeeked);
+              res();
+            }
+            setTimeout(() => {
+              if (!done) {
+                done = true;
+                video.removeEventListener('seeked', onSeeked);
+                res();
+              }
+            }, 450);
+          });
+        }
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        filmstrip.push(canvas.toDataURL('image/jpeg', 0.7));
+        filmstrip.push(canvas.toDataURL('image/jpeg', 0.72));
       }
     }
 
@@ -239,10 +287,10 @@ export async function cachePixabayVideoAsset(hit: StockVideoHit): Promise<MediaA
 
   const resp = await fetch(hit.streamUrl);
   if (!resp.ok) {
-    throw new Error('Failed to fetch Pixabay stock video');
+    throw new Error('Failed to fetch stock video stream');
   }
   const blob = await resp.blob();
-  const meta = await extractVideoMetadata(blob);
+  const meta = await extractVideoMetadata(blob, hit.duration);
 
   const asset: MediaAsset = {
     id: `media-${hit.id}`,
@@ -252,9 +300,9 @@ export async function cachePixabayVideoAsset(hit: StockVideoHit): Promise<MediaA
     duration: meta.duration || hit.duration,
     width: meta.width || hit.width,
     height: meta.height || hit.height,
-    mimeType: blob.type || 'video/mp4',
+    mimeType: blob.type || 'video/webm',
     streamUrl: hit.streamUrl,
-    thumbnailDataUrl: meta.thumbnailDataUrl,
+    thumbnailDataUrl: meta.thumbnailDataUrl || hit.thumbnailUrl,
     filmstrip: meta.filmstrip,
     createdAt: Date.now(),
   };

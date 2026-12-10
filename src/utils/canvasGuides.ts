@@ -16,7 +16,7 @@ export interface SnapResult {
 export function createDefaultPreviewGuides(): PreviewGuideSettings {
   return {
     grid: false,
-    centerGuide: true,
+    centerGuide: false,
     safeArea: false,
     ruler: false,
     snapToCenter: true,

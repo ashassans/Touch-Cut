@@ -5,6 +5,7 @@ import {
   Download,
   FlipHorizontal2,
   Layers,
+  Music,
   Scissors,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ interface ContextMenuProps {
   onUngroup?: () => void;
   onFlip: () => void;
   onDownloadFrame: () => void;
+  onSeparateAudio?: () => void;
 }
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
@@ -52,6 +54,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onUngroup,
   onFlip,
   onDownloadFrame,
+  onSeparateAudio,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -76,8 +79,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   if (!menu) return null;
 
   // Keep menu inside viewport
-  const left = Math.min(window.innerWidth - 236, Math.max(8, menu.x));
-  const top = Math.min(window.innerHeight - 360, Math.max(8, menu.y));
+  const left = Math.min(window.innerWidth - 246, Math.max(8, menu.x));
+  const top = Math.min(window.innerHeight - 390, Math.max(8, menu.y));
+
+  const isVisual = menu.clip.trackType === 'main' || menu.clip.trackType === 'overlay';
+  const canSeparateAudio = isVisual && Boolean(menu.clip.mediaId) && Boolean(onSeparateAudio);
 
   const Item: React.FC<{
     icon: React.ReactNode;
@@ -96,20 +102,20 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onClose();
         }
       }}
-      className={`w-full px-3 py-2 rounded-lg flex items-center justify-between gap-4 text-xs transition-colors ${
+      className={`w-full px-3 py-1.5 rounded-lg flex items-center justify-between gap-4 text-[12px] transition-colors ${
         disabled
-          ? 'opacity-35 cursor-not-allowed text-slate-400'
+          ? 'opacity-35 cursor-not-allowed text-neutral-400'
           : danger
-            ? 'text-slate-100 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer'
-            : 'text-slate-100 hover:bg-white/10 cursor-pointer'
+            ? 'text-neutral-100 hover:bg-rose-500/15 hover:text-rose-300 cursor-pointer'
+            : 'text-neutral-100 hover:bg-white/[0.08] cursor-pointer'
       }`}
     >
       <span className="flex items-center gap-2.5">
-        <span className="text-slate-300">{icon}</span>
+        <span className="text-neutral-400">{icon}</span>
         <span>{label}</span>
       </span>
       {shortcut && (
-        <span className="font-mono-num text-[10px] text-slate-400">{shortcut}</span>
+        <span className="font-mono-num text-[10px] text-neutral-400">{shortcut}</span>
       )}
     </button>
   );
@@ -120,7 +126,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       role="menu"
       aria-label="Clip context actions"
       style={{ left: `${left}px`, top: `${top}px` }}
-      className="fixed z-50 w-[224px] rounded-2xl bg-[#1F222A] border border-white/12 p-1.5 shadow-2xl backdrop-blur-md"
+      className="fixed z-50 w-[234px] rounded-xl bg-[#222225] border border-white/[0.1] p-1.5 shadow-2xl"
     >
       <Item icon={<Scissors className="w-3.5 h-3.5" />} label="Split" shortcut="Ctrl B" onClick={onSplit} />
       <Item icon={<Copy className="w-3.5 h-3.5" />} label="Copy" shortcut="Ctrl C" onClick={onCopy} />
@@ -132,7 +138,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         disabled={!hasClipboard}
         onClick={onPaste}
       />
-      <div className="my-1 border-t border-white/8" />
+      <div className="my-1 border-t border-white/[0.07]" />
       <Item icon={<Copy className="w-3.5 h-3.5" />} label="Duplicate" shortcut="Ctrl D" onClick={onDuplicate} />
       {canGroup && onGroup && (
         <Item icon={<Layers className="w-3.5 h-3.5" />} label="Group Clips" onClick={onGroup} />
@@ -155,11 +161,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onClick={onRippleDelete}
         />
       )}
-      {(menu.clip.trackType === 'main' || menu.clip.trackType === 'overlay') && (
+      {isVisual && (
         <>
-          <div className="my-1 border-t border-white/8" />
+          <div className="my-1 border-t border-white/[0.07]" />
           <Item icon={<FlipHorizontal2 className="w-3.5 h-3.5" />} label="Mirror / Flip" onClick={onFlip} />
           <Item icon={<Download className="w-3.5 h-3.5" />} label="Save frame PNG" onClick={onDownloadFrame} />
+          {canSeparateAudio && onSeparateAudio && (
+            <Item
+              icon={<Music className="w-3.5 h-3.5" />}
+              label="Separate audio"
+              shortcut="Ctrl Shift S"
+              onClick={onSeparateAudio}
+            />
+          )}
         </>
       )}
     </div>
