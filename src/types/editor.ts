@@ -7,6 +7,12 @@ export type TransitionType =
   | 'fade'
   | 'cross-dissolve'
   | 'slide-left'
+  | 'slide-right'
+  | 'slide-up'
+  | 'wipe-right'
+  | 'iris-in'
+  | 'spin-zoom'
+  | 'fade-gold'
   | 'zoom-in'
   | 'zoom-out'
   | 'blur'
@@ -51,6 +57,10 @@ export type TextAnimation =
   | 'fade'
   | 'pop'
   | 'slide-up'
+  | 'slide-down'
+  | 'reveal-bar'
+  | 'scale-bounce'
+  | 'neon-flicker'
   | 'typewriter'
   | 'bounce'
   | 'wave'
@@ -80,7 +90,13 @@ export type EffectPresetId =
   | 'vignette-pulse'
   | 'blur'
   | 'glitch'
-  | 'shake';
+  | 'shake'
+  | 'light-leak'
+  | 'crt-scanlines'
+  | 'sepia-archive'
+  | 'zoom-pulse'
+  | 'prism-blur'
+  | 'duotone-cine';
 
 export type KenBurnsPreset =
   | 'none'
@@ -158,6 +174,61 @@ export interface DocTimelineBarConfig {
   accentColor: string;
   style: 'minimal-bar' | 'editorial-card';
 }
+
+export type DocChartMode = 'counter' | 'bar-chart' | 'line-trend';
+export type DocChartTheme = 'dark-glass' | 'editorial-light' | 'blueprint';
+
+export interface DocChartItem {
+  label: string;
+  value: number;
+  color?: string;
+}
+
+export interface DocChartConfig {
+  mode: DocChartMode;
+  theme: DocChartTheme;
+  title: string;
+  subtitle: string;
+  value: number;
+  startValue: number;
+  prefix: string;
+  suffix: string;
+  decimals: number;
+  accentColor: string;
+  items: DocChartItem[];
+}
+
+export type DocNewspaperStyle = 'aged-newsprint' | 'clean-editorial' | 'classified-memo';
+
+export interface DocNewspaperConfig {
+  publication: string;
+  date: string;
+  headline: string;
+  highlightQuote: string;
+  bodySnippet: string;
+  sourceTag: string;
+  paperStyle: DocNewspaperStyle;
+  highlightColor: string;
+  zoomIntensity: number; // 1.0 .. 1.45
+  tiltDeg: number; // -6 .. 6
+}
+
+export type DocSplitLayout = 'vertical-wipe' | 'horizontal-split' | 'top-bottom';
+export type DocSplitCompareMode = 'grade-vs-raw' | 'two-clips';
+
+export interface DocSplitCompareConfig {
+  layout: DocSplitLayout;
+  compareMode: DocSplitCompareMode;
+  secondaryMediaId?: string;
+  splitPosition: number; // 0.1 .. 0.9
+  animateWipe: boolean;
+  leftLabel: string;
+  rightLabel: string;
+  dividerColor: string;
+  dividerWidth: number;
+}
+
+export type TtsVoiceName = 'Charon' | 'Kore' | 'Fenrir' | 'Puck' | 'Zephyr';
 
 export type AudioRole = 'dialogue' | 'voiceover' | 'music' | 'ambient';
 
@@ -314,8 +385,16 @@ export interface ChromaKeyConfig {
 
 export interface CaptionWordTiming {
   word: string;
-  start: number; // clip-local seconds
-  end: number; // clip-local seconds
+  start: number; // cue-local seconds
+  end: number; // cue-local seconds
+}
+
+export interface TimedSubtitleCue {
+  id: string;
+  startTime: number; // clip-local seconds (relative to clip.startTime)
+  endTime: number; // clip-local seconds
+  text: string;
+  words?: CaptionWordTiming[];
 }
 
 export interface TextStyle {
@@ -340,6 +419,7 @@ export interface TextStyle {
   wordHighlightColor?: string;
   wordActiveTextColor?: string;
   words?: CaptionWordTiming[];
+  subtitleCues?: TimedSubtitleCue[];
   align: 'left' | 'center' | 'right';
   animation: TextAnimation;
 }
@@ -359,7 +439,15 @@ export interface StickerConfig {
     | 'star-burst'
     | 'check-circle'
     | 'location-badge'
-    | 'speech-callout';
+    | 'speech-callout'
+    | 'thumbs-up'
+    | 'bolt'
+    | 'crown'
+    | 'play-btn'
+    | 'warning-tri'
+    | 'rec-tag'
+    | 'quote-marks'
+    | 'target-reticle';
   primaryColor: string;
   secondaryColor?: string;
 }
@@ -401,6 +489,9 @@ export interface TimelineClip {
   docCard?: DocCardConfig;
   docMap?: DocMapConfig;
   docTimelineBar?: DocTimelineBarConfig;
+  docChart?: DocChartConfig;
+  docNewspaper?: DocNewspaperConfig;
+  docSplitCompare?: DocSplitCompareConfig;
   annotations?: ClipAnnotation[];
   kenBurns?: KenBurnsPreset;
   kenBurnsIntensity?: number; // 0.5..2

@@ -1,21 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
   Captions,
   ChevronLeft,
-  Clapperboard,
   Film,
   FolderPlus,
   Loader2,
   Music,
-  Palette,
   Plus,
-  Search,
   SlidersHorizontal,
-  Smile,
   Sparkles,
   Trash2,
-  Type,
   Upload,
   Wand2,
 } from 'lucide-react';
@@ -23,7 +17,10 @@ import type {
   AnnotationKind,
   ClipAdjustments,
   DocCardConfig,
+  DocChartConfig,
   DocMapConfig,
+  DocNewspaperConfig,
+  DocSplitCompareConfig,
   DocTimelineBarConfig,
   EffectPresetId,
   FilterPresetId,
@@ -38,29 +35,14 @@ import type {
   TimelineMarker,
   TrackType,
   TransitionType,
+  TtsVoiceName,
 } from '../types/editor';
-import { SYNTH_AUDIO_PRESETS, type SynthAudioPreset } from '../services/mediaEngine';
-import { drawProceduralScene, FILTER_PRESETS } from '../utils/compositor';
+import type { SynthAudioPreset } from '../services/mediaEngine';
+import { FILTER_PRESETS } from '../utils/compositor';
 import { formatTimecode } from '../utils/timecode';
 import { DocStudioPanel } from './DocStudioPanel';
 import { SliderNumberInput } from './ui/SliderNumberInput';
 import { Tooltip } from './ui/Tooltip';
-
-const ProceduralThumb: React.FC<{
-  sceneId: string;
-  palette?: [string, string, string];
-  timeSec: number;
-}> = ({ sceneId, palette, timeSec }) => {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const c = ref.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
-    if (!ctx) return;
-    drawProceduralScene(ctx, sceneId, palette, c.width, c.height, timeSec);
-  }, [sceneId, palette, timeSec]);
-  return <canvas ref={ref} width={240} height={135} className="w-full h-full object-cover block" />;
-};
 
 export type SidebarTab =
   | 'media'
@@ -89,10 +71,10 @@ interface ResourceSidebarProps {
   localAssets: MediaAsset[];
   timelineMediaIds: Set<string>;
   onImportFiles: (files: FileList) => Promise<void>;
-  onAddStockHit: (hit: StockVideoHit, targetTrack: 'main' | 'overlay') => Promise<void>;
+  onAddStockHit?: (hit: StockVideoHit, targetTrack: 'main' | 'overlay') => Promise<void>;
   onAddAssetToTimeline: (asset: MediaAsset, targetTrack: TrackType) => void;
   onDeleteLocalAsset: (assetId: string) => Promise<void>;
-  onAddSynthAudio: (preset: SynthAudioPreset, autoSync: boolean) => Promise<void>;
+  onAddSynthAudio?: (preset: SynthAudioPreset, autoSync: boolean) => Promise<void>;
   onAddTextPreset: (preset: Partial<TextStyle>, label: string) => void;
   onAddSticker?: (sticker: StickerConfig) => void;
   onImportSubtitles: (rawText: string) => void;
@@ -105,10 +87,13 @@ interface ResourceSidebarProps {
   onExportSrt: () => void;
   hasTextClips: boolean;
   onApplyFilter: (filterId: FilterPresetId) => void;
+  onPreviewFilter?: (filterId: FilterPresetId | null) => void;
   onUpdateAdjustments?: (patch: Partial<ClipAdjustments>, label?: string) => void;
   onResetAdjustments?: () => void;
   onAddEffect: (effectId: EffectPresetId, label: string) => void;
+  onPreviewEffect?: (effectId: EffectPresetId | null) => void;
   onApplyTransition: (transitionId: TransitionType, duration: number, applyAll?: boolean) => void;
+  onPreviewTransition?: (transitionId: TransitionType | null, duration?: number) => void;
   activeFilter: FilterPresetId;
   // Documentary Studio props
   project: ProjectDocument;
@@ -123,8 +108,17 @@ interface ResourceSidebarProps {
   onToggleAutoDuckOnVo: () => void;
   onStartVoiceoverRecording: () => void;
   onStopVoiceoverRecording: () => void;
+  onGenerateTtsVoiceover: (params: {
+    text: string;
+    voiceName: TtsVoiceName;
+    style: string;
+    audioBlob: Blob;
+  }) => Promise<void>;
   onApplyKenBurns: (preset: KenBurnsPreset) => void;
   onAddDocCard: (card: DocCardConfig, label: string) => void;
+  onAddDocChart: (cfg: DocChartConfig, label: string) => void;
+  onAddDocNewspaper: (cfg: DocNewspaperConfig, label: string) => void;
+  onAddDocSplitCompare: (cfg: DocSplitCompareConfig, label: string) => void;
   onAddAnnotation: (kind: AnnotationKind) => void;
   onAddDocMap: (cfg: DocMapConfig, label: string) => void;
   onAddDocTimelineBar: (cfg: DocTimelineBarConfig, label: string) => void;
@@ -136,16 +130,6 @@ interface ResourceSidebarProps {
   onLoudnessMatchAll: () => void;
   compactMobile?: boolean;
 }
-
-const CATEGORIES = [
-  { id: 'all', label: 'All' },
-  { id: 'nature', label: 'Nature' },
-  { id: 'places', label: 'City' },
-  { id: 'backgrounds', label: 'Motion' },
-  { id: 'people', label: 'People' },
-  { id: 'science', label: 'Cosmos' },
-  { id: 'music', label: 'Beat' },
-];
 
 const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<TextStyle> }> = [
   {
@@ -163,14 +147,14 @@ const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<Text
     },
   },
   {
-    label: 'Teal Highlight',
+    label: 'Blue Highlight',
     subtitle: 'Caption Box · Slide',
     style: {
       text: 'Creator Studio',
       fontFamily: 'DM Sans',
       fontSize: 42,
-      color: '#0F0F11',
-      backgroundColor: '#19D3E0',
+      color: '#FFFFFF',
+      backgroundColor: '#2563EB',
       strokeColor: '#000000',
       strokeWidth: 0,
       animation: 'slide-up',
@@ -211,8 +195,8 @@ const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<Text
       text: 'REC 00:01:24',
       fontFamily: 'JetBrains Mono',
       fontSize: 34,
-      color: '#19D3E0',
-      backgroundColor: 'rgba(15,15,17,0.85)',
+      color: '#60A5FA',
+      backgroundColor: 'rgba(9,9,11,0.85)',
       strokeColor: '#000000',
       strokeWidth: 0,
       animation: 'typewriter',
@@ -227,13 +211,13 @@ const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<Text
       fontSize: 74,
       color: '#FFFFFF',
       gradientEnabled: true,
-      gradientStart: '#19D3E0',
-      gradientEnd: '#FF3B7F',
+      gradientStart: '#3B82F6',
+      gradientEnd: '#EC4899',
       gradientAngle: 90,
       shadowEnabled: true,
       shadowColor: 'rgba(0,0,0,0.85)',
       shadowBlur: 14,
-      strokeColor: '#0F0F11',
+      strokeColor: '#09090B',
       strokeWidth: 3,
       animation: 'bounce',
     },
@@ -245,13 +229,115 @@ const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<Text
       text: 'Feel the golden ocean light',
       fontFamily: 'Montserrat',
       fontSize: 38,
-      color: '#19D3E0',
+      color: '#60A5FA',
       backgroundColor: 'rgba(0,0,0,0.72)',
       strokeColor: '#000000',
       strokeWidth: 2,
       shadowEnabled: true,
       isSubtitle: true,
       animation: 'karaoke',
+    },
+  },
+  {
+    label: 'Breaking Banner',
+    subtitle: 'Bebas · Wipe Reveal',
+    style: {
+      text: 'BREAKING REPORT',
+      fontFamily: 'Bebas Neue',
+      fontSize: 54,
+      color: '#FFFFFF',
+      backgroundColor: '#DC2626',
+      strokeColor: '#000000',
+      strokeWidth: 0,
+      animation: 'reveal-bar',
+    },
+  },
+  {
+    label: 'Cinema Chapter',
+    subtitle: 'Cinzel · Zoom In',
+    style: {
+      text: 'ACT I · THE ORIGIN',
+      fontFamily: 'Cinzel',
+      fontSize: 52,
+      color: '#FDE68A',
+      backgroundColor: 'transparent',
+      strokeColor: '#09090B',
+      strokeWidth: 3,
+      shadowEnabled: true,
+      animation: 'zoom-in',
+    },
+  },
+  {
+    label: 'Viral Yellow Hook',
+    subtitle: 'Anton · Elastic Pop',
+    style: {
+      text: 'WAIT FOR IT!',
+      fontFamily: 'Anton',
+      fontSize: 72,
+      color: '#FACC15',
+      backgroundColor: 'transparent',
+      strokeColor: '#09090B',
+      strokeWidth: 6,
+      shadowEnabled: true,
+      shadowBlur: 12,
+      animation: 'scale-bounce',
+    },
+  },
+  {
+    label: 'Neon Flicker',
+    subtitle: 'Montserrat · Neon',
+    style: {
+      text: 'ELECTRIC NIGHTS',
+      fontFamily: 'Montserrat',
+      fontSize: 56,
+      color: '#60A5FA',
+      backgroundColor: 'transparent',
+      strokeColor: '#0F172A',
+      strokeWidth: 2,
+      animation: 'neon-flicker',
+    },
+  },
+  {
+    label: 'Minimal Tag',
+    subtitle: 'Space Grotesk · Slide',
+    style: {
+      text: 'Archive 1998 · Dhaka',
+      fontFamily: 'Space Grotesk',
+      fontSize: 36,
+      color: '#F4F4F5',
+      backgroundColor: 'rgba(24,24,27,0.88)',
+      strokeColor: '#000000',
+      strokeWidth: 0,
+      animation: 'slide-down',
+    },
+  },
+  {
+    label: 'Cyber Glitch',
+    subtitle: 'Space Grotesk · Glitch',
+    style: {
+      text: 'SYSTEM OVERRIDE',
+      fontFamily: 'Space Grotesk',
+      fontSize: 54,
+      color: '#38BDF8',
+      backgroundColor: 'transparent',
+      strokeColor: '#09090B',
+      strokeWidth: 3,
+      animation: 'glitch',
+    },
+  },
+  {
+    label: 'Handwritten Script',
+    subtitle: 'Pacifico · Wave',
+    style: {
+      text: 'Untold Stories',
+      fontFamily: 'Pacifico',
+      fontSize: 58,
+      color: '#FEF3C7',
+      backgroundColor: 'transparent',
+      strokeColor: '#1E1B18',
+      strokeWidth: 3,
+      shadowEnabled: true,
+      animation: 'wave',
     },
   },
 ];
@@ -265,10 +351,18 @@ const STICKER_PRESETS: Array<{ kind: StickerConfig['kind']; label: string }> = [
   { kind: 'flame', label: 'Trending Flame' },
   { kind: 'subscribe', label: 'Subscribe Tag' },
   { kind: 'live-dot', label: 'LIVE Badge' },
+  { kind: 'rec-tag', label: 'REC Indicator' },
   { kind: 'badge-new', label: 'NEW Pill' },
   { kind: 'check-circle', label: 'Verified Check' },
   { kind: 'location-badge', label: 'Map Pin' },
   { kind: 'speech-callout', label: 'Speech Bubble' },
+  { kind: 'thumbs-up', label: 'Thumbs Up' },
+  { kind: 'bolt', label: 'Lightning Bolt' },
+  { kind: 'crown', label: 'Gold Crown' },
+  { kind: 'play-btn', label: 'Play Button' },
+  { kind: 'warning-tri', label: 'Alert Triangle' },
+  { kind: 'quote-marks', label: 'Quote Marks' },
+  { kind: 'target-reticle', label: 'Focus Target' },
 ];
 
 const ADJUSTMENT_GRADE_PRESETS: Array<{
@@ -280,13 +374,13 @@ const ADJUSTMENT_GRADE_PRESETS: Array<{
   {
     label: 'Cinematic Punch',
     desc: 'Contrast +22 · Sat +14',
-    swatch: 'linear-gradient(135deg, #1E293B 0%, #19D3E0 100%)',
+    swatch: 'linear-gradient(135deg, #1E293B 0%, #3B82F6 100%)',
     patch: { contrast: 22, saturation: 14, brightness: -4, vignette: 24, temperature: 6 },
   },
   {
-    label: 'Teal & Amber',
+    label: 'Cobalt & Amber',
     desc: 'Warm skin · Cool shadows',
-    swatch: 'linear-gradient(135deg, #0D4B5A 0%, #F59E0B 100%)',
+    swatch: 'linear-gradient(135deg, #1E3A8A 0%, #F59E0B 100%)',
     patch: { temperature: 24, tint: -8, contrast: 16, saturation: 18 },
   },
   {
@@ -337,7 +431,7 @@ const EFFECT_PRESETS: Array<{
     id: 'rgb-split',
     label: 'Chromatic Pulse',
     desc: 'Prism RGB shimmer',
-    previewBg: 'linear-gradient(120deg, #19D3E0 0%, #1c1e26 48%, #FB7185 100%)',
+    previewBg: 'linear-gradient(120deg, #3B82F6 0%, #18181B 48%, #FB7185 100%)',
   },
   {
     id: 'vignette-pulse',
@@ -363,7 +457,106 @@ const EFFECT_PRESETS: Array<{
     desc: 'Handheld motion',
     previewBg: 'linear-gradient(135deg, #1f2937 0%, #4b5563 50%, #111827 100%)',
   },
+  {
+    id: 'light-leak',
+    label: 'Warm Light Leak',
+    desc: 'Golden flare wash',
+    previewBg: 'radial-gradient(circle at 25% 30%, #FB923C 0%, #E11D48 45%, #18181B 95%)',
+  },
+  {
+    id: 'sepia-archive',
+    label: 'Archive Reel',
+    desc: 'Vintage film dust',
+    previewBg: 'linear-gradient(135deg, #452719 0%, #926239 55%, #1C140D 100%)',
+  },
+  {
+    id: 'crt-scanlines',
+    label: 'CRT Scanlines',
+    desc: 'Retro broadcast',
+    previewBg: 'repeating-linear-gradient(180deg, #0F172A 0px, #0F172A 3px, #1E3A8A 3px, #1E3A8A 5px)',
+  },
+  {
+    id: 'zoom-pulse',
+    label: 'Beat Zoom Pulse',
+    desc: 'Rhythmic bump',
+    previewBg: 'radial-gradient(circle, #3B82F6 0%, #1E293B 60%, #09090B 100%)',
+  },
+  {
+    id: 'prism-blur',
+    label: 'Radial Halo',
+    desc: 'Dream prism glow',
+    previewBg: 'linear-gradient(135deg, #1E1B4B 0%, #38BDF8 50%, #A855F7 100%)',
+  },
+  {
+    id: 'duotone-cine',
+    label: 'Duotone Cobalt',
+    desc: 'Deep blue tint',
+    previewBg: 'linear-gradient(135deg, #1D4ED8 0%, #06B6D4 100%)',
+  },
 ];
+
+const RailCloudMediaIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <path d="M7 18.2h10a3.8 3.8 0 0 0 .7-7.53A5.3 5.3 0 0 0 7.4 9.1 4.2 4.2 0 0 0 7 18.2Z" />
+    <path d="M12 15.2V9.8" />
+    <path d="m9.6 12.1 2.4-2.4 2.4 2.4" />
+  </svg>
+);
+
+const RailTextIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <path d="M6 7V5.5h12V7" />
+    <path d="M12 5.5v13" />
+    <path d="M9.5 18.5h5" />
+  </svg>
+);
+
+const RailElementsIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <rect x="4.5" y="4.5" width="5.5" height="5.5" rx="1.2" />
+    <path d="M16.75 4.5v5.5M14 7.25h5.5" />
+    <circle cx="16.75" cy="16.5" r="2.75" />
+    <path d="M7.25 19.2s-2.9-1.75-2.9-3.55a1.65 1.65 0 0 1 2.9-1.05 1.65 1.65 0 0 1 2.9 1.05c0 1.8-2.9 3.55-2.9 3.55Z" />
+  </svg>
+);
+
+const RailEffectsIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <path d="m10.5 4.2 1.6 3.5 3.8.5-2.8 2.6.7 3.7-3.3-1.8-3.3 1.8.7-3.7-2.8-2.6 3.8-.5 1.6-3.5Z" />
+    <path d="m14.2 14.2 5.1 5.1" />
+  </svg>
+);
+
+const RailTransitionsIcon = ({ className = 'w-[18px] h-[18px]' }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M4.5 6.8v10.4L11.4 12 4.5 6.8Z" />
+    <path d="M19.5 6.8v10.4L12.6 12l6.9-5.2Z" />
+  </svg>
+);
+
+const RailCaptionsIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <rect x="3.8" y="5.5" width="16.4" height="13" rx="2.4" />
+    <path d="M7.5 10.5h4.5M14.5 10.5h2M7.5 14h2.5M12.5 14h4" />
+  </svg>
+);
+
+const RailFiltersIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <circle cx="12" cy="8.5" r="4" />
+    <circle cx="9.2" cy="14.5" r="4" />
+    <circle cx="14.8" cy="14.5" r="4" />
+  </svg>
+);
+
+const RailTranscriptIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+    <path d="M5 7h11M5 11.5h6M5 16h5" />
+    <circle cx="16.8" cy="14.2" r="1.6" />
+    <circle cx="16.8" cy="18.2" r="1.6" />
+    <path d="m14.8 14.9-2.8 1.3M14.8 17.5l-2.8-1.3" />
+  </svg>
+);
 
 const TRANSITION_CARDS: Array<{
   id: TransitionType;
@@ -371,18 +564,167 @@ const TRANSITION_CARDS: Array<{
   desc: string;
   gradient: string;
 }> = [
-  { id: 'fade', label: 'Fade', desc: 'Clean fade in', gradient: 'linear-gradient(125deg, #0D0E12 20%, #1F3942 85%)' },
-  { id: 'cross-dissolve', label: 'Dissolve', desc: 'Smooth blend', gradient: 'linear-gradient(125deg, #1E293B 0%, #0D6E7A 100%)' },
-  { id: 'slide-left', label: 'Slide', desc: 'Push from right', gradient: 'linear-gradient(90deg, #161617 48%, #19D3E0 52%, #1C2630 100%)' },
-  { id: 'zoom-in', label: 'Zoom In', desc: 'Punch in', gradient: 'radial-gradient(circle, #19D3E0 0%, #16222B 60%, #0E1015 100%)' },
-  { id: 'zoom-out', label: 'Zoom Out', desc: 'Pull back', gradient: 'radial-gradient(circle, #18222C 25%, #0B6A75 72%, #0E1015 100%)' },
-  { id: 'blur', label: 'Mix Blur', desc: 'Lens dissolve', gradient: 'linear-gradient(135deg, #243242 0%, #3E6075 50%, #19222E 100%)' },
-  { id: 'glitch', label: 'Glitch', desc: 'RGB tear', gradient: 'linear-gradient(90deg, #121826 0%, #19D3E0 42%, #F43F5E 65%, #111216 100%)' },
-  { id: 'shake', label: 'Whip Shake', desc: 'Impact jolt', gradient: 'linear-gradient(135deg, #1A1E26 0%, #3F4756 50%, #14171D 100%)' },
-  { id: 'flash', label: 'White Flash', desc: 'Bright cut', gradient: 'linear-gradient(90deg, #181B22 0%, #E2F8FA 50%, #181B22 100%)' },
-  { id: 'custom', label: 'Custom', desc: 'Slide & spin', gradient: 'linear-gradient(135deg, #171B22 0%, #0891B2 100%)' },
-  { id: 'none', label: 'None', desc: 'Hard cut', gradient: 'linear-gradient(90deg, #17181C 49%, #2E323B 51%)' },
+  { id: 'fade', label: 'Fade', desc: 'Clean fade in', gradient: 'linear-gradient(125deg, #09090B 20%, #1E3A8A 85%)' },
+  { id: 'cross-dissolve', label: 'Dissolve', desc: 'Smooth blend', gradient: 'linear-gradient(125deg, #1E293B 0%, #2563EB 100%)' },
+  { id: 'fade-gold', label: 'Warm Gold', desc: 'Amber glow fade', gradient: 'linear-gradient(125deg, #1C1917 0%, #D97706 100%)' },
+  { id: 'slide-left', label: 'Slide Left', desc: 'Push from right', gradient: 'linear-gradient(90deg, #18181B 48%, #3B82F6 52%, #1E293B 100%)' },
+  { id: 'slide-right', label: 'Slide Right', desc: 'Push from left', gradient: 'linear-gradient(270deg, #18181B 48%, #3B82F6 52%, #1E293B 100%)' },
+  { id: 'slide-up', label: 'Slide Up', desc: 'Rise from bottom', gradient: 'linear-gradient(0deg, #3B82F6 45%, #18181B 55%)' },
+  { id: 'wipe-right', label: 'Wipe Right', desc: 'Linear edge wipe', gradient: 'linear-gradient(90deg, #2563EB 48%, #09090B 52%)' },
+  { id: 'iris-in', label: 'Iris Reveal', desc: 'Circle focus open', gradient: 'radial-gradient(circle, #3B82F6 35%, #09090B 75%)' },
+  { id: 'zoom-in', label: 'Zoom In', desc: 'Punch in', gradient: 'radial-gradient(circle, #3B82F6 0%, #1E293B 60%, #09090B 100%)' },
+  { id: 'zoom-out', label: 'Zoom Out', desc: 'Pull back', gradient: 'radial-gradient(circle, #18181B 25%, #1D4ED8 72%, #09090B 100%)' },
+  { id: 'spin-zoom', label: 'Spin Zoom', desc: 'Twist & punch in', gradient: 'conic-gradient(from 45deg, #1E3A8A, #3B82F6, #09090B)' },
+  { id: 'blur', label: 'Mix Blur', desc: 'Lens dissolve', gradient: 'linear-gradient(135deg, #27272A 0%, #3B82F6 50%, #18181B 100%)' },
+  { id: 'glitch', label: 'Glitch', desc: 'RGB tear', gradient: 'linear-gradient(90deg, #121826 0%, #3B82F6 42%, #F43F5E 65%, #09090B 100%)' },
+  { id: 'shake', label: 'Whip Shake', desc: 'Impact jolt', gradient: 'linear-gradient(135deg, #18181B 0%, #3F3F46 50%, #09090B 100%)' },
+  { id: 'flash', label: 'White Flash', desc: 'Bright cut', gradient: 'linear-gradient(90deg, #18181B 0%, #EFF6FF 50%, #18181B 100%)' },
+  { id: 'custom', label: 'Custom', desc: 'Slide & spin', gradient: 'linear-gradient(135deg, #18181B 0%, #2563EB 100%)' },
+  { id: 'none', label: 'None', desc: 'Hard cut', gradient: 'linear-gradient(90deg, #18181B 49%, #27272A 51%)' },
 ];
+
+const SceneAVisual: React.FC = () => (
+  <div className="absolute inset-0 bg-gradient-to-br from-[#161C2C] via-[#212D45] to-[#111520] flex items-end justify-between overflow-hidden">
+    <div className="w-6 h-6 rounded-full bg-blue-400/25 blur-[2px] absolute top-1.5 left-2.5" />
+    <svg viewBox="0 0 120 48" preserveAspectRatio="none" className="w-full h-full opacity-90">
+      <path d="M0 48 L0 32 L26 20 L48 31 L78 15 L120 34 L120 48 Z" fill="#0F172A" />
+      <path d="M0 48 L22 36 L44 41 L74 28 L104 39 L120 36 L120 48 Z" fill="#1E293B" />
+    </svg>
+    <span className="absolute top-1 left-1.5 text-[8px] font-semibold uppercase tracking-wider text-white/45">
+      A
+    </span>
+  </div>
+);
+
+const SceneBVisual: React.FC = () => (
+  <div className="absolute inset-0 bg-gradient-to-br from-[#172554] via-[#1D4ED8] to-[#0F172A] flex items-end justify-between overflow-hidden">
+    <div className="w-7 h-7 rounded-full bg-[#F59E0B]/45 blur-[1px] absolute top-1.5 right-3" />
+    <svg viewBox="0 0 120 48" preserveAspectRatio="none" className="w-full h-full opacity-95">
+      <path d="M0 48 L0 35 Q32 21 62 32 T120 27 L120 48 Z" fill="#0F172A" />
+      <path d="M0 48 Q40 34 75 40 T120 36 L120 48 Z" fill="#3B82F6" fillOpacity="0.32" />
+    </svg>
+    <span className="absolute top-1 right-1.5 text-[8px] font-semibold uppercase tracking-wider text-blue-200/80">
+      B
+    </span>
+  </div>
+);
+
+const TransitionCardVisual: React.FC<{ id: TransitionType; selected: boolean }> = ({
+  id,
+  selected,
+}) => {
+  const pausedStyle: React.CSSProperties = { animationDelay: '-0.68s' };
+
+  return (
+    <div
+      className={`h-14 w-full relative overflow-hidden bg-[#0F1117] ${
+        selected ? 'tc-tr-active' : ''
+      }`}
+    >
+      {id === 'none' ? (
+        <div className="absolute inset-0 flex">
+          <div className="relative w-1/2 h-full overflow-hidden border-r border-white/25">
+            <SceneAVisual />
+          </div>
+          <div className="relative w-1/2 h-full overflow-hidden">
+            <SceneBVisual />
+          </div>
+        </div>
+      ) : id === 'slide-left' ? (
+        <>
+          <div className="absolute inset-0 tc-tr-layer-slide-a tc-tr-paused" style={pausedStyle}>
+            <SceneAVisual />
+          </div>
+          <div className="absolute inset-0 tc-tr-layer-slide-b tc-tr-paused" style={pausedStyle}>
+            <SceneBVisual />
+          </div>
+        </>
+      ) : id === 'slide-right' ? (
+        <>
+          <div className="absolute inset-0 tc-tr-layer-slide-right-a tc-tr-paused" style={pausedStyle}>
+            <SceneAVisual />
+          </div>
+          <div className="absolute inset-0 tc-tr-layer-slide-right-b tc-tr-paused" style={pausedStyle}>
+            <SceneBVisual />
+          </div>
+        </>
+      ) : id === 'slide-up' ? (
+        <>
+          <div className="absolute inset-0 tc-tr-layer-slide-up-a tc-tr-paused" style={pausedStyle}>
+            <SceneAVisual />
+          </div>
+          <div className="absolute inset-0 tc-tr-layer-slide-up-b tc-tr-paused" style={pausedStyle}>
+            <SceneBVisual />
+          </div>
+        </>
+      ) : id === 'fade' ? (
+        <>
+          <div className="absolute inset-0 bg-[#08090C]" />
+          <div className="absolute inset-0 tc-tr-layer-fade tc-tr-paused" style={pausedStyle}>
+            <SceneBVisual />
+          </div>
+        </>
+      ) : (
+        <>
+          <SceneAVisual />
+          <div
+            style={pausedStyle}
+            className={`absolute inset-0 tc-tr-paused ${
+              id === 'cross-dissolve'
+                ? 'tc-tr-layer-dissolve'
+                : id === 'wipe-right'
+                  ? 'tc-tr-layer-wipe-right'
+                  : id === 'iris-in'
+                    ? 'tc-tr-layer-iris-in'
+                    : id === 'spin-zoom'
+                      ? 'tc-tr-layer-spin-zoom'
+                      : id === 'zoom-in'
+                        ? 'tc-tr-layer-zoom-in'
+                        : id === 'zoom-out'
+                          ? 'tc-tr-layer-zoom-out'
+                          : id === 'blur'
+                            ? 'tc-tr-layer-blur'
+                            : id === 'glitch'
+                              ? 'tc-tr-layer-glitch'
+                              : id === 'shake'
+                                ? 'tc-tr-layer-shake'
+                                : id === 'custom'
+                                  ? 'tc-tr-layer-custom'
+                                  : 'tc-tr-layer-dissolve'
+            }`}
+          >
+            <SceneBVisual />
+          </div>
+          {id === 'flash' && (
+            <div
+              style={pausedStyle}
+              className="absolute inset-0 bg-white tc-tr-layer-flash tc-tr-paused pointer-events-none"
+            />
+          )}
+          {id === 'fade-gold' && (
+            <div
+              style={pausedStyle}
+              className="absolute inset-0 bg-amber-400 tc-tr-layer-gold tc-tr-paused pointer-events-none"
+            />
+          )}
+        </>
+      )}
+
+      {/* Subtle center bowtie badge */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span
+          className={`w-6 h-6 rounded-full flex items-center justify-center backdrop-blur-[2px] border transition-all duration-200 group-hover:scale-110 ${
+            selected
+              ? 'bg-blue-500/25 border-blue-500/80 text-blue-400'
+              : 'bg-black/45 border-white/15 text-white/85 group-hover:border-blue-500/60 group-hover:text-blue-400'
+          }`}
+        >
+          <RailTransitionsIcon className="w-3.5 h-3.5" />
+        </span>
+      </div>
+    </div>
+  );
+};
 
 const StickerSvgPreview: React.FC<{ kind: StickerConfig['kind']; color: string }> = ({ kind, color }) => {
   switch (kind) {
@@ -448,6 +790,63 @@ const StickerSvgPreview: React.FC<{ kind: StickerConfig['kind']; color: string }
           <polygon points="16,31 12,39 22,31" fill={color} />
         </svg>
       );
+    case 'thumbs-up':
+      return (
+        <svg viewBox="0 0 48 48" className="w-8 h-8">
+          <rect x="8" y="21" width="8" height="17" rx="2.5" fill={color} />
+          <path d="M18 20h16a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H18V20z" fill={color} />
+          <rect x="20" y="9" width="7" height="14" rx="3" fill={color} />
+        </svg>
+      );
+    case 'bolt':
+      return (
+        <svg viewBox="0 0 48 48" className="w-8 h-8">
+          <polygon points="27,5 12,26 23,26 20,43 36,22 25,22" fill={color} />
+        </svg>
+      );
+    case 'crown':
+      return (
+        <svg viewBox="0 0 48 48" className="w-8 h-8">
+          <polygon points="8,34 6,16 16,24 24,10 32,24 42,16 40,34" fill={color} />
+          <rect x="8" y="36" width="32" height="4" rx="1.5" fill="#F59E0B" />
+        </svg>
+      );
+    case 'play-btn':
+      return (
+        <svg viewBox="0 0 48 48" className="w-8 h-8">
+          <rect x="6" y="11" width="36" height="26" rx="8" fill={color} />
+          <polygon points="20,17 20,31 32,24" fill="#09090B" />
+        </svg>
+      );
+    case 'warning-tri':
+      return (
+        <svg viewBox="0 0 48 48" className="w-8 h-8">
+          <polygon points="24,7 42,38 6,38" fill={color} />
+          <rect x="22.2" y="18" width="3.6" height="11" rx="1.5" fill="#09090B" />
+          <circle cx="24" cy="33.5" r="2" fill="#09090B" />
+        </svg>
+      );
+    case 'quote-marks':
+      return (
+        <span className="text-2xl font-serif font-black leading-none" style={{ color }}>
+          “ ”
+        </span>
+      );
+    case 'target-reticle':
+      return (
+        <svg viewBox="0 0 48 48" className="w-8 h-8" fill="none">
+          <circle cx="24" cy="24" r="14" stroke={color} strokeWidth="2.8" />
+          <circle cx="24" cy="24" r="5" stroke={color} strokeWidth="2.5" />
+          <path d="M5 24h9M34 24h9M24 5v9M24 34v9" stroke={color} strokeWidth="2.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'rec-tag':
+      return (
+        <span className="px-2 py-0.5 rounded bg-[#0F0F11] border border-white/25 text-[10px] font-mono font-bold text-[#F2F2F3] inline-flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse" />
+          REC
+        </span>
+      );
     case 'live-dot':
       return (
         <span className="px-2 py-0.5 rounded bg-[#0F0F11] border border-[#FF4D4F] text-[10px] font-bold text-[#F2F2F3] inline-flex items-center gap-1">
@@ -497,10 +896,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onExportSrt,
   hasTextClips,
   onApplyFilter,
+  onPreviewFilter,
   onUpdateAdjustments,
   onResetAdjustments,
   onAddEffect,
+  onPreviewEffect,
   onApplyTransition,
+  onPreviewTransition,
   activeFilter,
   project,
   playheadTime,
@@ -514,8 +916,12 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onToggleAutoDuckOnVo,
   onStartVoiceoverRecording,
   onStopVoiceoverRecording,
+  onGenerateTtsVoiceover,
   onApplyKenBurns,
   onAddDocCard,
+  onAddDocChart,
+  onAddDocNewspaper,
+  onAddDocSplitCompare,
   onAddAnnotation,
   onAddDocMap,
   onAddDocTimelineBar,
@@ -527,32 +933,22 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onLoudnessMatchAll,
   compactMobile = false,
 }) => {
-  const [mediaSource, setMediaSource] = useState<'pixabay' | 'local'>('pixabay');
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const drawerCollapsed = controlledCollapsed ?? internalCollapsed;
 
   const [transitionDur, setTransitionDur] = useState(0.5);
   const [textSubTab, setTextSubTab] = useState<'templates' | 'subtitles'>('templates');
-  const [stickerColor, setStickerColor] = useState('#19D3E0');
-  const [subScript, setSubScript] = useState(
-    'Welcome to Touch Cut\nSmooth multi-track editing\nWith crisp animated subtitles'
-  );
+  const [stickerColor, setStickerColor] = useState('#3B82F6');
+  const [subScript, setSubScript] = useState('');
   const [subCueSec, setSubCueSec] = useState(2);
   const [wordHighlightSubs, setWordHighlightSubs] = useState(true);
   const [captionLang, setCaptionLang] = useState<'auto' | 'en' | 'bn'>('auto');
   const [captionClipId, setCaptionClipId] = useState('');
   const [captionBusy, setCaptionBusy] = useState(false);
   const [captionError, setCaptionError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('all');
-  const [stockHits, setStockHits] = useState<StockVideoHit[]>([]);
-  const [stockLoading, setStockLoading] = useState(false);
-  const [stockError, setStockError] = useState<string | null>(null);
-  const [loadedImgIds, setLoadedImgIds] = useState<Record<string, boolean>>({});
   const [hoverScrub, setHoverScrub] = useState<{ id: string; ratio: number } | null>(null);
   const [uploadItems, setUploadItems] = useState<UploadProgressItem[]>([]);
   const [dropActive, setDropActive] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
@@ -570,26 +966,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           ? selectedClip.id
           : speechCandidateClips[0]?.id || '');
 
-  const fetchStock = async (q: string, cat: string) => {
-    setStockLoading(true);
-    setStockError(null);
-    try {
-      const params = new URLSearchParams({ q, category: cat, per_page: '12' });
-      const res = await fetch(`/api/pixabay/videos?${params.toString()}`);
-      if (!res.ok) throw new Error('Unable to load stock video library');
-      const data = (await res.json()) as { hits?: StockVideoHit[] };
-      setStockHits(data.hits || []);
-    } catch (err) {
-      setStockError(err instanceof Error ? err.message : 'Stock search failed');
-    } finally {
-      setStockLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchStock('', 'all');
-  }, []);
-
   const handleFilesSelected = async (files: FileList) => {
     const fileArray = Array.from(files);
     if (fileArray.length === 0) return;
@@ -599,7 +975,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       progress: 12,
     }));
     setUploadItems(queue);
-    setMediaSource('local');
 
     for (let i = 0; i < fileArray.length; i++) {
       const itemId = queue[i].id;
@@ -617,28 +992,24 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   };
 
   const navItems: Array<{ id: SidebarTab; label: string; icon: React.ReactNode }> = [
-    { id: 'media', label: 'Media', icon: <Film className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'audio', label: 'Audio', icon: <Music className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'text', label: 'Text', icon: <Type className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'stickers', label: 'Stickers', icon: <Smile className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'effects', label: 'Effects', icon: <Sparkles className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'transitions', label: 'Transitions', icon: <ArrowLeftRight className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'captions', label: 'Captions', icon: <Captions className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'filters', label: 'Filters', icon: <Palette className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'adjustment', label: 'Adjustment', icon: <SlidersHorizontal className="w-[18px] h-[18px] stroke-[1.6]" /> },
-    { id: 'doc', label: 'Doc', icon: <Clapperboard className="w-[18px] h-[18px] stroke-[1.6]" /> },
+    { id: 'media', label: 'Media', icon: <RailCloudMediaIcon /> },
+    { id: 'audio', label: 'Audio', icon: <Music className="w-[18px] h-[18px] stroke-[1.65]" /> },
+    { id: 'text', label: 'Text', icon: <RailTextIcon /> },
+    { id: 'stickers', label: 'Stickers', icon: <RailElementsIcon /> },
+    { id: 'effects', label: 'Effects', icon: <RailEffectsIcon /> },
+    { id: 'transitions', label: 'Transitions', icon: <RailTransitionsIcon /> },
+    { id: 'captions', label: 'Captions', icon: <RailCaptionsIcon /> },
+    { id: 'filters', label: 'Filters', icon: <RailFiltersIcon /> },
+    { id: 'adjustment', label: 'Adjust', icon: <SlidersHorizontal className="w-[18px] h-[18px] stroke-[1.65]" /> },
+    { id: 'doc', label: 'Doc', icon: <RailTranscriptIcon /> },
   ];
 
-  const handleStockClick = async (hit: StockVideoHit, track: 'main' | 'overlay') => {
-    setBusyId(hit.id);
-    try {
-      await onAddStockHit(hit, track);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const visualLocalAssets = localAssets.filter((a) => a.mediaType !== 'audio');
+  const visualLocalAssets = localAssets.filter(
+    (a) => a.mediaType !== 'audio' && a.source === 'local'
+  );
+  const audioLocalAssets = localAssets.filter(
+    (a) => a.mediaType === 'audio' && (a.source === 'local' || a.source === 'voiceover')
+  );
   const effectiveTextView = activeTab === 'captions' ? 'subtitles' : textSubTab;
   const activeVisualTransition =
     selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay')
@@ -685,18 +1056,18 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       aria-label="Media and creative tools"
       className={`flex h-full min-h-0 overflow-visible relative ${
         compactMobile
-          ? 'w-full flex-col bg-[#141417]'
-          : 'flex-row bg-[#141417] border-r border-[#25252B]'
+          ? 'w-full flex-col bg-zinc-950'
+          : 'flex-row bg-zinc-950 border-r border-zinc-800'
       }`}
     >
-      {/* Left Tool Rail (64px vertical scrollable) */}
-      <div className={compactMobile ? 'shrink-0 relative' : 'w-[64px] shrink-0 relative bg-[#141417] border-r border-[#25252B]'}>
+      {/* Left Tool Rail (Narrower strictly vertical w-20 column spanning full height) */}
+      <div className={compactMobile ? 'shrink-0 relative' : 'w-20 h-full shrink-0 relative bg-zinc-950 border-r border-zinc-800'}>
         <nav
           aria-label="Tool categories"
           className={
             compactMobile
-              ? 'h-12 border-b border-[#25252B] bg-[#141417] px-2 flex items-center gap-1 overflow-x-auto no-scrollbar'
-              : 'h-full w-[64px] py-2 px-1 flex flex-col items-center gap-1 overflow-y-auto no-scrollbar pb-8'
+              ? 'h-12 border-b border-zinc-800 bg-zinc-950 px-2 flex items-center gap-1 overflow-x-auto no-scrollbar'
+              : 'h-full w-20 py-2 px-1 flex flex-col items-stretch gap-1 overflow-y-auto no-scrollbar pb-8'
           }
         >
           {navItems.map((item) => {
@@ -710,31 +1081,30 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 aria-label={item.label}
                 className={
                   compactMobile
-                    ? `tc-touch-target h-9 px-2.5 rounded-[7px] flex items-center gap-1.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    ? `tc-touch-target tc-rail-btn h-9 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border-l-2 ${
                         activeTab === item.id
-                          ? 'bg-[#222228] text-[#19D3E0]'
-                          : 'text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228]/60'
+                          ? 'bg-zinc-800 border-blue-500 text-zinc-100'
+                          : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
                       }`
-                    : `w-full py-2 px-1 rounded-[7px] relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    : `tc-rail-btn w-full py-2.5 px-1 rounded-r-md relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer border-l-2 transition-colors ${
                         active
-                          ? 'bg-[#222228] text-[#F2F2F3]'
-                          : 'text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228]/60'
+                          ? 'bg-zinc-800 border-blue-500 text-zinc-100'
+                          : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
                       }`
                 }
               >
-                {active && !compactMobile && (
-                  <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-[#19D3E0]" />
-                )}
-                <span className={active ? 'text-[#19D3E0]' : ''}>{item.icon}</span>
-                <span className="leading-none truncate max-w-full">
-                  {item.id === 'adjustment' ? 'Adjust' : item.label}
+                <span className={`transition-transform duration-150 ${active ? 'text-blue-400 scale-105' : ''}`}>
+                  {item.icon}
+                </span>
+                <span className="leading-none max-w-full">
+                  {item.label}
                 </span>
               </button>
             );
           })}
         </nav>
         {!compactMobile && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#141417] via-[#141417]/75 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-zinc-950 via-zinc-950/75 to-transparent" />
         )}
       </div>
 
@@ -742,14 +1112,14 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       {(!drawerCollapsed || compactMobile) && (
         <div
           style={compactMobile ? undefined : { width: `${drawerWidth}px` }}
-          className={`min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#18181D] ${
+          className={`min-w-0 min-h-0 flex flex-col overflow-hidden bg-zinc-900 ${
             compactMobile ? 'flex-1' : 'shrink-0'
           }`}
         >
           {/* Clean Drawer Header with Collapse Toggle */}
           {!compactMobile && (
-            <div className="h-10 shrink-0 px-3.5 flex items-center justify-between border-b border-[#25252B]">
-              <h2 className="text-[13px] font-semibold text-[#F2F2F3] capitalize">
+            <div className="h-10 shrink-0 px-3.5 flex items-center justify-between border-b border-zinc-800">
+              <h2 className="text-sm font-semibold text-zinc-200 capitalize">
                 {activeTab === 'media'
                   ? 'My media'
                   : activeTab === 'adjustment'
@@ -763,7 +1133,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   type="button"
                   onClick={handleToggleCollapse}
                   aria-label="Collapse library drawer"
-                  className="w-7 h-7 rounded-[6px] text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-7 h-7 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -772,7 +1142,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'media' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div key="media-panel" className="tc-panel-enter flex-1 min-h-0 flex flex-col overflow-hidden">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -787,111 +1157,30 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 className="hidden"
               />
 
-              {/* Prominent Import Media CTA + Compact Stock / Uploads Switch */}
-              <div className="px-3.5 pt-3 pb-2.5 shrink-0 space-y-2.5 border-b border-[#25252B]">
+              {/* Prominent Import Media CTA */}
+              <div className="px-3.5 pt-3 pb-2.5 shrink-0 border-b border-zinc-800">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full h-9 rounded-[8px] bg-[#19D3E0] hover:bg-[#3CE1EC] active:scale-[0.99] text-[#0F0F11] text-[12px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+                  className="tc-smooth-btn w-full h-9 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                 >
                   <Upload className="w-3.5 h-3.5 stroke-[2.2]" />
                   <span>Import media</span>
                 </button>
-
-                <div className="flex items-center p-0.5 rounded-[7px] bg-[#111114] border border-[#25252B]">
-                  <button
-                    type="button"
-                    onClick={() => setMediaSource('pixabay')}
-                    className={`flex-1 h-7 rounded-[5px] text-[11px] font-medium transition-colors cursor-pointer ${
-                      mediaSource === 'pixabay'
-                        ? 'bg-[#222228] text-[#F2F2F3]'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
-                    }`}
-                  >
-                    Stock library
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMediaSource('local')}
-                    className={`flex-1 h-7 rounded-[5px] text-[11px] font-medium transition-colors cursor-pointer ${
-                      mediaSource === 'local'
-                        ? 'bg-[#222228] text-[#F2F2F3]'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
-                    }`}
-                  >
-                    Your files ({visualLocalAssets.length})
-                  </button>
-                </div>
-
-                {mediaSource === 'pixabay' && (
-                  <>
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        fetchStock(query, category);
-                      }}
-                      className="relative flex items-center"
-                    >
-                      <Search className="w-3.5 h-3.5 text-[#A0A0A8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <label htmlFor="pixabay-search-input" className="sr-only">
-                        Search stock footage
-                      </label>
-                      <input
-                        id="pixabay-search-input"
-                        type="text"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search stock videos..."
-                        className="w-full h-8 pl-8 pr-14 bg-[#0F0F11] border border-[#2C2C31] focus:border-[#19D3E0] rounded-[6px] text-[12px] text-[#F2F2F3] placeholder:text-[#A0A0A8] outline-none transition-colors"
-                      />
-                      <button
-                        type="submit"
-                        aria-label="Search stock"
-                        className="absolute right-1.5 px-2 py-0.5 rounded-[4px] text-[11px] font-medium text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222226] cursor-pointer"
-                      >
-                        Go
-                      </button>
-                    </form>
-
-                    {/* No-scrollbar horizontal category chips with subtle edge fade */}
-                    <div className="relative">
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pr-4">
-                        {CATEGORIES.map((cat) => (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => {
-                              setCategory(cat.id);
-                              fetchStock(query, cat.id);
-                            }}
-                            className={`px-2.5 py-1 rounded-[6px] text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                              category === cat.id
-                                ? 'bg-[#19D3E0]/15 text-[#19D3E0] border border-[#19D3E0]/40'
-                                : 'bg-[#222226] text-[#A0A0A8] hover:text-[#F2F2F3] border border-transparent'
-                            }`}
-                          >
-                            {cat.label}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-5 bg-gradient-to-l from-[#18181B] to-transparent" />
-                    </div>
-                  </>
-                )}
               </div>
 
               {/* Upload progress bar feedback */}
               {uploadItems.length > 0 && (
-                <div className="px-3 py-2 border-b border-[#2C2C31] bg-[#0F0F11] space-y-1.5 shrink-0">
+                <div className="px-3 py-2 border-b border-zinc-800 bg-zinc-950 space-y-1.5 shrink-0">
                   {uploadItems.map((it) => (
                     <div key={it.id} className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#F2F2F3] truncate pr-2">{it.name}</span>
-                        <span className="text-[#19D3E0] tabular-nums">{it.progress}%</span>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-zinc-200 truncate pr-2">{it.name}</span>
+                        <span className="text-blue-400 tabular-nums">{it.progress}%</span>
                       </div>
-                      <div className="h-1 rounded-full bg-[#222226] overflow-hidden">
+                      <div className="h-1 rounded-full bg-zinc-800 overflow-hidden">
                         <div
-                          className="h-full bg-[#19D3E0] transition-all duration-150"
+                          className="h-full bg-blue-500 transition-all duration-150"
                           style={{ width: `${it.progress}%` }}
                         />
                       </div>
@@ -900,276 +1189,148 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 </div>
               )}
 
-              {/* Media Grid */}
-              {mediaSource === 'pixabay' ? (
-                <div className="flex-1 overflow-y-auto p-3 tc-scroll">
-                  {stockLoading ? (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {Array.from({ length: 8 }).map((_, i) => (
-                        <div key={i} className="space-y-1.5">
-                          <div className="aspect-video rounded-[6px] tc-skeleton border border-[#2C2C31]" />
-                          <div className="h-3 w-3/4 rounded tc-skeleton" />
-                        </div>
-                      ))}
-                    </div>
-                  ) : stockError ? (
-                    <div className="p-4 text-center space-y-2">
-                      <p className="text-[12px] text-[#FF4D4F]">{stockError}</p>
-                      <button
-                        type="button"
-                        onClick={() => fetchStock(query, category)}
-                        className="px-3 py-1.5 rounded-[6px] bg-[#222226] border border-[#2C2C31] text-[12px] text-[#F2F2F3] cursor-pointer"
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {stockHits.map((hit) => {
-                        const isBusy = busyId === hit.id;
-                        const isAdded = timelineMediaIds.has(`media-${hit.id}`);
-                        const isHovering = hoverScrub?.id === hit.id;
-                        const scrubTime = isHovering
-                          ? Number((hoverScrub.ratio * hit.duration).toFixed(2))
-                          : Math.min(2.2, hit.duration * 0.35);
-                        const [c0, c1, c2] = hit.palette || ['#101827', '#19D3E0', '#38BDF8'];
-
-                        return (
-                          <div
-                            key={hit.id}
-                            draggable
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData('application/x-touchcut-stock', JSON.stringify(hit));
-                              e.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            className="group flex flex-col cursor-grab active:cursor-grabbing"
-                          >
-                            <div
-                              onMouseMove={(e) => {
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                                setHoverScrub({ id: hit.id, ratio });
-                              }}
-                              onMouseLeave={() => setHoverScrub(null)}
-                              className="relative aspect-video w-full rounded-[6px] overflow-hidden bg-[#0F0F11] border border-[#2C2C31] group-hover:border-[#19D3E0]/60 transition-colors"
-                              style={{
-                                background: `linear-gradient(135deg, ${c0} 0%, ${c1} 55%, ${c2} 100%)`,
-                              }}
-                            >
-                              {hit.thumbnailUrl && !isHovering ? (
-                                <>
-                                  {!loadedImgIds[hit.id] && (
-                                    <div className="absolute inset-0 tc-skeleton" />
-                                  )}
-                                  <img
-                                    src={hit.thumbnailUrl}
-                                    alt={hit.title}
-                                    loading="lazy"
-                                    referrerPolicy="no-referrer"
-                                    onLoad={() => setLoadedImgIds((prev) => ({ ...prev, [hit.id]: true }))}
-                                    onError={(e) => {
-                                      e.currentTarget.style.display = 'none';
-                                      setLoadedImgIds((prev) => ({ ...prev, [hit.id]: true }));
-                                    }}
-                                    className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-[1.03]"
-                                  />
-                                </>
-                              ) : hit.sceneId ? (
-                                <ProceduralThumb
-                                  sceneId={hit.sceneId}
-                                  palette={hit.palette}
-                                  timeSec={scrubTime}
-                                />
-                              ) : hit.thumbnailUrl ? (
-                                <img
-                                  src={hit.thumbnailUrl}
-                                  alt={hit.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : null}
-
-                              <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/85 via-black/35 to-transparent pointer-events-none" />
-
-                              {/* Hover scrub cursor line */}
-                              {isHovering && (
-                                <div
-                                  className="absolute top-0 bottom-0 w-[1.5px] bg-[#19D3E0] pointer-events-none"
-                                  style={{ left: `${hoverScrub.ratio * 100}%` }}
-                                />
-                              )}
-
-                              {isAdded && (
-                                <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-[#0F0F11] bg-[#19D3E0] px-1.5 py-0.5 rounded-[4px] leading-none">
-                                  In Edit
-                                </span>
-                              )}
-
-                              <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-[4px] bg-black/70 tabular-nums text-[10px] font-medium text-[#F2F2F3]">
-                                {formatTimecode(isHovering ? scrubTime : hit.duration, false)}
-                              </span>
-
-                              <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleStockClick(hit, 'overlay')}
-                                  aria-label={`Add ${hit.title} as overlay`}
-                                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 h-6 px-1.5 rounded-[5px] bg-[#0F0F11]/90 hover:bg-[#0F0F11] border border-[#2C2C31] text-[10px] font-medium text-[#F2F2F3] transition-opacity cursor-pointer"
-                                >
-                                  PiP
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleStockClick(hit, 'main')}
-                                  aria-label={`Add ${hit.title} to main timeline`}
-                                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 w-6 h-6 rounded-[6px] bg-[#19D3E0] hover:bg-[#3CE1EC] text-[#0F0F11] flex items-center justify-center transition-all cursor-pointer disabled:opacity-70 shadow-md"
-                                >
-                                  {isBusy ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-                            <p className="pt-1.5 px-0.5 text-[11px] font-medium text-[#A0A0A8] group-hover:text-[#F2F2F3] truncate">
-                              {hit.title}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div
-                  onDragOver={(e) => {
-                    if (e.dataTransfer.types.includes('Files')) {
-                      e.preventDefault();
-                      setDropActive(true);
-                    }
-                  }}
-                  onDragLeave={() => setDropActive(false)}
-                  onDrop={(e) => {
+              {/* User Media Files & Dropzone */}
+              <div
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes('Files')) {
                     e.preventDefault();
-                    setDropActive(false);
-                    if (e.dataTransfer.files?.length) {
-                      void handleFilesSelected(e.dataTransfer.files);
-                    }
-                  }}
-                  className="flex-1 overflow-y-auto p-3 space-y-3 tc-scroll"
+                    setDropActive(true);
+                  }
+                }}
+                onDragLeave={() => setDropActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDropActive(false);
+                  if (e.dataTransfer.files?.length) {
+                    void handleFilesSelected(e.dataTransfer.files);
+                  }
+                }}
+                className="flex-1 overflow-y-auto p-3 space-y-3 tc-scroll"
+              >
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`w-full py-5 px-3 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
+                    dropActive
+                      ? 'border-blue-500 bg-blue-500/10'
+                      : 'border-zinc-800 hover:border-blue-500/60 bg-zinc-950'
+                  }`}
                 >
-                  {/* Dropzone */}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`w-full py-5 px-3 rounded-[8px] border border-dashed transition-colors flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
-                      dropActive
-                        ? 'border-[#19D3E0] bg-[#19D3E0]/10'
-                        : 'border-[#2C2C31] hover:border-[#19D3E0]/60 bg-[#0F0F11]'
-                    }`}
-                  >
-                    <FolderPlus className="w-5 h-5 text-[#19D3E0]" />
-                    <span className="text-[12px] font-medium text-[#F2F2F3]">
-                      Drop video or photo files here
-                    </span>
-                    <span className="text-[11px] text-[#A0A0A8]">
-                      or click to browse local media
-                    </span>
-                  </button>
+                  <FolderPlus className="w-5 h-5 text-blue-400" />
+                  <span className="text-xs font-medium text-zinc-200">
+                    Drop video or photo files here
+                  </span>
+                  <span className="text-xs text-zinc-400">
+                    or click to browse local media
+                  </span>
+                </button>
 
-                  {visualLocalAssets.length > 0 && (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {visualLocalAssets.map((asset) => {
-                        const isHovering = hoverScrub?.id === asset.id;
-                        const stripCount = asset.filmstrip?.length || 0;
-                        const stripFrame =
-                          isHovering && stripCount > 0
-                            ? asset.filmstrip![Math.min(stripCount - 1, Math.floor(hoverScrub.ratio * stripCount))]
-                            : asset.thumbnailDataUrl;
+                {visualLocalAssets.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {visualLocalAssets.map((asset) => {
+                      const isHovering = hoverScrub?.id === asset.id;
+                      const stripCount = asset.filmstrip?.length || 0;
+                      const stripFrame =
+                        isHovering && stripCount > 0
+                          ? asset.filmstrip![Math.min(stripCount - 1, Math.floor(hoverScrub.ratio * stripCount))]
+                          : asset.thumbnailDataUrl;
+                      const isAdded = timelineMediaIds.has(asset.id);
 
-                        return (
+                      return (
+                        <div
+                          key={asset.id}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('application/x-touchcut-media', asset.id);
+                            e.dataTransfer.effectAllowed = 'copy';
+                          }}
+                          className="group flex flex-col cursor-grab active:cursor-grabbing"
+                        >
                           <div
-                            key={asset.id}
-                            draggable
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData('application/x-touchcut-media', asset.id);
-                              e.dataTransfer.effectAllowed = 'copy';
+                            onMouseMove={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                              setHoverScrub({ id: asset.id, ratio });
                             }}
-                            className="group flex flex-col cursor-grab active:cursor-grabbing"
+                            onMouseLeave={() => setHoverScrub(null)}
+                            className="relative aspect-video rounded-md overflow-hidden bg-zinc-950 border border-zinc-800 group-hover:border-blue-500/60"
                           >
-                            <div
-                              onMouseMove={(e) => {
-                                const rect = e.currentTarget.getBoundingClientRect();
-                                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                                setHoverScrub({ id: asset.id, ratio });
-                              }}
-                              onMouseLeave={() => setHoverScrub(null)}
-                              className="relative aspect-video rounded-[6px] overflow-hidden bg-[#0F0F11] border border-[#2C2C31] group-hover:border-[#19D3E0]/60"
-                            >
-                              {stripFrame ? (
-                                <img
-                                  src={stripFrame}
-                                  alt={asset.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center bg-[#222226]">
-                                  <Film className="w-5 h-5 text-[#A0A0A8]" />
-                                </div>
-                              )}
-                              {isHovering && (
-                                <div
-                                  className="absolute top-0 bottom-0 w-[1.5px] bg-[#19D3E0] pointer-events-none"
-                                  style={{ left: `${hoverScrub.ratio * 100}%` }}
-                                />
-                              )}
-                              <span className="absolute bottom-1.5 left-1.5 tabular-nums text-[11px] font-medium text-[#F2F2F3] drop-shadow">
-                                {formatTimecode(asset.duration, false)}
+                            {stripFrame ? (
+                              <img
+                                src={stripFrame}
+                                alt={asset.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                <Film className="w-5 h-5 text-zinc-400" />
+                              </div>
+                            )}
+                            {isHovering && (
+                              <div
+                                className="absolute top-0 bottom-0 w-[1.5px] bg-blue-500 pointer-events-none"
+                                style={{ left: `${hoverScrub.ratio * 100}%` }}
+                              />
+                            )}
+                            {isAdded && (
+                              <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-white bg-blue-600 px-1.5 py-0.5 rounded leading-none">
+                                In Edit
                               </span>
+                            )}
+                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 tabular-nums text-[10px] font-medium text-zinc-100">
+                              {formatTimecode(asset.duration, false)}
+                            </span>
+                            <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onAddAssetToTimeline(asset, 'overlay')}
+                                aria-label={`Add ${asset.name} as overlay`}
+                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 h-6 px-1.5 rounded bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-700 text-[10px] font-medium text-zinc-100 transition-opacity cursor-pointer"
+                              >
+                                PiP
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => onAddAssetToTimeline(asset, 'main')}
                                 aria-label={`Add ${asset.name} to timeline`}
-                                className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-[6px] bg-[#19D3E0] hover:bg-[#3CE1EC] text-[#0F0F11] flex items-center justify-center transition-colors cursor-pointer"
+                                className="w-6 h-6 rounded-md bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors cursor-pointer shadow-md"
                               >
                                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                               </button>
                             </div>
-                            <div className="pt-1.5 px-0.5 flex items-center justify-between gap-1">
-                              <p className="text-[11px] text-[#A0A0A8] group-hover:text-[#F2F2F3] truncate">
-                                {asset.name}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteLocalAsset(asset.id)}
-                                aria-label={`Delete ${asset.name}`}
-                                className="p-0.5 text-[#A0A0A8] hover:text-[#FF4D4F] cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
+                          <div className="pt-1.5 px-0.5 flex items-center justify-between gap-1">
+                            <p className="text-xs text-zinc-400 group-hover:text-zinc-200 truncate">
+                              {asset.name}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteLocalAsset(asset.id)}
+                              aria-label={`Delete ${asset.name}`}
+                              className="p-0.5 text-zinc-400 hover:text-[#FF4D4F] cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {activeTab === 'audio' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
+            <div key="audio-panel" className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
               <div className="flex items-center justify-between">
-                <h2 className="text-[12px] font-semibold text-[#F2F2F3]">Soundtracks & Beats</h2>
+                <h2 className="text-sm font-semibold text-zinc-200">Your Audio</h2>
                 <input
                   ref={audioInputRef}
                   type="file"
                   accept="audio/*"
+                  multiple
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
                       void handleFilesSelected(e.target.files);
@@ -1181,65 +1342,80 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => audioInputRef.current?.click()}
-                  className="px-2.5 py-1 rounded-[6px] bg-[#222226] hover:bg-[#2C2C31] border border-[#2C2C31] text-[11px] font-medium text-[#F2F2F3] flex items-center gap-1.5 cursor-pointer"
+                  className="tc-smooth-btn px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Upload className="w-3 h-3 text-[#19D3E0]" />
+                  <Upload className="w-3 h-3" />
                   <span>Import Audio</span>
                 </button>
               </div>
 
-              <div className="space-y-2">
-                {SYNTH_AUDIO_PRESETS.map((preset) => (
-                  <div
-                    key={preset.id}
-                    className="p-3 rounded-[8px] bg-[#222226] border border-[#2C2C31] hover:border-[#19D3E0]/40 transition-colors flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-[6px] bg-[#0F0F11] flex items-center justify-center shrink-0">
-                        <Music className="w-3.5 h-3.5 text-[#19D3E0]" />
+              {audioLocalAssets.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => audioInputRef.current?.click()}
+                  className="w-full py-6 px-3 rounded-lg border border-dashed border-zinc-800 hover:border-blue-500/60 bg-zinc-950 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
+                >
+                  <Music className="w-5 h-5 text-blue-400" />
+                  <span className="text-xs font-medium text-zinc-200">
+                    Import music, sound effects, or audio
+                  </span>
+                  <span className="text-xs text-zinc-400">
+                    MP3, WAV, AAC or record voiceover in Doc Studio
+                  </span>
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  {audioLocalAssets.map((asset) => (
+                    <div
+                      key={asset.id}
+                      className="tc-card-smooth p-2.5 rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/40 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-md bg-zinc-950 flex items-center justify-center shrink-0">
+                          <Music className="w-3.5 h-3.5 text-blue-400" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-zinc-200 truncate">{asset.name}</p>
+                          <p className="text-xs text-zinc-400 tabular-nums">
+                            {formatTimecode(asset.duration, false)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-[12px] font-medium text-[#F2F2F3] truncate">{preset.name}</p>
-                        <p className="text-[11px] text-[#A0A0A8] tabular-nums">
-                          {preset.bpm} BPM · {formatTimecode(preset.duration, false)}
-                        </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onAddAssetToTimeline(asset, 'audio')}
+                          className="tc-smooth-btn h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white cursor-pointer"
+                        >
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteLocalAsset(asset.id)}
+                          aria-label={`Delete ${asset.name}`}
+                          className="p-1.5 rounded-md text-zinc-400 hover:text-[#FF4D4F] hover:bg-zinc-950 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onAddSynthAudio(preset, false)}
-                        className="h-7 px-2.5 rounded-[6px] bg-[#0F0F11] hover:bg-[#2C2C31] text-[11px] font-medium text-[#F2F2F3] cursor-pointer"
-                      >
-                        Add
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onAddSynthAudio(preset, true)}
-                        title="Add audio and sync cuts to beats"
-                        className="h-7 px-2.5 rounded-[6px] bg-[#19D3E0]/15 hover:bg-[#19D3E0]/25 text-[11px] font-medium text-[#19D3E0] flex items-center gap-1 cursor-pointer"
-                      >
-                        <Wand2 className="w-3 h-3" />
-                        <span>Sync</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {(activeTab === 'text' || activeTab === 'captions') && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
+            <div key={activeTab} className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
               {activeTab === 'text' && (
-                <div className="flex items-center gap-0.5 p-0.5 rounded-[6px] bg-[#0F0F11] border border-[#2C2C31]">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
                   <button
                     type="button"
                     onClick={() => setTextSubTab('templates')}
-                    className={`flex-1 h-7 rounded-[4px] text-[11px] font-medium cursor-pointer transition-colors ${
+                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer ${
                       effectiveTextView === 'templates'
-                        ? 'bg-[#222226] text-[#F2F2F3]'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     Titles & Captions
@@ -1247,10 +1423,10 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => setTextSubTab('subtitles')}
-                    className={`flex-1 h-7 rounded-[4px] text-[11px] font-medium cursor-pointer transition-colors ${
+                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer ${
                       effectiveTextView === 'subtitles'
-                        ? 'bg-[#222226] text-[#F2F2F3]'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     Subtitles (.srt)
@@ -1272,9 +1448,9 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         );
                       }}
                       onClick={() => onAddTextPreset(preset.style, preset.label)}
-                      className="group text-left rounded-[8px] bg-[#222226] border border-[#2C2C31] hover:border-[#19D3E0]/50 overflow-hidden transition-colors cursor-pointer"
+                      className="tc-card-smooth group text-left rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 overflow-hidden cursor-pointer"
                     >
-                      <div className="h-14 bg-[#0F0F11] flex items-center justify-center px-2 relative overflow-hidden">
+                      <div className="h-14 bg-zinc-950 flex items-center justify-center px-2 relative overflow-hidden">
                         <span
                           className="text-xs font-bold truncate"
                           style={{
@@ -1293,30 +1469,30 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         >
                           {preset.style.text}
                         </span>
-                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-[6px] bg-[#19D3E0] text-[#0F0F11] flex items-center justify-center transition-opacity">
+                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
                           <Plus className="w-3 h-3 stroke-[2.5]" />
                         </span>
                       </div>
                       <div className="p-2">
-                        <p className="text-[11px] font-medium text-[#F2F2F3] truncate">{preset.label}</p>
-                        <p className="text-[11px] text-[#A0A0A8] truncate">{preset.subtitle}</p>
+                        <p className="text-xs font-medium text-zinc-200 truncate">{preset.label}</p>
+                        <p className="text-xs text-zinc-400 truncate">{preset.subtitle}</p>
                       </div>
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="space-y-3.5">
-                  <div className="p-3 rounded-[8px] bg-[#222226] border border-[#2C2C31] space-y-2.5">
+                  <div className="p-3 rounded-lg bg-zinc-800/80 border border-zinc-800 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[12px] font-semibold text-[#F2F2F3] flex items-center gap-1.5">
-                        <Captions className="w-3.5 h-3.5 text-[#19D3E0]" />
+                      <span className="text-sm font-semibold text-zinc-200 flex items-center gap-1.5">
+                        <Captions className="w-3.5 h-3.5 text-blue-400" />
                         <span>AI Auto Captions</span>
                       </span>
                       <select
                         aria-label="Caption spoken language"
                         value={captionLang}
                         onChange={(e) => setCaptionLang(e.target.value as 'auto' | 'en' | 'bn')}
-                        className="h-6 rounded-[4px] bg-[#0F0F11] border border-[#2C2C31] px-2 text-[11px] text-[#F2F2F3] outline-none cursor-pointer"
+                        className="h-6 rounded bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
                       >
                         <option value="auto">Auto Lang</option>
                         <option value="en">English</option>
@@ -1329,7 +1505,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         aria-label="Source clip for AI captions"
                         value={effectiveCaptionClipId}
                         onChange={(e) => setCaptionClipId(e.target.value)}
-                        className="w-full h-8 rounded-[6px] bg-[#0F0F11] border border-[#2C2C31] px-2 text-[11px] text-[#F2F2F3] outline-none cursor-pointer"
+                        className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
                       >
                         {speechCandidateClips.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -1338,13 +1514,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         ))}
                       </select>
                     ) : (
-                      <p className="text-[11px] text-[#A0A0A8]">
+                      <p className="text-xs text-zinc-400">
                         Add a video, audio, or voiceover clip first.
                       </p>
                     )}
 
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-[#A0A0A8]">Word-by-Word Highlight</span>
+                      <span className="text-xs text-zinc-400">Word-by-Word Highlight</span>
                       <button
                         type="button"
                         role="switch"
@@ -1352,7 +1528,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         aria-label="Toggle word highlight captions"
                         onClick={() => setWordHighlightSubs((v) => !v)}
                         className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer flex items-center ${
-                          wordHighlightSubs ? 'bg-[#19D3E0] justify-end' : 'bg-[#0F0F11] border border-[#2C2C31] justify-start'
+                          wordHighlightSubs ? 'bg-blue-600 justify-end' : 'bg-zinc-950 border border-zinc-700 justify-start'
                         }`}
                       >
                         <span className="w-3.5 h-3.5 rounded-full bg-white block" />
@@ -1360,7 +1536,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     </div>
 
                     {captionError && (
-                      <p className="text-[11px] text-[#FF4D4F] leading-snug">{captionError}</p>
+                      <p className="text-xs text-[#FF4D4F] leading-snug">{captionError}</p>
                     )}
 
                     <button
@@ -1384,7 +1560,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           setCaptionBusy(false);
                         }
                       }}
-                      className="w-full h-8 rounded-[6px] bg-[#19D3E0] hover:bg-[#3CE1EC] disabled:opacity-40 text-[#0F0F11] font-semibold text-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full h-8 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {captionBusy ? (
                         <>
@@ -1419,31 +1595,31 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <button
                       type="button"
                       onClick={() => srtInputRef.current?.click()}
-                      className="h-8 px-2.5 rounded-[6px] bg-[#222226] hover:bg-[#2C2C31] border border-[#2C2C31] text-[11px] font-medium text-[#F2F2F3] flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="h-8 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5 text-[#19D3E0]" />
+                      <Upload className="w-3.5 h-3.5 text-blue-400" />
                       <span>Import SRT</span>
                     </button>
                     <button
                       type="button"
                       disabled={!hasTextClips}
                       onClick={onExportSrt}
-                      className="h-8 px-2.5 rounded-[6px] bg-[#222226] hover:bg-[#2C2C31] border border-[#2C2C31] disabled:opacity-40 text-[11px] font-medium text-[#F2F2F3] cursor-pointer"
+                      className="h-8 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-40 text-xs font-medium text-zinc-200 cursor-pointer"
                     >
                       Export .SRT
                     </button>
                   </div>
 
-                  <div className="space-y-2 pt-3 border-t border-[#2C2C31]">
+                  <div className="space-y-2 pt-3 border-t border-zinc-800">
                     <div className="flex items-center justify-between">
-                      <label htmlFor="subtitle-script-input" className="text-[11px] font-medium text-[#A0A0A8]">
+                      <label htmlFor="subtitle-script-input" className="text-xs font-medium text-zinc-400">
                         Script to Timed Captions
                       </label>
                       <select
                         aria-label="Seconds per subtitle cue"
                         value={subCueSec}
                         onChange={(e) => setSubCueSec(Number(e.target.value))}
-                        className="h-6 rounded-[4px] bg-[#0F0F11] border border-[#2C2C31] px-2 text-[11px] tabular-nums text-[#F2F2F3] outline-none"
+                        className="h-6 rounded bg-zinc-950 border border-zinc-800 px-2 text-xs tabular-nums text-zinc-200 outline-none"
                       >
                         <option value={1.5}>1.5s / line</option>
                         <option value={2}>2.0s / line</option>
@@ -1455,13 +1631,14 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       rows={4}
                       value={subScript}
                       onChange={(e) => setSubScript(e.target.value)}
-                      placeholder="Enter subtitle lines..."
-                      className="w-full rounded-[6px] bg-[#0F0F11] border border-[#2C2C31] focus:border-[#19D3E0] p-2.5 text-[12px] text-[#F2F2F3] outline-none resize-none"
+                      placeholder="Enter subtitle lines (one cue per line)..."
+                      className="w-full rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 p-2.5 text-xs text-zinc-100 outline-none resize-none"
                     />
                     <button
                       type="button"
+                      disabled={!subScript.trim()}
                       onClick={() => onGenerateSubtitles(subScript, subCueSec, wordHighlightSubs)}
-                      className="w-full h-8 rounded-[6px] bg-[#222226] hover:bg-[#2C2C31] border border-[#2C2C31] text-[#F2F2F3] font-medium text-[12px] cursor-pointer"
+                      className="w-full h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-zinc-200 font-medium text-xs cursor-pointer"
                     >
                       Generate Timed Subtitles
                     </button>
@@ -1472,17 +1649,17 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'stickers' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
+            <div key="stickers-panel" className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
               <div className="flex items-center justify-between">
-                <h2 className="text-[12px] font-semibold text-[#F2F2F3]">Stickers & Callouts</h2>
+                <h2 className="text-sm font-semibold text-zinc-200">Stickers & Callouts</h2>
                 <div className="flex items-center gap-1">
-                  {['#19D3E0', '#F59E0B', '#FF4D4F', '#10B981', '#FFFFFF'].map((c) => (
+                  {['#3B82F6', '#F59E0B', '#FF4D4F', '#10B981', '#FFFFFF'].map((c) => (
                     <button
                       key={c}
                       type="button"
                       aria-label={`Sticker color ${c}`}
                       onClick={() => setStickerColor(c)}
-                      className={`w-4 h-4 rounded-full cursor-pointer border ${
+                      className={`w-4 h-4 rounded-full cursor-pointer border transition-transform duration-150 hover:scale-110 ${
                         stickerColor === c ? 'border-white scale-110' : 'border-transparent opacity-80'
                       }`}
                       style={{ backgroundColor: c }}
@@ -1508,16 +1685,16 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         e.dataTransfer.setData('application/x-touchcut-sticker', JSON.stringify(cfg));
                       }}
                       onClick={() => onAddSticker?.(cfg)}
-                      className="group text-left rounded-[8px] bg-[#222226] border border-[#2C2C31] hover:border-[#19D3E0]/50 overflow-hidden transition-colors cursor-pointer"
+                      className="tc-card-smooth group text-left rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 overflow-hidden cursor-pointer"
                     >
-                      <div className="h-14 bg-[#0F0F11] flex items-center justify-center relative">
+                      <div className="h-14 bg-zinc-950 flex items-center justify-center relative">
                         <StickerSvgPreview kind={st.kind} color={stickerColor} />
-                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-[6px] bg-[#19D3E0] text-[#0F0F11] flex items-center justify-center transition-opacity">
+                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
                           <Plus className="w-3 h-3 stroke-[2.5]" />
                         </span>
                       </div>
                       <div className="px-2 py-1.5">
-                        <p className="text-[11px] font-medium text-[#F2F2F3] truncate">{st.label}</p>
+                        <p className="text-xs font-medium text-zinc-200 truncate">{st.label}</p>
                       </div>
                     </button>
                   );
@@ -1527,8 +1704,15 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'filters' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
-              <h2 className="text-[12px] font-semibold text-[#F2F2F3]">Color Filters</h2>
+            <div
+              key="filters-panel"
+              onMouseLeave={() => onPreviewFilter?.(null)}
+              className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-zinc-200">Color Filters</h2>
+                <span className="text-xs text-zinc-400">Hover to preview</span>
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 {FILTER_PRESETS.map((f) => {
                   const selected = activeFilter === f.id;
@@ -1536,21 +1720,28 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <button
                       key={f.id}
                       type="button"
-                      onClick={() => onApplyFilter(f.id)}
-                      className={`group rounded-[8px] overflow-hidden text-left transition-all cursor-pointer border ${
+                      onMouseEnter={() => onPreviewFilter?.(f.id)}
+                      onMouseLeave={() => onPreviewFilter?.(null)}
+                      onFocus={() => onPreviewFilter?.(f.id)}
+                      onBlur={() => onPreviewFilter?.(null)}
+                      onClick={() => {
+                        onPreviewFilter?.(null);
+                        onApplyFilter(f.id);
+                      }}
+                      className={`tc-card-smooth group rounded-lg overflow-hidden text-left cursor-pointer border ${
                         selected
-                          ? 'bg-[#222226] border-[#19D3E0] text-[#F2F2F3]'
-                          : 'bg-[#222226] border-[#2C2C31] hover:border-[#19D3E0]/40 text-[#A0A0A8]'
+                          ? 'bg-zinc-800 border-blue-500 text-zinc-100'
+                          : 'bg-zinc-800/80 border-zinc-800 hover:border-blue-500/60 text-zinc-400'
                       }`}
                     >
                       <div
-                        className="h-12 w-full"
+                        className="h-12 w-full transition-transform duration-200 group-hover:scale-[1.03]"
                         style={{
                           background: `linear-gradient(135deg, #161B22 0%, ${f.accent} 100%)`,
                           filter: f.css === 'none' ? undefined : f.css,
                         }}
                       />
-                      <p className="px-2 py-1.5 text-[11px] font-medium truncate text-[#F2F2F3]">{f.label}</p>
+                      <p className="px-2 py-1.5 text-xs font-medium truncate text-zinc-200">{f.label}</p>
                     </button>
                   );
                 })}
@@ -1559,11 +1750,11 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'adjustment' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-4 tc-scroll">
+            <div key="adjustment-panel" className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-4 tc-scroll">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-[12px] font-semibold text-[#F2F2F3]">Color Adjustment</h2>
-                  <p className="text-[11px] text-[#A0A0A8] truncate max-w-[190px]">
+                  <h2 className="text-sm font-semibold text-zinc-200">Color Adjustment</h2>
+                  <p className="text-xs text-zinc-400 truncate max-w-[190px]">
                     {targetVisualClip ? targetVisualClip.name : 'Add a video clip first'}
                   </p>
                 </div>
@@ -1571,7 +1762,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   <button
                     type="button"
                     onClick={onResetAdjustments}
-                    className="h-7 px-2.5 rounded-[6px] bg-[#222226] hover:bg-[#2C2C31] border border-[#2C2C31] text-[11px] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
+                    className="h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-300 hover:text-zinc-100 cursor-pointer"
                   >
                     Reset
                   </button>
@@ -1579,7 +1770,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               </div>
 
               <div className="space-y-2">
-                <p className="text-[11px] font-medium text-[#A0A0A8]">One-Click Look Presets</p>
+                <p className="text-xs font-medium text-zinc-400">One-Click Look Presets</p>
                 <div className="grid grid-cols-2 gap-2">
                   {ADJUSTMENT_GRADE_PRESETS.map((preset) => (
                     <button
@@ -1587,12 +1778,12 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       type="button"
                       disabled={!targetVisualClip}
                       onClick={() => onUpdateAdjustments?.(preset.patch, preset.label)}
-                      className="group rounded-[8px] overflow-hidden bg-[#222226] border border-[#2C2C31] hover:border-[#19D3E0]/50 disabled:opacity-40 text-left cursor-pointer"
+                      className="group rounded-lg overflow-hidden bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 disabled:opacity-40 text-left cursor-pointer"
                     >
                       <div className="h-9 w-full" style={{ background: preset.swatch }} />
                       <div className="p-2">
-                        <p className="text-[11px] font-medium text-[#F2F2F3] truncate">{preset.label}</p>
-                        <p className="text-[10px] text-[#A0A0A8] truncate">{preset.desc}</p>
+                        <p className="text-xs font-medium text-zinc-200 truncate">{preset.label}</p>
+                        <p className="text-xs text-zinc-400 truncate">{preset.desc}</p>
                       </div>
                     </button>
                   ))}
@@ -1600,7 +1791,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               </div>
 
               {targetVisualClip && (
-                <div className="space-y-3 pt-3 border-t border-[#2C2C31]">
+                <div className="space-y-3 pt-3 border-t border-zinc-800">
                   <SliderNumberInput
                     label="Brightness"
                     value={targetVisualClip.adjustments.brightness}
@@ -1662,35 +1853,49 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'effects' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
-              <h2 className="text-[12px] font-semibold text-[#F2F2F3]">Video Effects</h2>
+            <div
+              key="effects-panel"
+              onMouseLeave={() => onPreviewEffect?.(null)}
+              className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-zinc-200">Video Effects</h2>
+                <span className="text-xs text-zinc-400">Hover to preview</span>
+              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 {EFFECT_PRESETS.map((fx) => (
                   <button
                     key={fx.id}
                     type="button"
                     draggable
+                    onMouseEnter={() => onPreviewEffect?.(fx.id)}
+                    onMouseLeave={() => onPreviewEffect?.(null)}
+                    onFocus={() => onPreviewEffect?.(fx.id)}
+                    onBlur={() => onPreviewEffect?.(null)}
                     onDragStart={(e) => {
                       e.dataTransfer.setData(
                         'application/x-touchcut-effect',
                         JSON.stringify({ id: fx.id, label: fx.label })
                       );
                     }}
-                    onClick={() => onAddEffect(fx.id, fx.label)}
-                    className="group text-left rounded-[8px] bg-[#222226] border border-[#2C2C31] hover:border-[#19D3E0]/50 overflow-hidden transition-colors cursor-pointer"
+                    onClick={() => {
+                      onPreviewEffect?.(null);
+                      onAddEffect(fx.id, fx.label);
+                    }}
+                    className="tc-card-smooth group text-left rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 overflow-hidden cursor-pointer"
                   >
                     <div
-                      className="h-12 w-full relative flex items-center justify-center"
+                      className="h-12 w-full relative flex items-center justify-center overflow-hidden"
                       style={{ background: fx.previewBg }}
                     >
-                      <Sparkles className="w-4 h-4 text-white/80 group-hover:scale-110 transition-transform" />
-                      <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-[6px] bg-[#19D3E0] text-[#0F0F11] flex items-center justify-center transition-opacity">
+                      <Sparkles className="w-4 h-4 text-white/80 group-hover:scale-110 transition-transform duration-200" />
+                      <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
                         <Plus className="w-3 h-3 stroke-[2.5]" />
                       </span>
                     </div>
                     <div className="p-2">
-                      <p className="text-[11px] font-medium text-[#F2F2F3] truncate">{fx.label}</p>
-                      <p className="text-[11px] text-[#A0A0A8] truncate">{fx.desc}</p>
+                      <p className="text-xs font-medium text-zinc-200 truncate">{fx.label}</p>
+                      <p className="text-xs text-zinc-400 truncate">{fx.desc}</p>
                     </div>
                   </button>
                 ))}
@@ -1699,19 +1904,26 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'transitions' && (
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 tc-scroll">
+            <div
+              key="transitions-panel"
+              onMouseLeave={() => onPreviewTransition?.(null, 0)}
+              className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3.5 tc-scroll"
+            >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[12px] font-semibold text-[#F2F2F3]">Transitions</h2>
+                <div>
+                  <h2 className="text-sm font-semibold text-zinc-200">Transitions</h2>
+                  <p className="text-xs text-zinc-400">Hover card to preview on stage</p>
+                </div>
                 <button
                   type="button"
                   onClick={() => onApplyTransition(activeVisualTransition || 'cross-dissolve', transitionDur, true)}
-                  className="h-7 px-2.5 rounded-[6px] bg-[#222226] hover:bg-[#2C2C31] border border-[#2C2C31] text-[11px] font-medium text-[#19D3E0] cursor-pointer whitespace-nowrap"
+                  className="tc-smooth-btn h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-blue-500/60 text-xs font-medium text-blue-400 cursor-pointer whitespace-nowrap"
                 >
                   Apply to All
                 </button>
               </div>
 
-              <div className="pb-2.5 border-b border-[#2C2C31]">
+              <div className="pb-2.5 border-b border-zinc-800">
                 <SliderNumberInput
                   label="Duration"
                   value={transitionDur}
@@ -1731,26 +1943,29 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <button
                       key={tr.id}
                       type="button"
-                      onClick={() => onApplyTransition(tr.id, transitionDur, false)}
-                      className={`group text-left rounded-[8px] overflow-hidden transition-all cursor-pointer border ${
+                      onMouseEnter={() => onPreviewTransition?.(tr.id, transitionDur)}
+                      onMouseLeave={() => onPreviewTransition?.(null, 0)}
+                      onFocus={() => onPreviewTransition?.(tr.id, transitionDur)}
+                      onBlur={() => onPreviewTransition?.(null, 0)}
+                      onClick={() => {
+                        onPreviewTransition?.(null, 0);
+                        onApplyTransition(tr.id, transitionDur, false);
+                      }}
+                      className={`tc-card-smooth group text-left rounded-lg overflow-hidden cursor-pointer border ${
                         selected
-                          ? 'bg-[#222226] border-[#19D3E0]'
-                          : 'bg-[#222226] border-[#2C2C31] hover:border-[#19D3E0]/50'
+                          ? 'bg-zinc-800 border-blue-500 ring-1 ring-blue-500/40'
+                          : 'bg-zinc-800/80 border-zinc-800 hover:border-blue-500/60'
                       }`}
                     >
-                      <div
-                        className="h-12 w-full relative flex items-center justify-center"
-                        style={{ background: tr.gradient }}
-                      >
-                        <ArrowLeftRight
-                          className={`w-4 h-4 transition-transform group-hover:scale-110 ${
-                            selected ? 'text-[#19D3E0]' : 'text-white/80'
-                          }`}
-                        />
-                      </div>
-                      <div className="p-2">
-                        <p className="text-[11px] font-medium text-[#F2F2F3] truncate">{tr.label}</p>
-                        <p className="text-[11px] text-[#A0A0A8] truncate">{tr.desc}</p>
+                      <TransitionCardVisual id={tr.id} selected={selected} />
+                      <div className="p-2 flex items-center justify-between gap-1">
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-zinc-200 truncate">{tr.label}</p>
+                          <p className="text-xs text-zinc-400 truncate">{tr.desc}</p>
+                        </div>
+                        {selected && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                        )}
                       </div>
                     </button>
                   );
@@ -1773,8 +1988,12 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               onToggleAutoDuckOnVo={onToggleAutoDuckOnVo}
               onStartVoiceoverRecording={onStartVoiceoverRecording}
               onStopVoiceoverRecording={onStopVoiceoverRecording}
+              onGenerateTtsVoiceover={onGenerateTtsVoiceover}
               onApplyKenBurns={onApplyKenBurns}
               onAddDocCard={onAddDocCard}
+              onAddDocChart={onAddDocChart}
+              onAddDocNewspaper={onAddDocNewspaper}
+              onAddDocSplitCompare={onAddDocSplitCompare}
               onAddAnnotation={onAddAnnotation}
               onAddDocMap={onAddDocMap}
               onAddDocTimelineBar={onAddDocTimelineBar}

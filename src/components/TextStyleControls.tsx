@@ -1,10 +1,14 @@
 import React from 'react';
-import { AlignCenter, AlignLeft, AlignRight } from 'lucide-react';
-import type { TextFontFamily, TextStyle } from '../types/editor';
+import { AlignCenter, AlignLeft, AlignRight, Plus, Trash2 } from 'lucide-react';
+import type { TextFontFamily, TextStyle, TimedSubtitleCue } from '../types/editor';
+import { distributeWordTimingsForText } from '../utils/subtitles';
 
 interface TextStyleControlsProps {
   style: TextStyle;
   onChange: (patch: Partial<TextStyle>) => void;
+  clipDuration?: number;
+  clipLocalTime?: number;
+  onSeekCue?: (localSec: number) => void;
 }
 
 export const TEXT_FONT_LIBRARY: Array<{ family: TextFontFamily; tag: string }> = [
@@ -33,29 +37,149 @@ const GRADIENT_PRESETS: Array<{ label: string; start: string; end: string }> = [
   { label: 'Neon Rose', start: '#FF3B7F', end: '#A855F7' },
 ];
 
-export const TextStyleControls: React.FC<TextStyleControlsProps> = ({ style, onChange }) => {
+export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
+  style,
+  onChange,
+  clipLocalTime = 0,
+  onSeekCue,
+}) => {
+  const cues = style.subtitleCues && style.subtitleCues.length > 0 ? style.subtitleCues : null;
+
+  const updateCueText = (cueId: string, nextText: string) => {
+    if (!cues) return;
+    const nextCues: TimedSubtitleCue[] = cues.map((cue) => {
+      if (cue.id !== cueId) return cue;
+      const cueDur = Math.max(0.4, cue.endTime - cue.startTime);
+      return {
+        ...cue,
+        text: nextText,
+        words: distributeWordTimingsForText(nextText, cueDur),
+      };
+    });
+    const first = nextCues[0];
+    onChange({
+      subtitleCues: nextCues,
+      text: first ? first.text : style.text,
+      words: first?.words,
+    });
+  };
+
+  const handleAddCue = () => {
+    if (!cues) return;
+    const lastEnd = cues.reduce((m, c) => Math.max(m, c.endTime), 0);
+    const startTime = Number(lastEnd.toFixed(3));
+    const endTime = Number((startTime + 2.0).toFixed(3));
+    const text = 'New caption line';
+    const newCue: TimedSubtitleCue = {
+      id: `cue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      startTime,
+      endTime,
+      text,
+      words: distributeWordTimingsForText(text, endTime - startTime),
+    };
+    onChange({ subtitleCues: [...cues, newCue] });
+    onSeekCue?.(startTime + 0.05);
+  };
+
+  const handleDeleteCue = (cueId: string) => {
+    if (!cues || cues.length <= 1) return;
+    const nextCues = cues.filter((c) => c.id !== cueId);
+    const first = nextCues[0];
+    onChange({
+      subtitleCues: nextCues,
+      text: first ? first.text : style.text,
+      words: first?.words,
+    });
+  };
+
   return (
     <div className="space-y-4">
-      {/* Text Content */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label htmlFor="text-overlay-editor" className="text-[11px] font-medium text-neutral-300">
-            {style.isSubtitle ? 'Subtitle Cue Text' : 'Text'}
-          </label>
-          {style.isSubtitle && (
-            <span className="text-[10px] font-medium text-[#00E5F5]">
-              Subtitle
+      {/* Text Content or Unified Timed Subtitle Cues */}
+      {cues ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-neutral-300">
+              Subtitle Cues ({cues.length})
             </span>
-          )}
+            <button
+              type="button"
+              onClick={handleAddCue}
+              className="h-6 px-2 rounded-md bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-[10px] font-medium text-blue-300 flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              Add Cue
+            </button>
+          </div>
+          <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+            {cues.map((cue, idx) => {
+              const isActive =
+                clipLocalTime >= cue.startTime - 0.01 && clipLocalTime <= cue.endTime + 0.01;
+              return (
+                <div
+                  key={cue.id}
+                  className={`rounded-lg p-2 border transition-colors ${
+                    isActive
+                      ? 'bg-blue-500/10 border-blue-500/50'
+                      : 'bg-[#121213] border-white/[0.06]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <button
+                      type="button"
+                      onClick={() => onSeekCue?.(cue.startTime + 0.05)}
+                      title="Jump playhead to this subtitle cue"
+                      className={`text-[10px] font-mono-num px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                        isActive
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
+                      }`}
+                    >
+                      #{idx + 1} · {cue.startTime.toFixed(1)}s–{cue.endTime.toFixed(1)}s
+                    </button>
+                    {cues.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Delete cue ${idx + 1}`}
+                        onClick={() => handleDeleteCue(cue.id)}
+                        className="p-0.5 rounded text-zinc-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={2}
+                    aria-label={`Subtitle cue ${idx + 1} text`}
+                    value={cue.text}
+                    onChange={(e) => updateCueText(cue.id, e.target.value)}
+                    className="w-full rounded bg-zinc-950/70 border border-white/[0.06] focus:border-blue-500 px-2 py-1 text-xs text-white outline-none resize-none"
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
-        <textarea
-          id="text-overlay-editor"
-          rows={2}
-          value={style.text}
-          onChange={(e) => onChange({ text: e.target.value })}
-          className="w-full rounded-lg bg-[#121213] border border-white/[0.06] focus:border-[#00E5F5] p-2.5 text-xs text-white outline-none resize-none"
-        />
-      </div>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label htmlFor="text-overlay-editor" className="text-[11px] font-medium text-neutral-300">
+              {style.isSubtitle ? 'Subtitle Cue Text' : 'Text'}
+            </label>
+            {style.isSubtitle && (
+              <span className="text-[10px] font-medium text-[#00E5F5]">
+                Subtitle
+              </span>
+            )}
+          </div>
+          <textarea
+            id="text-overlay-editor"
+            rows={2}
+            value={style.text}
+            onChange={(e) => onChange({ text: e.target.value })}
+            className="w-full rounded-lg bg-[#121213] border border-white/[0.06] focus:border-[#00E5F5] p-2.5 text-xs text-white outline-none resize-none"
+          />
+        </div>
+      )}
 
       {/* Font Library */}
       <div className="space-y-1.5">

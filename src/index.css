@@ -3,15 +3,15 @@
 
 @layer base {
   :root {
-    --bg-app: #0F0F11;
-    --bg-panel: #18181B;
-    --bg-raised: #222226;
-    --border-subtle: #2C2C31;
-    --text-primary: #F2F2F3;
-    --text-secondary: #A0A0A8;
-    --accent: #19D3E0;
-    --accent-hover: #3CE0EC;
-    --danger: #FF4D4F;
+    --bg-app: #09090b;
+    --bg-panel: #18181b;
+    --bg-raised: #27272a;
+    --border-subtle: #27272a;
+    --text-primary: #f4f4f5;
+    --text-secondary: #a1a1aa;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --danger: #ef4444;
   }
 
   html,
@@ -124,6 +124,253 @@ input[type="range"].tc-range::-webkit-slider-thumb:hover {
   );
   background-size: 200% 100%;
   animation: tcShimmer 1.4s ease-in-out infinite;
+}
+
+/* Smooth Studio Micro-Interactions & Fill Animations */
+@keyframes tcPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tcPopEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.tc-panel-enter {
+  animation: tcPanelEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tc-pop-enter {
+  animation: tcPopEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.tc-smooth-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tc-smooth-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, rgba(59, 130, 246, 0) 0%, rgba(59, 130, 246, 0.14) 50%, rgba(255, 255, 255, 0.08) 100%);
+  opacity: 0;
+  transform: translateX(-35%);
+  transition:
+    opacity 240ms ease,
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.tc-smooth-btn:not(:disabled):hover::after {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.tc-smooth-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.tc-card-smooth {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.tc-card-smooth:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(59, 130, 246, 0.25);
+}
+
+.tc-card-smooth:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+.tc-rail-btn {
+  transition:
+    background 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    color 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease;
+}
+
+.tc-rail-btn:active {
+  transform: scale(0.96);
+}
+
+/* Live Transition Card Preview Keyframes (Scene A -> Scene B) */
+@keyframes tcTrFade {
+  0%, 15% { opacity: 0; }
+  45%, 82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes tcTrDissolveB {
+  0%, 12% { opacity: 0; filter: brightness(0.85); }
+  55%, 85% { opacity: 1; filter: brightness(1); }
+  100% { opacity: 0; }
+}
+
+@keyframes tcTrSlideA {
+  0%, 14% { transform: translateX(0); }
+  52%, 85% { transform: translateX(-100%); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes tcTrSlideB {
+  0%, 14% { transform: translateX(100%); }
+  52%, 85% { transform: translateX(0); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes tcTrZoomInB {
+  0%, 12% { opacity: 0; transform: scale(1.45); }
+  55%, 86% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+@keyframes tcTrZoomOutB {
+  0%, 12% { opacity: 0; transform: scale(0.58); }
+  55%, 86% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.58); }
+}
+
+@keyframes tcTrBlurB {
+  0%, 12% { opacity: 0; filter: blur(8px) scale(1.06); }
+  55%, 86% { opacity: 1; filter: blur(0px) scale(1); }
+  100% { opacity: 0; filter: blur(8px) scale(1.06); }
+}
+
+@keyframes tcTrGlitch {
+  0%, 12% { opacity: 0; transform: translateX(0); filter: hue-rotate(0deg); }
+  22% { opacity: 0.7; transform: translateX(-8px) skewX(-6deg); filter: hue-rotate(90deg); }
+  30% { opacity: 0.9; transform: translateX(8px) skewX(6deg); filter: hue-rotate(-70deg); }
+  38% { opacity: 0.85; transform: translateX(-4px); filter: hue-rotate(40deg); }
+  50%, 85% { opacity: 1; transform: translateX(0) skewX(0deg); filter: hue-rotate(0deg); }
+  100% { opacity: 0; }
+}
+
+@keyframes tcTrShake {
+  0%, 14% { opacity: 0; transform: translate(0, 0); }
+  22% { opacity: 0.7; transform: translate(-7px, 3px) rotate(-2deg); }
+  30% { opacity: 0.9; transform: translate(7px, -3px) rotate(2deg); }
+  38% { opacity: 1; transform: translate(-4px, 2px) rotate(-1deg); }
+  50%, 86% { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  100% { opacity: 0; }
+}
+
+@keyframes tcTrFlashOverlay {
+  0%, 18% { opacity: 0; }
+  32% { opacity: 0.95; }
+  55%, 100% { opacity: 0; }
+}
+
+@keyframes tcTrCustomB {
+  0%, 12% { opacity: 0; transform: translateX(55%) rotate(10deg) scale(0.84); }
+  55%, 86% { opacity: 1; transform: translateX(0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translateX(55%) rotate(10deg) scale(0.84); }
+}
+
+@keyframes tcTrSlideRightA {
+  0%, 14% { transform: translateX(0); }
+  52%, 85% { transform: translateX(100%); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes tcTrSlideRightB {
+  0%, 14% { transform: translateX(-100%); }
+  52%, 85% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
+
+@keyframes tcTrSlideUpA {
+  0%, 14% { transform: translateY(0); }
+  52%, 85% { transform: translateY(-100%); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes tcTrSlideUpB {
+  0%, 14% { transform: translateY(100%); }
+  52%, 85% { transform: translateY(0); }
+  100% { transform: translateY(100%); }
+}
+
+@keyframes tcTrWipeRightB {
+  0%, 12% { clip-path: inset(0 100% 0 0); }
+  55%, 86% { clip-path: inset(0 0 0 0); }
+  100% { clip-path: inset(0 100% 0 0); }
+}
+
+@keyframes tcTrIrisB {
+  0%, 12% { clip-path: circle(0% at 50% 50%); }
+  55%, 86% { clip-path: circle(85% at 50% 50%); }
+  100% { clip-path: circle(0% at 50% 50%); }
+}
+
+@keyframes tcTrSpinZoomB {
+  0%, 12% { opacity: 0; transform: scale(1.42) rotate(-14deg); }
+  55%, 86% { opacity: 1; transform: scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.42) rotate(-14deg); }
+}
+
+@keyframes tcTrGoldOverlay {
+  0%, 16% { opacity: 0; }
+  32% { opacity: 0.78; }
+  58%, 100% { opacity: 0; }
+}
+
+.tc-tr-layer-fade { animation: tcTrFade 1.8s ease-in-out infinite; }
+.tc-tr-layer-dissolve { animation: tcTrDissolveB 1.8s ease-in-out infinite; }
+.tc-tr-layer-slide-a { animation: tcTrSlideA 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-slide-b { animation: tcTrSlideB 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-slide-right-a { animation: tcTrSlideRightA 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-slide-right-b { animation: tcTrSlideRightB 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-slide-up-a { animation: tcTrSlideUpA 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-slide-up-b { animation: tcTrSlideUpB 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-wipe-right { animation: tcTrWipeRightB 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-iris-in { animation: tcTrIrisB 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.tc-tr-layer-spin-zoom { animation: tcTrSpinZoomB 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.tc-tr-layer-gold { animation: tcTrGoldOverlay 1.8s ease-out infinite; }
+.tc-tr-layer-zoom-in { animation: tcTrZoomInB 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.tc-tr-layer-zoom-out { animation: tcTrZoomOutB 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.tc-tr-layer-blur { animation: tcTrBlurB 1.8s ease-in-out infinite; }
+.tc-tr-layer-glitch { animation: tcTrGlitch 1.7s linear infinite; }
+.tc-tr-layer-shake { animation: tcTrShake 1.7s ease-out infinite; }
+.tc-tr-layer-flash { animation: tcTrFlashOverlay 1.8s ease-out infinite; }
+.tc-tr-layer-custom { animation: tcTrCustomB 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+
+/* Only animate smoothly on card hover/focus/selected unless always running cleanly */
+.tc-tr-paused {
+  animation-play-state: paused !important;
+}
+
+.group:hover .tc-tr-paused,
+.group:focus-visible .tc-tr-paused,
+.tc-tr-active .tc-tr-paused {
+  animation-play-state: running !important;
 }
 
 /* Coarse pointer touch adaptations */

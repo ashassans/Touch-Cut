@@ -190,9 +190,41 @@ export function splitClipAtTime(
   const speed = Math.max(0.25, target.speed || 1);
   const secondTrimStart = Number((target.trimStart + firstDuration * speed).toFixed(3));
 
+  let firstTextStyle = target.textStyle ? { ...target.textStyle } : undefined;
+  let secondTextStyle = target.textStyle ? { ...target.textStyle } : undefined;
+  if (target.textStyle?.subtitleCues && target.textStyle.subtitleCues.length > 0) {
+    const firstCues = target.textStyle.subtitleCues
+      .filter((cue) => cue.startTime < firstDuration)
+      .map((cue) => ({ ...cue, endTime: Math.min(firstDuration, cue.endTime) }))
+      .filter((cue) => cue.endTime > cue.startTime + 0.05);
+    const secondCues = target.textStyle.subtitleCues
+      .filter((cue) => cue.endTime > firstDuration)
+      .map((cue) => ({
+        ...cue,
+        startTime: Math.max(0, Number((cue.startTime - firstDuration).toFixed(3))),
+        endTime: Math.max(0.05, Number((cue.endTime - firstDuration).toFixed(3))),
+      }))
+      .filter((cue) => cue.endTime > cue.startTime + 0.05);
+    if (firstTextStyle) {
+      firstTextStyle.subtitleCues = firstCues;
+      if (firstCues[0]) {
+        firstTextStyle.text = firstCues[0].text;
+        firstTextStyle.words = firstCues[0].words;
+      }
+    }
+    if (secondTextStyle) {
+      secondTextStyle.subtitleCues = secondCues;
+      if (secondCues[0]) {
+        secondTextStyle.text = secondCues[0].text;
+        secondTextStyle.words = secondCues[0].words;
+      }
+    }
+  }
+
   const firstHalf: TimelineClip = {
     ...target,
     duration: firstDuration,
+    textStyle: firstTextStyle,
   };
 
   const secondHalf: TimelineClip = {
@@ -204,7 +236,7 @@ export function splitClipAtTime(
     transitionIn: 'none',
     adjustments: { ...target.adjustments },
     transform: { ...target.transform },
-    textStyle: target.textStyle ? { ...target.textStyle } : undefined,
+    textStyle: secondTextStyle,
     keyframes: undefined,
   };
 

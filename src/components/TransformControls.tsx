@@ -44,17 +44,17 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
   return (
     <div className="space-y-2.5">
       {/* Position & Size Accordion */}
-      <section className="rounded-lg bg-[#222226]/70 border border-[#2C2C31] overflow-hidden">
+      <section className="rounded-lg bg-zinc-800/60 border border-zinc-800 overflow-hidden">
         <div className="h-8 px-2.5 flex items-center justify-between">
           <button
             type="button"
             onClick={() => setOpenPos((v) => !v)}
-            className="flex items-center gap-1.5 text-[12px] font-medium text-[#F2F2F3] cursor-pointer"
+            className="flex items-center gap-1.5 text-xs font-medium text-zinc-200 cursor-pointer"
           >
             {openPos ? (
-              <ChevronDown className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
             )}
             <span>Position & Size</span>
           </button>
@@ -62,7 +62,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
             type="button"
             onClick={onResetTransform}
             aria-label="Reset transform"
-            className="text-[11px] text-[#A0A0A8] hover:text-[#19D3E0] flex items-center gap-1 cursor-pointer"
+            className="text-[11px] text-zinc-400 hover:text-blue-400 flex items-center gap-1 cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Reset</span>
@@ -70,7 +70,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
         </div>
 
         {openPos && (
-          <div className="px-2.5 pb-3 pt-1 space-y-2.5 border-t border-[#2C2C31]/70">
+          <div className="px-2.5 pb-3 pt-1 space-y-2.5 border-t border-zinc-800">
             <SliderNumberInput
               label="Scale"
               ariaLabel="Clip scale"
@@ -87,7 +87,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label htmlFor={`pos-x-${clip.id}`} className="text-[11px] text-[#A0A0A8]">
+                  <label htmlFor={`pos-x-${clip.id}`} className="text-[11px] text-zinc-400">
                     X (%)
                   </label>
                   {renderKfButton('x', evaluatedTransform.x, 'position X')}
@@ -104,12 +104,12 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                       Math.max(-0.48, Math.min(0.48, (Number(e.target.value) || 0) / 100))
                     )
                   }
-                  className="w-full h-7 rounded-md bg-[#0F0F11] border border-[#2C2C31] focus:border-[#19D3E0] px-2 text-[12px] font-mono-num tabular-nums text-[#F2F2F3] outline-none"
+                  className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2 text-xs font-mono-num tabular-nums text-zinc-100 outline-none"
                 />
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label htmlFor={`pos-y-${clip.id}`} className="text-[11px] text-[#A0A0A8]">
+                  <label htmlFor={`pos-y-${clip.id}`} className="text-[11px] text-zinc-400">
                     Y (%)
                   </label>
                   {renderKfButton('y', evaluatedTransform.y, 'position Y')}
@@ -126,7 +126,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                       Math.max(-0.48, Math.min(0.48, (Number(e.target.value) || 0) / 100))
                     )
                   }
-                  className="w-full h-7 rounded-md bg-[#0F0F11] border border-[#2C2C31] focus:border-[#19D3E0] px-2 text-[12px] font-mono-num tabular-nums text-[#F2F2F3] outline-none"
+                  className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2 text-xs font-mono-num tabular-nums text-zinc-100 outline-none"
                 />
               </div>
             </div>
@@ -135,27 +135,27 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       </section>
 
       {/* Rotation & Mirror Accordion */}
-      <section className="rounded-lg bg-[#222226]/70 border border-[#2C2C31] overflow-hidden">
+      <section className="rounded-lg bg-zinc-800/60 border border-zinc-800 overflow-hidden">
         <button
           type="button"
           onClick={() => setOpenRot((v) => !v)}
-          className="w-full h-8 px-2.5 flex items-center justify-between text-[12px] font-medium text-[#F2F2F3] cursor-pointer"
+          className="w-full h-8 px-2.5 flex items-center justify-between text-xs font-medium text-zinc-200 cursor-pointer"
         >
           <span className="flex items-center gap-1.5">
             {openRot ? (
-              <ChevronDown className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
             )}
             <span>Rotation & Flip</span>
           </span>
-          <span className="text-[11px] font-mono-num tabular-nums text-[#A0A0A8]">
+          <span className="text-[11px] font-mono-num tabular-nums text-zinc-400">
             {Math.round(evaluatedTransform.rotation)}°
           </span>
         </button>
 
         {openRot && (
-          <div className="px-2.5 pb-3 pt-1 space-y-2.5 border-t border-[#2C2C31]/70">
+          <div className="px-2.5 pb-3 pt-1 space-y-2.5 border-t border-zinc-800">
             <SliderNumberInput
               label="Rotation"
               ariaLabel="Clip rotation"
@@ -174,8 +174,8 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
               onClick={() => onUpdateTransform('flipX', !clip.transform.flipX)}
               className={`w-full h-7 rounded-md px-2.5 text-[11px] font-medium flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
                 clip.transform.flipX
-                  ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
-                  : 'bg-[#0F0F11] border-[#2C2C31] text-[#F2F2F3] hover:bg-[#2A2A30]'
+                  ? 'bg-blue-500/15 border-blue-500/60 text-blue-400'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-200 hover:bg-zinc-800'
               }`}
             >
               <FlipHorizontal2 className="w-3.5 h-3.5" />
@@ -186,36 +186,36 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       </section>
 
       {/* Anchor Point Accordion */}
-      <section className="rounded-lg bg-[#222226]/70 border border-[#2C2C31] overflow-hidden">
+      <section className="rounded-lg bg-zinc-800/60 border border-zinc-800 overflow-hidden">
         <div className="h-8 px-2.5 flex items-center justify-between">
           <button
             type="button"
             onClick={() => setOpenAnchor((v) => !v)}
-            className="flex items-center gap-1.5 text-[12px] font-medium text-[#F2F2F3] cursor-pointer"
+            className="flex items-center gap-1.5 text-xs font-medium text-zinc-200 cursor-pointer"
           >
             {openAnchor ? (
-              <ChevronDown className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
             )}
-            <Crosshair className="w-3.5 h-3.5 text-[#FACC15]" />
+            <Crosshair className="w-3.5 h-3.5 text-amber-400" />
             <span>Anchor Point</span>
           </button>
           <button
             type="button"
             onClick={() => onUpdateAnchor(0, 0)}
-            className="text-[11px] text-[#A0A0A8] hover:text-[#19D3E0] cursor-pointer"
+            className="text-[11px] text-zinc-400 hover:text-blue-400 cursor-pointer"
           >
             Center
           </button>
         </div>
 
         {openAnchor && (
-          <div className="px-2.5 pb-3 pt-1.5 flex items-center gap-2.5 border-t border-[#2C2C31]/70">
+          <div className="px-2.5 pb-3 pt-1.5 flex items-center gap-2.5 border-t border-zinc-800">
             <div
               role="group"
               aria-label="Anchor point presets"
-              className="grid grid-cols-3 gap-0.5 p-1 rounded-md bg-[#0F0F11] border border-[#2C2C31] shrink-0"
+              className="grid grid-cols-3 gap-0.5 p-1 rounded-md bg-zinc-950 border border-zinc-800 shrink-0"
             >
               {ANCHOR_PRESETS.map((pt) => {
                 const active =
@@ -229,8 +229,8 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                     onClick={() => onUpdateAnchor(pt.ax, pt.ay)}
                     className={`w-5 h-5 rounded text-[11px] flex items-center justify-center cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#FACC15] text-[#0F0F11] font-bold'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-white/10'
+                        ? 'bg-amber-400 text-zinc-950 font-bold'
+                        : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
                     }`}
                   >
                     {pt.label}
@@ -241,7 +241,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
 
             <div className="flex-1 grid grid-cols-2 gap-1.5">
               <div className="space-y-0.5">
-                <label htmlFor={`anchor-x-${clip.id}`} className="text-[11px] text-[#A0A0A8] block">
+                <label htmlFor={`anchor-x-${clip.id}`} className="text-[11px] text-zinc-400 block">
                   Anchor X
                 </label>
                 <input
@@ -254,11 +254,11 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                     const v = Math.max(-0.5, Math.min(0.5, (Number(e.target.value) || 0) / 100));
                     onUpdateAnchor(v, anchorY);
                   }}
-                  className="w-full h-7 rounded-md bg-[#0F0F11] border border-[#2C2C31] focus:border-[#FACC15] px-1.5 text-[12px] font-mono-num tabular-nums text-[#F2F2F3] outline-none"
+                  className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-amber-400 px-1.5 text-xs font-mono-num tabular-nums text-zinc-100 outline-none"
                 />
               </div>
               <div className="space-y-0.5">
-                <label htmlFor={`anchor-y-${clip.id}`} className="text-[11px] text-[#A0A0A8] block">
+                <label htmlFor={`anchor-y-${clip.id}`} className="text-[11px] text-zinc-400 block">
                   Anchor Y
                 </label>
                 <input
@@ -271,7 +271,7 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
                     const v = Math.max(-0.5, Math.min(0.5, (Number(e.target.value) || 0) / 100));
                     onUpdateAnchor(anchorX, v);
                   }}
-                  className="w-full h-7 rounded-md bg-[#0F0F11] border border-[#2C2C31] focus:border-[#FACC15] px-1.5 text-[12px] font-mono-num tabular-nums text-[#F2F2F3] outline-none"
+                  className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-amber-400 px-1.5 text-xs font-mono-num tabular-nums text-zinc-100 outline-none"
                 />
               </div>
             </div>
@@ -280,27 +280,27 @@ export const TransformControls: React.FC<TransformControlsProps> = ({
       </section>
 
       {/* Opacity Accordion */}
-      <section className="rounded-lg bg-[#222226]/70 border border-[#2C2C31] overflow-hidden">
+      <section className="rounded-lg bg-zinc-800/60 border border-zinc-800 overflow-hidden">
         <button
           type="button"
           onClick={() => setOpenBlend((v) => !v)}
-          className="w-full h-8 px-2.5 flex items-center justify-between text-[12px] font-medium text-[#F2F2F3] cursor-pointer"
+          className="w-full h-8 px-2.5 flex items-center justify-between text-xs font-medium text-zinc-200 cursor-pointer"
         >
           <span className="flex items-center gap-1.5">
             {openBlend ? (
-              <ChevronDown className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
             )}
             <span>Opacity</span>
           </span>
-          <span className="text-[11px] font-mono-num tabular-nums text-[#A0A0A8]">
+          <span className="text-[11px] font-mono-num tabular-nums text-zinc-400">
             {Math.round(evaluatedTransform.opacity * 100)}%
           </span>
         </button>
 
         {openBlend && (
-          <div className="px-2.5 pb-3 pt-1 border-t border-[#2C2C31]/70">
+          <div className="px-2.5 pb-3 pt-1 border-t border-zinc-800">
             <SliderNumberInput
               label="Opacity"
               ariaLabel="Clip opacity"

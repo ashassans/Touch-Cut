@@ -1,4 +1,5 @@
 import type { CaptionWordTiming } from '../types/editor';
+import { safeParseJsonResponse } from '../utils/stockCatalog';
 
 export interface TranscribedSegment {
   startTime: number;
@@ -134,9 +135,10 @@ export async function requestAutoCaptions(params: {
     body: JSON.stringify(params),
   });
 
-  const data = (await res.json().catch(() => ({}))) as Partial<TranscribeResponse> & {
-    error?: string;
-  };
+  const data = await safeParseJsonResponse<Partial<TranscribeResponse> & { error?: string }>(res);
+  if (!data) {
+    throw new Error(`Auto captions service is temporarily unavailable (${res.status})`);
+  }
   if (!res.ok) {
     throw new Error(data.error || `Auto captions failed (${res.status})`);
   }

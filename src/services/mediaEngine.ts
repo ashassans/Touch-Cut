@@ -296,8 +296,9 @@ export async function cachePixabayVideoAsset(hit: StockVideoHit): Promise<MediaA
   }
 
   const resp = await fetch(hit.streamUrl);
-  if (!resp.ok) {
-    throw new Error('Failed to fetch stock video stream');
+  const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+  if (!resp.ok || ctype.includes('text/html')) {
+    throw new Error('Stock video stream is temporarily unavailable');
   }
   const blob = await resp.blob();
   const meta = await extractVideoMetadata(blob, hit.duration);

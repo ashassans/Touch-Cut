@@ -111,24 +111,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onClose();
         }
       }}
-      className={`w-full px-2.5 py-1.5 rounded-[6px] flex items-center justify-between gap-3 text-[12px] transition-colors ${
+      className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-3 text-xs transition-colors ${
         disabled
-          ? 'opacity-35 cursor-not-allowed text-[#A0A0A8]'
+          ? 'opacity-35 cursor-not-allowed text-zinc-400'
           : danger
-            ? 'text-[#F2F2F3] hover:bg-[#FF4D4F]/15 hover:text-[#FF4D4F] cursor-pointer'
+            ? 'text-zinc-200 hover:bg-red-500/15 hover:text-red-400 cursor-pointer'
             : active
-              ? 'text-[#19D3E0] bg-[#19D3E0]/10 cursor-pointer'
-              : 'text-[#F2F2F3] hover:bg-[#2C2C31] cursor-pointer'
+              ? 'text-blue-400 bg-blue-500/15 cursor-pointer'
+              : 'text-zinc-200 hover:bg-zinc-800 cursor-pointer'
       }`}
     >
       <span className="flex items-center gap-2">
-        <span className={active ? 'text-[#19D3E0]' : 'text-[#A0A0A8]'}>{icon}</span>
+        <span className={active ? 'text-blue-400' : 'text-zinc-400'}>{icon}</span>
         <span>{label}</span>
       </span>
       {shortcut ? (
-        <span className="tabular-nums text-[11px] text-[#A0A0A8]">{shortcut}</span>
+        <span className="tabular-nums text-[11px] text-zinc-400">{shortcut}</span>
       ) : active ? (
-        <Check className="w-3.5 h-3.5 text-[#19D3E0]" />
+        <Check className="w-3.5 h-3.5 text-blue-400" />
       ) : null}
     </button>
   );
@@ -139,7 +139,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       role="menu"
       aria-label="Clip context actions"
       style={{ left: `${left}px`, top: `${top}px` }}
-      className="fixed z-50 w-[240px] rounded-[8px] bg-[#222226] border border-[#2C2C31] p-1.5 shadow-2xl"
+      className="fixed z-50 w-[240px] rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl"
     >
       <Item icon={<Scissors className="w-3.5 h-3.5" />} label="Split" shortcut="Ctrl B" onClick={onSplit} />
       <Item icon={<Copy className="w-3.5 h-3.5" />} label="Copy" shortcut="Ctrl C" onClick={onCopy} />
@@ -151,7 +151,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         disabled={!hasClipboard}
         onClick={onPaste}
       />
-      <div className="my-1 border-t border-[#2C2C31]" />
+      <div className="my-1 border-t border-zinc-800" />
       <Item icon={<Copy className="w-3.5 h-3.5" />} label="Duplicate" shortcut="Ctrl D" onClick={onDuplicate} />
       {canGroup && onGroup && (
         <Item icon={<Layers className="w-3.5 h-3.5" />} label="Group Clips" onClick={onGroup} />
@@ -177,11 +177,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
       {hasAudioMedia && (
         <>
-          <div className="my-1 border-t border-[#2C2C31]" />
+          <div className="my-1 border-t border-zinc-800" />
           {onSetSpeed && (
             <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-2 text-[12px] text-[#F2F2F3]">
-                <Gauge className="w-3.5 h-3.5 text-[#A0A0A8]" />
+              <span className="flex items-center gap-2 text-xs text-zinc-200">
+                <Gauge className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Speed</span>
               </span>
               <div className="flex items-center gap-1">
@@ -195,10 +195,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                         onSetSpeed(menu.clip.id, spd);
                         onClose();
                       }}
-                      className={`px-1.5 py-0.5 rounded-[4px] tabular-nums text-[11px] cursor-pointer ${
+                      className={`px-1.5 py-0.5 rounded tabular-nums text-[11px] cursor-pointer ${
                         isCur
-                          ? 'bg-[#19D3E0] text-[#0F0F11] font-semibold'
-                          : 'bg-[#18181B] text-[#A0A0A8] hover:text-[#F2F2F3]'
+                          ? 'bg-blue-600 text-white font-semibold'
+                          : 'bg-zinc-800 text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       {spd}x
@@ -221,7 +221,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
       {isVisual && (
         <>
-          <div className="my-1 border-t border-[#2C2C31]" />
+          <div className="my-1 border-t border-zinc-800" />
           <Item icon={<FlipHorizontal2 className="w-3.5 h-3.5" />} label="Mirror / Flip" onClick={onFlip} />
           <Item icon={<Download className="w-3.5 h-3.5" />} label="Save frame PNG" onClick={onDownloadFrame} />
           {canSeparateAudio && onSeparateAudio && (

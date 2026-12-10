@@ -46,13 +46,13 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
     return (
       <nav
         aria-label="Clip edit tools"
-        className="lg:hidden h-14 shrink-0 bg-[#18181B] border-t border-[#2C2C31] px-2 flex items-center justify-around gap-1 z-30"
+        className="lg:hidden h-14 shrink-0 bg-zinc-950 border-t border-zinc-800 px-2 flex items-center justify-around gap-1 z-30"
       >
         <button
           type="button"
           onClick={onDeselectClip}
           aria-label="Back to main tools"
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#A0A0A8] hover:text-[#F2F2F3]"
+          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-400 hover:text-zinc-200"
         >
           <ChevronLeft className="w-4 h-4" />
           <span className="text-[11px] mt-0.5">Back</span>
@@ -61,18 +61,18 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         <button
           type="button"
           onClick={onSplitAtPlayhead}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
         >
-          <Scissors className="w-4 h-4 text-[#19D3E0]" />
+          <Scissors className="w-4 h-4 text-blue-400" />
           <span className="text-[11px] mt-0.5">Split</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenInspector}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
         >
-          <Sliders className="w-4 h-4 text-[#19D3E0]" />
+          <Sliders className="w-4 h-4 text-blue-400" />
           <span className="text-[11px] mt-0.5">Inspect</span>
         </button>
 
@@ -80,7 +80,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           <button
             type="button"
             onClick={onAutoSync}
-            className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#19D3E0]"
+            className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-blue-400"
           >
             <Wand2 className="w-4 h-4" />
             <span className="text-[11px] mt-0.5">Sync</span>
@@ -89,7 +89,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenResourceTab('adjustment')}
-            className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+            className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
           >
             <Palette className="w-4 h-4" />
             <span className="text-[11px] mt-0.5">Adjust</span>
@@ -99,7 +99,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         <button
           type="button"
           onClick={onDeleteSelected}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#FF4D4F]"
+          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-red-400"
         >
           <Trash2 className="w-4 h-4" />
           <span className="text-[11px] mt-0.5">Delete</span>
@@ -111,21 +111,21 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   return (
     <nav
       aria-label="Mobile studio tools"
-      className="lg:hidden h-14 shrink-0 bg-[#18181B] border-t border-[#2C2C31] px-1 flex items-center justify-around gap-0.5 overflow-x-auto no-scrollbar z-30"
+      className="lg:hidden h-14 shrink-0 bg-zinc-950 border-t border-zinc-800 px-1 flex items-center justify-around gap-0.5 overflow-x-auto no-scrollbar z-30"
     >
       <button
         type="button"
         onClick={() => onOpenResourceTab('media')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
       >
-        <Film className="w-4 h-4 text-[#19D3E0]" />
+        <Film className="w-4 h-4 text-blue-400" />
         <span className="text-[11px] mt-0.5">Media</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('audio')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
       >
         <Music className="w-4 h-4" />
         <span className="text-[11px] mt-0.5">Audio</span>
@@ -134,7 +134,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
       <button
         type="button"
         onClick={() => onOpenResourceTab('text')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
       >
         <Type className="w-4 h-4" />
         <span className="text-[11px] mt-0.5">Text</span>
@@ -143,7 +143,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
       <button
         type="button"
         onClick={() => onOpenResourceTab('stickers')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
       >
         <Smile className="w-4 h-4" />
         <span className="text-[11px] mt-0.5">Stickers</span>
@@ -152,16 +152,16 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
       <button
         type="button"
         onClick={() => onOpenResourceTab('transitions')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
       >
-        <Sparkles className="w-4 h-4 text-[#19D3E0]" />
+        <Sparkles className="w-4 h-4 text-blue-400" />
         <span className="text-[11px] mt-0.5">Trans</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('doc')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
       >
         <Clapperboard className="w-4 h-4" />
         <span className="text-[11px] mt-0.5">Doc</span>
@@ -171,7 +171,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         <button
           type="button"
           onClick={onAutoSync}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#19D3E0]"
+          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-blue-400"
         >
           <Wand2 className="w-4 h-4" />
           <span className="text-[11px] mt-0.5">Sync</span>
@@ -180,7 +180,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         <button
           type="button"
           onClick={onOpenInspector}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-[#F2F2F3]"
+          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
         >
           <Sliders className="w-4 h-4" />
           <span className="text-[11px] mt-0.5">Canvas</span>

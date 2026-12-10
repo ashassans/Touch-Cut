@@ -28,6 +28,25 @@ function getGeminiClient(): GoogleGenAI | null {
   return serverAiClient;
 }
 
+// speechMetadata and speechConfig require v1beta (SDK 3.0+ defaults to v1).
+let serverTtsClient: GoogleGenAI | null = null;
+function getGeminiTtsClient(): GoogleGenAI | null {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  if (!key) return null;
+  if (!serverTtsClient) {
+    serverTtsClient = new GoogleGenAI({
+      apiKey: key,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return serverTtsClient;
+}
+
 interface CuratedStockClip {
   id: string;
   title: string;
@@ -162,6 +181,30 @@ const CURATED_STOCK_CLIPS: CuratedStockClip[] = [
     palette: ['#2C1810', '#C26D3D', '#F3D5B5'],
     user: 'Sahara Cuts',
   },
+  {
+    id: 'px-111',
+    title: 'Studio Portrait Rim Light',
+    tags: ['people', 'portrait', 'silhouette', 'creator', 'speaker', 'interview'],
+    category: 'people',
+    duration: 7,
+    width: 1920,
+    height: 1080,
+    sceneId: 'studio-portrait',
+    palette: ['#121826', '#19D3E0', '#F59E0B'],
+    user: 'Stage Frame',
+  },
+  {
+    id: 'px-112',
+    title: 'Stage Spotlight Silhouette',
+    tags: ['people', 'stage', 'speaker', 'talk', 'spotlight', 'performance'],
+    category: 'people',
+    duration: 8,
+    width: 1080,
+    height: 1920,
+    sceneId: 'studio-portrait',
+    palette: ['#181226', '#EC4899', '#38BDF8'],
+    user: 'Stage Frame',
+  },
 ];
 
 function isAllowedMediaHost(targetUrl: URL): boolean {
@@ -194,8 +237,11 @@ const WIKI_CATEGORY_QUERIES: Record<string, string> = {
   nature: 'waterfall OR forest OR ocean waves OR mountain landscape',
   places: 'city timelapse OR skyline OR street night',
   backgrounds: 'abstract motion OR kinetic loop',
+  people: 'portrait OR dancer OR street musician OR speaker',
   science: 'nebula OR galaxy OR cosmos space',
   music: 'stage lights OR concert neon',
+  buildings: 'architecture OR skyline timelapse',
+  travel: 'desert dunes OR coastal road',
 };
 
 const WIKI_NOISE_RE = /\b(musicbank|kbs|sbs|mbc|mri|ultrasound|endoscopy|short-axis|three-chamber|fancam)\b/i;
@@ -476,6 +522,87 @@ async function startServer() {
     }
   });
 
+  const ALLOWED_TTS_VOICES = new Set(['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr']);
+
+  app.post('/api/tts/narrate', async (req, res) => {
+    const body = (req.body || {}) as {
+      text?: unknown;
+      voiceName?: unknown;
+      style?: unknown;
+    };
+
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!text) {
+      return res.status(400).json({ error: 'Narration text is required.' });
+    }
+    if (text.length > 2500) {
+      return res.status(400).json({ error: 'Narration text must be 2500 characters or fewer.' });
+    }
+
+    const rawVoice = typeof body.voiceName === 'string' ? body.voiceName.trim() : 'Charon';
+    const voiceName = ALLOWED_TTS_VOICES.has(rawVoice) ? rawVoice : 'Charon';
+    const style =
+      typeof body.style === 'string' && body.style.trim().length > 0
+        ? body.style.trim().slice(0, 160)
+        : 'Calm, authoritative documentary narrator';
+
+    const ttsAi = getGeminiTtsClient();
+    if (!ttsAi) {
+      return res.status(500).json({
+        error: 'GEMINI_API_KEY is not configured. Check Settings > Secrets to enable AI Narrator.',
+      });
+    }
+
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text,
+                speechMetadata: {
+                  style,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        return res.status(502).json({ error: 'No audio returned from AI Narrator.' });
+      }
+
+      return res.json({
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+        voiceName,
+        style,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'TTS narration request failed';
+      console.error('AI Narrator TTS error:', err);
+      return res.status(502).json({
+        error:
+          msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY')
+            ? 'Gemini API authentication failed. Please check GEMINI_API_KEY in Settings > Secrets.'
+            : msg,
+      });
+    }
+  });
+
   app.get('/api/pixabay/videos', async (req, res) => {
     const query = String(req.query.q || '').trim();
     const category = String(req.query.category || 'all').trim();
@@ -566,6 +693,9 @@ async function startServer() {
     }
 
     const qLower = query.toLowerCase();
+    const catFiltered = CURATED_STOCK_CLIPS.filter(
+      (clip) => category === 'all' || clip.category === category
+    );
     const filtered = CURATED_STOCK_CLIPS.filter((clip) => {
       const catMatch = category === 'all' || clip.category === category;
       if (!qLower) return catMatch;
@@ -576,7 +706,14 @@ async function startServer() {
       return catMatch && textMatch;
     });
 
-    const results = (filtered.length > 0 ? filtered : CURATED_STOCK_CLIPS).slice(0, perPage).map((clip) => ({
+    const chosen =
+      filtered.length > 0
+        ? filtered
+        : catFiltered.length > 0
+          ? catFiltered
+          : CURATED_STOCK_CLIPS;
+
+    const results = chosen.slice(0, perPage).map((clip) => ({
       id: clip.id,
       title: clip.title,
       tags: clip.tags,
@@ -658,6 +795,10 @@ async function startServer() {
         res.end();
       }
     }
+  });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
   });
 
   if (!IS_PROD) {

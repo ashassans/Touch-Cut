@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ClipAnnotation, TimelineClip } from '../types/editor';
+import type {
+  ClipAnnotation,
+  DocChartConfig,
+  DocNewspaperConfig,
+  DocSplitCompareConfig,
+  TimelineClip,
+} from '../types/editor';
+import { base64ToAudioBlob } from '../services/ttsClient';
 import {
   applyJCutLCut,
   computeLoudnessMatchVolume,
   evaluateAnnotationAtTime,
+  evaluateDocChartState,
   evaluateKenBurnsDelta,
+  evaluateNewspaperAnimation,
+  evaluateSplitComparePosition,
+  formatDocChartNumber,
   measureSamplesRmsDb,
   upsertAnnotationKeyframe,
 } from './docFeatures';
@@ -117,3 +128,90 @@ test('applyJCutLCut detaches lip-synced audio and applies lead & trail offsets',
   assert.equal(audioClip.trimStart, 0.5); // 2 - 1.5
   assert.equal(audioClip.duration, 7.5); // 5 + 1.5 + 1.0
 });
+
+test('evaluateDocChartState & formatDocChartNumber animate counter and staggered bars', () => {
+  assert.equal(formatDocChartNumber(74.82, 1, '+', '%'), '+74.8%');
+
+  const cfg: DocChartConfig = {
+    mode: 'bar-chart',
+    theme: 'dark-glass',
+    title: 'Growth',
+    subtitle: 'Index',
+    value: 100,
+    startValue: 0,
+    prefix: '+',
+    suffix: '%',
+    decimals: 0,
+    accentColor: '#3B82F6',
+    items: [
+      { label: '2000', value: 25 },
+      { label: '2010', value: 60 },
+      { label: '2026', value: 100 },
+    ],
+  };
+
+  const snap = evaluateDocChartState(cfg, 0, 5, true);
+  assert.equal(snap.displayValue, 100);
+  assert.equal(snap.formattedValue, '+100%');
+  assert.deepEqual(snap.itemProgresses, [1, 1, 1]);
+
+  const mid = evaluateDocChartState(cfg, 1.0, 5, false);
+  assert.ok(mid.displayValue > 0 && mid.displayValue < 100);
+  assert.ok(mid.itemProgresses[0] >= mid.itemProgresses[2]);
+});
+
+test('evaluateNewspaperAnimation computes zoom and delayed highlight sweep', () => {
+  const cfg: DocNewspaperConfig = {
+    publication: 'Chronicle',
+    date: '1971',
+    headline: 'Historic Headline',
+    highlightQuote: 'Key archival quote',
+    bodySnippet: 'Details',
+    sourceTag: 'Archive',
+    paperStyle: 'aged-newsprint',
+    highlightColor: '#FACC15',
+    zoomIntensity: 1.24,
+    tiltDeg: -1,
+  };
+
+  const atStart = evaluateNewspaperAnimation(cfg, 0.1, 5, false);
+  assert.equal(atStart.highlightProgress, 0);
+  assert.ok(atStart.zoomScale >= 1 && atStart.zoomScale < 1.24);
+
+  const atMid = evaluateNewspaperAnimation(cfg, 2.5, 5, false);
+  assert.equal(atMid.highlightProgress, 1);
+  assert.ok(atMid.zoomScale > 1.1);
+});
+
+test('evaluateSplitComparePosition supports static and animated wipe reveals', () => {
+  const staticCfg: DocSplitCompareConfig = {
+    layout: 'horizontal-split',
+    compareMode: 'two-clips',
+    splitPosition: 0.65,
+    animateWipe: false,
+    leftLabel: '1971',
+    rightLabel: '2026',
+    dividerColor: '#FFFFFF',
+    dividerWidth: 3,
+  };
+  assert.equal(evaluateSplitComparePosition(staticCfg, 0.4, 6, false), 0.65);
+
+  const animCfg: DocSplitCompareConfig = {
+    ...staticCfg,
+    layout: 'vertical-wipe',
+    animateWipe: true,
+    splitPosition: 0.8,
+  };
+  const startPos = evaluateSplitComparePosition(animCfg, 0.05, 6, false);
+  const endPos = evaluateSplitComparePosition(animCfg, 5, 6, false);
+  assert.ok(startPos < 0.3);
+  assert.equal(Number(endPos.toFixed(2)), 0.8);
+});
+
+test('base64ToAudioBlob decodes WAV base64 payload accurately', async () => {
+  const raw = btoa('RIFFtestWAVE');
+  const blob = base64ToAudioBlob(raw, 'audio/wav');
+  assert.equal(blob.type, 'audio/wav');
+  assert.equal(await blob.text(), 'RIFFtestWAVE');
+});
+

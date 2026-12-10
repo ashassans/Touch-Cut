@@ -80,6 +80,8 @@ interface PreviewPlayerProps {
   onDuplicateSelected?: () => void;
   onDeleteSelected?: () => void;
   mediaFrameTick?: number;
+  renderTimeOverride?: number | null;
+  previewBadge?: string | null;
 }
 
 const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1', '4:5'];
@@ -127,6 +129,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   onDuplicateSelected,
   onDeleteSelected,
   mediaFrameTick = 0,
+  renderTimeOverride = null,
+  previewBadge = null,
 }) => {
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -247,6 +251,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     return () => ro.disconnect();
   }, [dims.width, dims.height, zoomMode, guides.ruler]);
 
+  const effectiveStageTime = renderTimeOverride ?? playheadTime;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -263,7 +269,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
       clips: project.clips,
       mediaMap,
       elementCache,
-      time: playheadTime,
+      time: effectiveStageTime,
       selectedClipId: selectedClip?.id || null,
       showSelectionGuides: false,
     });
@@ -276,7 +282,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     project.clips,
     mediaMap,
     elementCache,
-    playheadTime,
+    effectiveStageTime,
     selectedClip?.id,
     mediaFrameTick,
   ]);
@@ -531,7 +537,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     <section
       ref={sectionRef}
       aria-label="Video preview player"
-      className="flex flex-col flex-1 min-w-0 min-h-0 bg-[#0D0D10] overflow-hidden"
+      className="flex flex-col flex-1 min-w-0 min-h-0 bg-zinc-900 overflow-hidden"
     >
       <input
         ref={stageFileInputRef}
@@ -564,11 +570,11 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             void onImportFiles(e.dataTransfer.files);
           }
         }}
-        className={`flex-1 min-h-0 flex items-center justify-center p-5 bg-[#0D0D10] relative transition-shadow ${
+        className={`flex-1 min-h-0 flex items-center justify-center p-5 bg-zinc-900 relative transition-shadow ${
           zoomMode !== 'fit' && zoomMode > 100 ? 'overflow-auto tc-scroll' : 'overflow-hidden'
-        } ${stageDragOver ? 'ring-2 ring-inset ring-[#19D3E0]' : ''}`}
+        } ${stageDragOver ? 'ring-2 ring-inset ring-blue-500' : ''}`}
       >
-        {/* Top-Left Stage Corner: Clean Undo / Redo (Clipchamp-style) */}
+        {/* Top-Left Stage Corner: Clean Undo / Redo */}
         {(onUndo || onRedo) && (
           <div className="hidden sm:flex items-center gap-1 absolute top-3 left-3 z-20">
             {onUndo && (
@@ -578,7 +584,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   onClick={onUndo}
                   disabled={!canUndo}
                   aria-label="Undo"
-                  className="w-8 h-8 rounded-[7px] text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#1E1E24] disabled:opacity-30 flex items-center justify-center transition-colors cursor-pointer"
+                  className="tc-smooth-btn w-8 h-8 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-30 flex items-center justify-center cursor-pointer"
                 >
                   <Undo2 className="w-4 h-4" />
                 </button>
@@ -591,7 +597,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   onClick={onRedo}
                   disabled={!canRedo}
                   aria-label="Redo"
-                  className="w-8 h-8 rounded-[7px] text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#1E1E24] disabled:opacity-30 flex items-center justify-center transition-colors cursor-pointer"
+                  className="tc-smooth-btn w-8 h-8 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-30 flex items-center justify-center cursor-pointer"
                 >
                   <Redo2 className="w-4 h-4" />
                 </button>
@@ -600,11 +606,19 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           </div>
         )}
 
+        {/* Top-Right Stage Pill when live-previewing Transition / Filter / Effect */}
+        {previewBadge && project.clips.length > 0 && (
+          <div className="tc-pop-enter pointer-events-none absolute top-3 right-3 z-20 px-2.5 py-1 rounded-full bg-zinc-950/90 border border-blue-500/50 text-xs font-medium text-blue-400 shadow-lg backdrop-blur-xs flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+            <span>{previewBadge}</span>
+          </div>
+        )}
+
         {/* Clamped Floating Quick-Bar when selected clip is visible at playhead */}
         {isSelectedClipVisible && selectedClip && clampedToolbarStyle && (
           <div
             style={clampedToolbarStyle}
-            className="hidden sm:flex -translate-x-1/2 absolute z-30 items-center gap-0.5 px-1.5 py-1 rounded-[8px] bg-[#1E1E24]/95 border border-[#2C2C34] shadow-2xl backdrop-blur-xs"
+            className="hidden sm:flex -translate-x-1/2 absolute z-30 items-center gap-0.5 px-1.5 py-1 rounded-lg bg-zinc-950/95 border border-zinc-800 shadow-2xl backdrop-blur-xs"
           >
             {onSplitSelected && (
               <Tooltip label="Split at Playhead" shortcut="S">
@@ -612,9 +626,9 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   type="button"
                   onClick={onSplitSelected}
                   aria-label="Split selected clip"
-                  className="h-7 px-2 rounded-[6px] hover:bg-[#2A2A32] text-[11px] font-medium text-[#F2F2F3] flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2 rounded-md hover:bg-zinc-800 text-xs font-medium text-zinc-100 flex items-center gap-1 cursor-pointer"
                 >
-                  <Scissors className="w-3.5 h-3.5 text-[#19D3E0]" />
+                  <Scissors className="w-3.5 h-3.5 text-blue-400" />
                   <span>Split</span>
                 </button>
               </Tooltip>
@@ -682,10 +696,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               onOpenContextMenu(e, selectedClip);
             }
           }}
-          className={`relative shrink-0 rounded-[4px] ${
+          className={`relative shrink-0 rounded-md ${
             project.clips.length === 0
               ? 'flex items-center justify-center'
-              : 'bg-black shadow-[0_20px_54px_rgba(0,0,0,0.85)] ring-1 ring-[#26262C]'
+              : 'bg-black shadow-[0_20px_50px_rgba(0,0,0,0.85)] ring-1 ring-blue-500/45 border border-blue-500/35'
           }`}
         >
           {/* Horizontal & Vertical Stage Rulers */}
@@ -694,7 +708,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 data-testid="preview-ruler-x"
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-[#18181B] border-b border-[#2C2C31] flex items-end justify-between px-0.5 text-[9px] tabular-nums text-[#A0A0A8] select-none"
+                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-zinc-950 border-b border-zinc-800 flex items-end justify-between px-0.5 text-[9px] tabular-nums text-zinc-400 select-none"
               >
                 {['0', '25', '50', '75', '100%'].map((tk) => (
                   <span key={tk} className="leading-none pb-0.5">
@@ -705,7 +719,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 data-testid="preview-ruler-y"
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-[#18181B] border-r border-[#2C2C31] flex flex-col items-end justify-between py-0.5 pr-0.5 text-[8px] tabular-nums text-[#A0A0A8] select-none"
+                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-zinc-950 border-r border-zinc-800 flex flex-col items-end justify-between py-0.5 pr-0.5 text-[8px] tabular-nums text-zinc-400 select-none"
               >
                 {['0', '25', '50', '75', '100'].map((tk) => (
                   <span key={tk} className="leading-none">
@@ -735,7 +749,11 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           />
 
           {/* Selection Box with Crisp White Circular Corner Scale Handles & Bottom Rotation Knob */}
-          {isSelectedClipVisible && selectedClip && projectedBounds && project.clips.length > 0 && (
+          {isSelectedClipVisible &&
+            selectedClip &&
+            projectedBounds &&
+            project.clips.length > 0 &&
+            !previewBadge && (
             <div
               data-testid="preview-selection-box"
               onPointerDown={handleStageDragStart}
@@ -749,32 +767,32 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 height: `${projectedBounds.heightNorm * 100}%`,
                 transform: `translate(-50%, -50%) rotate(${projectedBounds.rotation}deg)`,
               }}
-              className="absolute border-[1.5px] border-[#19D3E0] cursor-move z-20 will-change-transform"
+              className="absolute border-[1.5px] border-blue-500 cursor-move z-20 will-change-transform"
             >
               {/* 4 White Circular Corner Resize Handles */}
               <button
                 type="button"
                 aria-label="Scale top-left"
                 onPointerDown={(e) => startCornerScale(e, -1, -1)}
-                className="absolute -top-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nwse-resize"
+                className="absolute -top-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nwse-resize"
               />
               <button
                 type="button"
                 aria-label="Scale top-right"
                 onPointerDown={(e) => startCornerScale(e, 1, -1)}
-                className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nesw-resize"
+                className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nesw-resize"
               />
               <button
                 type="button"
                 aria-label="Scale bottom-left"
                 onPointerDown={(e) => startCornerScale(e, -1, 1)}
-                className="absolute -bottom-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nesw-resize"
+                className="absolute -bottom-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nesw-resize"
               />
               <button
                 type="button"
                 aria-label="Scale bottom-right"
                 onPointerDown={(e) => startCornerScale(e, 1, 1)}
-                className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#19D3E0] shadow cursor-nwse-resize"
+                className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nwse-resize"
               />
 
               {/* Bottom Rotation Handle */}
@@ -784,7 +802,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   aria-label="Rotate clip"
                   title="Drag to rotate"
                   onPointerDown={startRotateDrag}
-                  className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white hover:bg-[#E2FAFC] text-[#0F0F11] border border-[#19D3E0] shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
+                  className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white hover:bg-blue-50 text-zinc-950 border border-blue-500 shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
                 >
                   <RotateCw className="w-3 h-3 stroke-[2.2]" />
                 </button>
@@ -820,12 +838,12 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             >
               <div
                 className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1px] transition-colors ${
-                  snapHighlight.x ? 'bg-[#19D3E0]' : 'bg-white/20'
+                  snapHighlight.x ? 'bg-blue-500' : 'bg-white/20'
                 }`}
               />
               <div
                 className={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1px] transition-colors ${
-                  snapHighlight.y ? 'bg-[#19D3E0]' : 'bg-white/20'
+                  snapHighlight.y ? 'bg-blue-500' : 'bg-white/20'
                 }`}
               />
             </div>
@@ -843,8 +861,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   Action Safe
                 </span>
               </div>
-              <div className="absolute inset-[10%] border border-dashed border-[#19D3E0]/60 rounded-[2px]">
-                <span className="absolute bottom-0.5 right-1 text-[9px] tabular-nums text-[#19D3E0]/90">
+              <div className="absolute inset-[10%] border border-dashed border-blue-400/65 rounded-[2px]">
+                <span className="absolute bottom-0.5 right-1 text-[9px] tabular-nums text-blue-400/90">
                   Title Safe
                 </span>
               </div>
@@ -887,17 +905,17 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                     width: `${rect.w * 100}%`,
                     height: `${rect.h * 100}%`,
                   }}
-                  className={`absolute cursor-move rounded-[4px] border transition-colors z-20 ${
+                  className={`absolute cursor-move rounded border transition-colors z-20 ${
                     isAnnSelected
-                      ? 'border-[#19D3E0] ring-1 ring-[#19D3E0]/70 bg-[#19D3E0]/10'
+                      ? 'border-blue-500 ring-1 ring-blue-500/70 bg-blue-500/10'
                       : 'border-amber-300/75 hover:border-white bg-transparent'
                   }`}
                 >
                   <span
                     className={`pointer-events-none absolute -top-4 left-0 px-1 rounded-[3px] text-[9px] font-semibold uppercase tracking-wide whitespace-nowrap ${
                       isAnnSelected
-                        ? 'bg-[#19D3E0] text-[#0F0F11]'
-                        : 'bg-[#18181B]/90 text-amber-200'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-zinc-900/90 text-amber-200'
                     }`}
                   >
                     {ann.label || ann.kind}
@@ -906,7 +924,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                     type="button"
                     aria-label={`Resize ${ann.label || ann.kind}`}
                     onPointerDown={(e) => startAnnotationDrag(e, ann.id, 'resize', rect)}
-                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-[#F2F2F3] border border-[#0F0F11] cursor-nwse-resize"
+                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-zinc-100 border border-zinc-950 cursor-nwse-resize"
                   />
                 </div>
               );
@@ -917,13 +935,13 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             <button
               type="button"
               onClick={() => stageFileInputRef.current?.click()}
-              className="flex flex-col items-center justify-center p-8 text-center rounded-[12px] border border-dashed border-[#2C2C34] hover:border-[#19D3E0]/70 bg-[#141418]/75 hover:bg-[#18181D] transition-colors cursor-pointer group"
+              className="flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-zinc-700 hover:border-blue-500/70 bg-zinc-950/75 hover:bg-zinc-950 transition-colors cursor-pointer group"
             >
-              <span className="w-12 h-12 rounded-full bg-[#19D3E0] group-hover:bg-[#3CE1EC] text-[#0F0F11] flex items-center justify-center transition-colors mb-3 shadow-md">
+              <span className="w-12 h-12 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center transition-colors mb-3 shadow-md">
                 <Plus className="w-6 h-6 stroke-[2.2]" />
               </span>
-              <span className="text-[13px] font-semibold text-[#F2F2F3]">Import media to begin</span>
-              <span className="text-[12px] text-[#A0A0A8] mt-1">
+              <span className="text-sm font-semibold text-zinc-200">Import media to begin</span>
+              <span className="text-xs text-zinc-400 mt-1">
                 Drop video, photo, or audio files anywhere here
               </span>
             </button>
@@ -937,7 +955,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={handleToggleFullscreen}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
-              className="w-8 h-8 rounded-[7px] hover:bg-[#1E1E24] text-[#A0A0A8] hover:text-[#F2F2F3] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
             >
               {isFullscreen ? (
                 <Minimize2 className="w-4 h-4" />
@@ -949,8 +967,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
         </div>
       </div>
 
-      {/* Unified Clipchamp-Style Transport & Canvas Controls Bar */}
-      <div className="h-12 shrink-0 px-3 sm:px-4 border-t border-[#25252B] bg-[#141417] flex items-center justify-between gap-2 select-none">
+      {/* Unified Transport & Canvas Controls Bar */}
+      <div className="h-12 shrink-0 px-3 sm:px-4 border-t border-zinc-800 bg-zinc-950 flex items-center justify-between gap-2 select-none">
         {/* Left: Frame Precision Stepper */}
         <div className="hidden md:flex items-center gap-0.5 shrink-0">
           <Tooltip label="Previous Frame" shortcut="←">
@@ -958,7 +976,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={() => onSeek(Math.max(0, Number((playheadTime - frameStep).toFixed(3))))}
               aria-label="Step backward 1 frame"
-              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -970,7 +988,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 onSeek(Math.min(Math.max(frameStep, totalDuration), Number((playheadTime + frameStep).toFixed(3))))
               }
               aria-label="Step forward 1 frame"
-              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -984,7 +1002,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={() => onSeek(0)}
               aria-label="Skip to start"
-              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -995,7 +1013,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={() => onSeek(Math.max(0, Number((playheadTime - 5).toFixed(2))))}
               aria-label="Seek backward 5 seconds"
-              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -1007,7 +1025,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause playback' : 'Play preview'}
               data-testid="play-toggle-btn"
-              className="w-9 h-9 flex items-center justify-center rounded-full bg-white hover:bg-white/90 active:scale-95 text-[#0F0F11] shadow-md transition-all cursor-pointer"
+              className="w-9 h-9 flex items-center justify-center rounded-full bg-white hover:bg-white/90 hover:scale-105 active:scale-95 text-[#0F0F11] shadow-md transition-all duration-200 cursor-pointer"
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4 fill-[#0F0F11]" />
@@ -1024,7 +1042,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 onSeek(Math.min(Math.max(0.5, totalDuration), Number((playheadTime + 5).toFixed(2))))
               }
               aria-label="Seek forward 5 seconds"
-              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
@@ -1048,10 +1066,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               aria-label="Canvas aspect ratio"
               value={project.aspectRatio}
               onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
-              className="h-7 px-2 rounded-[6px] bg-[#1E1E24] border border-[#2C2C34] text-[11px] font-medium text-[#F2F2F3] outline-none cursor-pointer"
+              className="h-7 px-2 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-200 outline-none transition-colors cursor-pointer"
             >
               {RATIOS.map((r) => (
-                <option key={r} value={r} className="bg-[#18181D]">
+                <option key={r} value={r} className="bg-zinc-900">
                   {r}
                 </option>
               ))}
@@ -1066,10 +1084,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 onClick={() => setGuidesMenuOpen((o) => !o)}
                 aria-label="Toggle guides menu"
                 aria-expanded={guidesMenuOpen}
-                className={`h-7 px-2 rounded-[6px] flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`tc-smooth-btn h-7 px-2 rounded-md flex items-center gap-1 text-xs font-medium cursor-pointer ${
                   guidesMenuOpen || activeGuidesCount > 1
-                    ? 'bg-[#1E1E24] text-[#19D3E0] border border-[#19D3E0]/40'
-                    : 'text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222228]'
+                    ? 'bg-zinc-800 text-blue-400 border border-blue-500/40'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -1080,7 +1098,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             {guidesMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 bottom-9 w-48 rounded-[9px] bg-[#1E1E24] border border-[#2C2C34] p-1.5 shadow-2xl z-50 space-y-0.5"
+                className="tc-pop-enter absolute right-0 bottom-9 w-48 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-50 space-y-0.5"
               >
                 {[
                   { key: 'snapToCenter' as const, label: 'Center Snap', icon: <Magnet className="w-3.5 h-3.5" /> },
@@ -1097,15 +1115,15 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                       role="menuitemcheckbox"
                       aria-checked={active}
                       onClick={() => toggleGuide(item.key)}
-                      className={`w-full px-2.5 py-1.5 rounded-[6px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors ${
-                        active ? 'bg-[#19D3E0]/15 text-[#19D3E0]' : 'text-[#F2F2F3] hover:bg-[#2A2A32]'
+                      className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                        active ? 'bg-blue-500/15 text-blue-400' : 'text-zinc-200 hover:bg-zinc-800'
                       }`}
                     >
                       <span className="flex items-center gap-2">
                         {item.icon}
                         <span>{item.label}</span>
                       </span>
-                      <span className={`w-2 h-2 rounded-full ${active ? 'bg-[#19D3E0]' : 'bg-[#3F3F46]'}`} />
+                      <span className={`w-2 h-2 rounded-full ${active ? 'bg-blue-500' : 'bg-zinc-700'}`} />
                     </button>
                   );
                 })}
@@ -1121,10 +1139,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 const raw = e.target.value;
                 setZoomMode(raw === 'fit' ? 'fit' : (Number(raw) as ZoomMode));
               }}
-              className="hidden sm:block h-7 px-2 rounded-[6px] bg-[#1E1E24] border border-[#2C2C34] text-[11px] tabular-nums text-[#F2F2F3] outline-none cursor-pointer"
+              className="hidden sm:block h-7 px-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs tabular-nums text-zinc-200 outline-none cursor-pointer"
             >
               {ZOOM_OPTIONS.map((opt) => (
-                <option key={String(opt.value)} value={opt.value} className="bg-[#18181D]">
+                <option key={String(opt.value)} value={opt.value} className="bg-zinc-900">
                   {opt.label}
                 </option>
               ))}
@@ -1136,7 +1154,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={onToggleMute}
               aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-              className="w-7 h-7 flex items-center justify-center rounded-[6px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] transition-colors cursor-pointer"
+              className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
             >
               {isMuted ? (
                 <VolumeX className="w-4 h-4 text-[#FF4D4F]" />

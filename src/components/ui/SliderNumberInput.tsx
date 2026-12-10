@@ -85,13 +85,13 @@ export const SliderNumberInput: React.FC<SliderNumberInputProps> = ({
             onPointerDown={handleLabelPointerDown}
             onDoubleClick={() => onChange(defaultValue)}
             title="Drag horizontally to scrub · Double-click to reset"
-            className="text-[12px] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-ew-resize select-none truncate transition-colors"
+            className="text-xs text-zinc-400 hover:text-zinc-200 cursor-ew-resize select-none truncate transition-colors"
           >
             {label}
           </span>
           {keyframeSlot}
         </div>
-        <div className="flex items-center h-6 rounded-[6px] bg-[#222226] border border-[#2C2C31] focus-within:border-[#19D3E0] px-1.5 shrink-0">
+        <div className="flex items-center h-6 rounded-md bg-zinc-950 border border-zinc-800 focus-within:border-blue-500 px-1.5 shrink-0">
           <input
             id={id}
             type="text"
@@ -115,10 +115,10 @@ export const SliderNumberInput: React.FC<SliderNumberInputProps> = ({
                 e.currentTarget.blur();
               }
             }}
-            className="w-11 bg-transparent text-right text-[12px] font-mono-num text-[#F2F2F3] outline-none"
+            className="w-11 bg-transparent text-right text-xs font-mono-num text-zinc-100 outline-none"
           />
           {unit && (
-            <span className="text-[11px] text-[#A0A0A8] pl-0.5 select-none">{unit}</span>
+            <span className="text-[11px] text-zinc-400 pl-0.5 select-none">{unit}</span>
           )}
         </div>
       </div>

@@ -67,19 +67,19 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   });
 
   return (
-    <header className="h-12 shrink-0 bg-[#141417] border-b border-[#25252B] px-3 sm:px-4 flex items-center justify-between gap-3 z-30 relative select-none">
+    <header className="h-12 shrink-0 bg-zinc-950 border-b border-zinc-800 px-3 sm:px-4 flex items-center justify-between gap-3 z-30 relative select-none">
       {/* Left: Brand Mark + Project Switcher Dropdown + Quiet Cloud Saved Indicator */}
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 shrink-0 pr-1">
-          <div className="w-7 h-7 rounded-[7px] bg-[#19D3E0] text-[#0F0F11] flex items-center justify-center shrink-0 shadow-sm">
+          <div className="w-7 h-7 rounded-md bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
             <Scissors className="w-4 h-4 stroke-[2.1]" />
           </div>
-          <span className="hidden sm:inline font-semibold text-[13px] tracking-tight text-[#F2F2F3] whitespace-nowrap">
+          <span className="hidden sm:inline font-semibold text-sm tracking-tight text-zinc-200 whitespace-nowrap">
             Touch Cut
           </span>
         </div>
 
-        {/* Clean Project Title / Menu Dropdown (Clipchamp-style) */}
+        {/* Clean Project Title / Menu Dropdown */}
         <div className="relative min-w-0" ref={menuRef}>
           {editing ? (
             <form
@@ -105,12 +105,12 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   }
                 }}
                 autoFocus
-                className="bg-[#222226] border border-[#19D3E0] rounded-[7px] px-2.5 py-1 text-[13px] font-medium text-[#F2F2F3] w-40 sm:w-52 outline-none"
+                className="bg-zinc-900 border border-blue-500 rounded-md px-2.5 py-1 text-xs font-medium text-zinc-100 w-40 sm:w-52 outline-none"
               />
               <button
                 type="submit"
                 aria-label="Save project name"
-                className="p-1 text-[#19D3E0] hover:bg-[#222226] rounded-[6px] cursor-pointer"
+                className="p-1 text-blue-400 hover:bg-zinc-800 rounded-md cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
               </button>
@@ -127,17 +127,17 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               aria-label="Project menu"
               aria-expanded={menuOpen}
               title="Click for project actions or double-click to rename"
-              className="h-8 px-3 rounded-[7px] bg-[#1E1E24] hover:bg-[#26262E] border border-[#2C2C34] text-[13px] font-medium text-[#F2F2F3] flex items-center gap-2 transition-colors cursor-pointer min-w-0 max-w-[220px] sm:max-w-[280px]"
+              className="tc-smooth-btn h-8 px-3 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-200 flex items-center gap-2 cursor-pointer min-w-0 max-w-[220px] sm:max-w-[280px]"
             >
               <span className="truncate">{projectName}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#A0A0A8] shrink-0" />
+              <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${menuOpen ? 'rotate-180' : ''}`} />
             </button>
           )}
 
           {menuOpen && !editing && (
             <div
               role="menu"
-              className="absolute left-0 top-10 w-52 rounded-[9px] bg-[#1E1E24] border border-[#2C2C34] p-1.5 shadow-2xl z-50"
+              className="tc-pop-enter absolute left-0 top-10 w-52 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-50"
             >
               <button
                 type="button"
@@ -147,9 +147,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   setDraftName(projectName);
                   setEditing(true);
                 }}
-                className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
+                className="w-full px-2.5 py-2 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Pencil className="w-3.5 h-3.5 text-[#19D3E0]" />
+                <Pencil className="w-3.5 h-3.5 text-blue-400" />
                 <span>Rename Project</span>
               </button>
               <button
@@ -159,9 +159,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   setMenuOpen(false);
                   onCreateNewProject();
                 }}
-                className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
+                className="w-full px-2.5 py-2 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Plus className="w-3.5 h-3.5 text-[#19D3E0]" />
+                <Plus className="w-3.5 h-3.5 text-blue-400" />
                 <span>New Project</span>
               </button>
               <button
@@ -171,14 +171,14 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   setMenuOpen(false);
                   onOpenProjects();
                 }}
-                className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
+                className="w-full px-2.5 py-2 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <FolderOpen className="w-3.5 h-3.5 text-[#19D3E0]" />
+                <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
                 <span>Open Projects...</span>
               </button>
               {onImportMedia && (
                 <>
-                  <div className="my-1 border-t border-[#2C2C34]" />
+                  <div className="my-1 border-t border-zinc-800" />
                   <button
                     type="button"
                     role="menuitem"
@@ -186,9 +186,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                       setMenuOpen(false);
                       onImportMedia();
                     }}
-                    className="w-full px-2.5 py-2 rounded-[6px] text-left text-[12px] text-[#F2F2F3] hover:bg-[#2A2A32] flex items-center gap-2 cursor-pointer transition-colors"
+                    className="w-full px-2.5 py-2 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer transition-colors"
                   >
-                    <FileUp className="w-3.5 h-3.5 text-[#19D3E0]" />
+                    <FileUp className="w-3.5 h-3.5 text-blue-400" />
                     <span>Import Media...</span>
                   </button>
                 </>
@@ -200,7 +200,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         <Tooltip label={`Auto-saved locally at ${savedClock}`}>
           <span
             aria-label={`Saved locally at ${savedClock}`}
-            className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-[6px] text-[#A0A0A8]"
+            className="hidden sm:inline-flex items-center justify-center w-7 h-7 rounded-md text-zinc-400"
           >
             <CloudCheck className="w-4 h-4" />
           </span>
@@ -214,7 +214,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             type="button"
             onClick={onOpenShortcuts}
             aria-label="Keyboard shortcuts"
-            className="hidden sm:flex w-8 h-8 rounded-[7px] hover:bg-[#222228] text-[#A0A0A8] hover:text-[#F2F2F3] items-center justify-center transition-colors cursor-pointer"
+            className="tc-smooth-btn hidden sm:flex w-8 h-8 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 items-center justify-center cursor-pointer"
           >
             <Keyboard className="w-4 h-4 stroke-[1.7]" />
           </button>
@@ -225,9 +225,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             type="button"
             onClick={onOpenExport}
             aria-label="Export video"
-            className="h-8 px-3.5 rounded-[7px] bg-[#19D3E0] hover:bg-[#3CE1EC] active:scale-[0.98] text-[#0F0F11] font-semibold text-[12px] flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+            className="tc-smooth-btn h-8 px-3.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
           >
-            <Download className="w-3.5 h-3.5 stroke-[2.3]" />
+            <Download className="w-3.5 h-3.5 stroke-[2.2]" />
             <span>Export</span>
           </button>
         </Tooltip>

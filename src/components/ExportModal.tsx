@@ -134,11 +134,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       aria-labelledby="export-modal-title"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-md rounded-lg bg-[#18181B] border border-[#2C2C31] shadow-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#2C2C31] flex items-center justify-between">
+      <div className="w-full max-w-md rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Film className="w-4 h-4 text-[#19D3E0]" />
-            <h2 id="export-modal-title" className="text-[13px] font-semibold text-[#F2F2F3]">
+            <Film className="w-4 h-4 text-blue-400" />
+            <h2 id="export-modal-title" className="text-sm font-semibold text-zinc-200">
               Export Video
             </h2>
           </div>
@@ -146,22 +146,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             type="button"
             onClick={handleClose}
             aria-label="Close export dialog"
-            className="w-8 h-8 flex items-center justify-center rounded-md text-[#A0A0A8] hover:text-[#F2F2F3] hover:bg-[#222226] cursor-pointer"
+            className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-4 space-y-4">
-          <div className="flex items-center justify-between text-[12px] text-[#F2F2F3] bg-[#0F0F11] px-3 py-2.5 rounded-md border border-[#2C2C31]">
+          <div className="flex items-center justify-between text-xs text-zinc-200 bg-zinc-950 px-3 py-2.5 rounded-md border border-zinc-800">
             <span className="truncate font-medium">{project.name}</span>
-            <span className="font-mono-num tabular-nums text-[#A0A0A8] shrink-0">
+            <span className="font-mono-num tabular-nums text-zinc-400 shrink-0">
               {outW}×{outH} · {fps}fps · {formatTimecode(totalDur)}
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <span className="text-[11px] font-medium text-[#A0A0A8] block">Resolution</span>
+            <span className="text-[11px] font-medium text-zinc-400 block">Resolution</span>
             <div className="grid grid-cols-3 gap-1.5">
               {[
                 { scale: 0.6667, label: '720p HD' },
@@ -173,10 +173,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   type="button"
                   disabled={rendering}
                   onClick={() => setResolutionScale(opt.scale)}
-                  className={`h-8 rounded-md text-[12px] font-medium border transition-colors cursor-pointer ${
+                  className={`h-8 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                     Math.abs(resolutionScale - opt.scale) < 0.05
-                      ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
-                      : 'bg-[#222226] border-[#2C2C31] text-[#A0A0A8] hover:text-[#F2F2F3]'
+                      ? 'bg-blue-500/15 border-blue-500/60 text-blue-400'
+                      : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   {opt.label}
@@ -187,8 +187,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-[#A0A0A8] block">Frame Rate</span>
-              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0F0F11] border border-[#2C2C31]">
+              <span className="text-[11px] font-medium text-zinc-400 block">Frame Rate</span>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
                 {([24, 30, 60] as const).map((rate) => (
                   <button
                     key={rate}
@@ -197,8 +197,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     onClick={() => setFps(rate)}
                     className={`h-7 rounded text-[11px] font-mono-num tabular-nums transition-colors cursor-pointer ${
                       fps === rate
-                        ? 'bg-[#222226] text-[#19D3E0] font-semibold'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        ? 'bg-zinc-800 text-blue-400 font-semibold'
+                        : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {rate}
@@ -208,8 +208,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-[#A0A0A8] block">Quality</span>
-              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0F0F11] border border-[#2C2C31]">
+              <span className="text-[11px] font-medium text-zinc-400 block">Quality</span>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
                 {(
                   [
                     { id: 'standard', label: 'Std' },
@@ -224,8 +224,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     onClick={() => setQuality(q.id)}
                     className={`h-7 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                       quality === q.id
-                        ? 'bg-[#222226] text-[#19D3E0] font-semibold'
-                        : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+                        ? 'bg-zinc-800 text-blue-400 font-semibold'
+                        : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {q.label}
@@ -236,7 +236,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <span className="text-[11px] font-medium text-[#A0A0A8] block">Container / Codec</span>
+            <span className="text-[11px] font-medium text-zinc-400 block">Container / Codec</span>
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
@@ -252,8 +252,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onClick={() => setFormat(fmt.id)}
                   className={`h-8 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
                     format === fmt.id
-                      ? 'bg-[#19D3E0]/15 border-[#19D3E0]/60 text-[#19D3E0]'
-                      : 'bg-[#222226] border-[#2C2C31] text-[#A0A0A8] hover:text-[#F2F2F3]'
+                      ? 'bg-blue-500/15 border-blue-500/60 text-blue-400'
+                      : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   {fmt.label}
@@ -264,15 +264,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {(rendering || progress > 0) && (
             <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between text-[12px]">
-                <span className="text-[#F2F2F3]">{statusText}</span>
-                <span className="font-mono-num tabular-nums text-[#19D3E0] font-semibold">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-200">{statusText}</span>
+                <span className="font-mono-num tabular-nums text-blue-400 font-semibold">
                   {progress}%
                 </span>
               </div>
-              <div className="h-2 w-full rounded-full bg-[#0F0F11] border border-[#2C2C31] overflow-hidden">
+              <div className="h-2 w-full rounded-full bg-zinc-950 border border-zinc-800 overflow-hidden">
                 <div
-                  className="h-full bg-[#19D3E0] transition-all duration-150"
+                  className="h-full bg-blue-500 transition-all duration-150"
                   style={{ width: `${progress}%` }}
                 />
               </div>
@@ -280,26 +280,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
 
           {errorText && (
-            <p className="text-[12px] text-[#FF4D4F] bg-[#FF4D4F]/10 border border-[#FF4D4F]/30 rounded-md p-2.5">
+            <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-md p-2.5">
               {errorText}
             </p>
           )}
 
           {downloadUrl ? (
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-[12px] text-[#19D3E0] font-medium">
+              <div className="flex items-center gap-2 text-xs text-blue-400 font-medium">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Rendered in browser and ready to download</span>
               </div>
               <video
                 src={downloadUrl}
                 controls
-                className="w-full max-h-44 rounded-md bg-black border border-[#2C2C31]"
+                className="w-full max-h-44 rounded-md bg-black border border-zinc-800"
               />
               <a
                 href={downloadUrl}
                 download={`${project.name.replace(/[^a-z0-9-_]+/gi, '_')}.${downloadExt}`}
-                className="w-full h-10 rounded-md bg-[#19D3E0] hover:bg-[#3CE1EC] text-[#0F0F11] font-semibold text-[12px] flex items-center justify-center gap-2"
+                className="w-full h-10 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Download className="w-4 h-4" />
                 <span>Download Video (.{downloadExt})</span>
@@ -310,7 +310,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               type="button"
               disabled={rendering}
               onClick={startRender}
-              className="w-full h-10 rounded-md bg-[#19D3E0] hover:bg-[#3CE1EC] disabled:opacity-50 text-[#0F0F11] font-semibold text-[12px] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full h-10 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <Download className="w-4 h-4" />
               <span>{rendering ? 'Rendering in Browser...' : 'Export Video'}</span>

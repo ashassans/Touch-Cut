@@ -1,6 +1,9 @@
 import type {
   AnnotationKeyframe,
   ClipAnnotation,
+  DocChartConfig,
+  DocNewspaperConfig,
+  DocSplitCompareConfig,
   KenBurnsPreset,
   TimelineClip,
   TimelineTrack,
@@ -296,3 +299,130 @@ export function applyJCutLCut(params: {
 
   return { clips: updatedClips, tracks: nextTracks, audioClipId };
 }
+
+function easeOutCubic(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - x, 3);
+}
+
+export function formatDocChartNumber(
+  value: number,
+  decimals = 0,
+  prefix = '',
+  suffix = ''
+): string {
+  const safeDec = Math.max(0, Math.min(3, Math.round(decimals)));
+  const factor = Math.pow(10, safeDec);
+  const rounded = Math.round(value * factor) / factor;
+  const formatted = rounded.toLocaleString('en-US', {
+    minimumFractionDigits: safeDec,
+    maximumFractionDigits: safeDec,
+  });
+  return `${prefix}${formatted}${suffix}`;
+}
+
+export function evaluateDocChartState(
+  cfg: DocChartConfig,
+  elapsedSec: number,
+  durationSec: number,
+  previewSnap = false
+): {
+  introAlpha: number;
+  countProgress: number;
+  displayValue: number;
+  formattedValue: string;
+  itemProgresses: number[];
+} {
+  const safeDur = Math.max(0.5, durationSec);
+  const t = Math.max(0, elapsedSec);
+  const isAtZeroPreview = previewSnap && t <= 0.001;
+  const introAlpha = isAtZeroPreview
+    ? 1
+    : Math.min(1, t / Math.min(0.35, safeDur * 0.25)) *
+      (t > safeDur - 0.25 ? Math.max(0, (safeDur - t) / 0.25) : 1);
+
+  const countWindow = Math.max(0.4, Math.min(safeDur * 0.72, 2.6));
+  const rawProgress = isAtZeroPreview ? 1 : Math.min(1, t / countWindow);
+  const countProgress = easeOutCubic(rawProgress);
+
+  const startVal = Number.isFinite(cfg.startValue) ? cfg.startValue : 0;
+  const targetVal = Number.isFinite(cfg.value) ? cfg.value : 0;
+  const displayValue = startVal + (targetVal - startVal) * countProgress;
+  const formattedValue = formatDocChartNumber(
+    displayValue,
+    cfg.decimals ?? 0,
+    cfg.prefix || '',
+    cfg.suffix || ''
+  );
+
+  const count = Math.max(1, cfg.items?.length || 1);
+  const itemProgresses = (cfg.items || []).map((_, idx) => {
+    if (isAtZeroPreview) return 1;
+    const stagger = (idx / Math.max(1, count)) * 0.28;
+    const localP = Math.max(0, Math.min(1, (rawProgress - stagger) / Math.max(0.25, 1 - stagger)));
+    return easeOutCubic(localP);
+  });
+
+  return {
+    introAlpha: Math.max(0, Math.min(1, introAlpha)),
+    countProgress,
+    displayValue,
+    formattedValue,
+    itemProgresses,
+  };
+}
+
+export function evaluateNewspaperAnimation(
+  cfg: DocNewspaperConfig,
+  elapsedSec: number,
+  durationSec: number,
+  previewSnap = false
+): {
+  introAlpha: number;
+  zoomScale: number;
+  panY: number;
+  highlightProgress: number;
+} {
+  const safeDur = Math.max(0.5, durationSec);
+  const t = Math.max(0, elapsedSec);
+  const isAtZeroPreview = previewSnap && t <= 0.001;
+
+  const introAlpha = isAtZeroPreview
+    ? 1
+    : Math.min(1, t / 0.35) * (t > safeDur - 0.3 ? Math.max(0, (safeDur - t) / 0.3) : 1);
+
+  const fullP = isAtZeroPreview ? 0.65 : smoothEaseInOut(Math.min(1, t / safeDur));
+  const zoomMax = Math.max(1, Math.min(1.5, cfg.zoomIntensity ?? 1.18));
+  const zoomScale = 1 + (zoomMax - 1) * fullP;
+  const panY = (0.5 - fullP) * 14;
+
+  const hlDelay = 0.28;
+  const hlDur = Math.max(0.45, Math.min(1.3, safeDur * 0.38));
+  const highlightProgress = isAtZeroPreview
+    ? 1
+    : easeOutCubic(Math.max(0, Math.min(1, (t - hlDelay) / hlDur)));
+
+  return {
+    introAlpha: Math.max(0, Math.min(1, introAlpha)),
+    zoomScale,
+    panY,
+    highlightProgress,
+  };
+}
+
+export function evaluateSplitComparePosition(
+  cfg: DocSplitCompareConfig,
+  elapsedSec: number,
+  durationSec: number,
+  previewSnap = false
+): number {
+  const target = Math.max(0.08, Math.min(0.92, cfg.splitPosition ?? 0.5));
+  if (!cfg.animateWipe) return target;
+  const t = Math.max(0, elapsedSec);
+  if (previewSnap && t <= 0.001) return target;
+
+  const safeDur = Math.max(0.6, durationSec);
+  const p = smoothEaseInOut(Math.min(1, t / Math.max(0.5, safeDur * 0.72)));
+  return 0.14 + (target - 0.14) * p;
+}
+

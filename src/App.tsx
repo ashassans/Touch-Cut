@@ -36,7 +36,10 @@ import type {
   ClipAdjustments,
   ClipAnnotation,
   DocCardConfig,
+  DocChartConfig,
   DocMapConfig,
+  DocNewspaperConfig,
+  DocSplitCompareConfig,
   DocTimelineBarConfig,
   EffectPresetId,
   FilterPresetId,
@@ -51,10 +54,11 @@ import type {
   TimelineMarker,
   TrackType,
   TransitionType,
+  TtsVoiceName,
 } from './types/editor';
 import {
   buildSubtitleCuesFromScript,
-  cuesToSubtitleClips,
+  cuesToSingleSubtitleClip,
   exportClipsToSrt,
   parseSrtOrVtt,
 } from './utils/subtitles';
@@ -239,6 +243,13 @@ export default function App() {
   const [mobileSheet, setMobileSheet] = useState<MobileSheetMode>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mediaFrameTick, setMediaFrameTick] = useState(0);
+  const [hoverTransition, setHoverTransition] = useState<{
+    transitionIn: TransitionType;
+    duration: number;
+  } | null>(null);
+  const [hoverFilter, setHoverFilter] = useState<FilterPresetId | null>(null);
+  const [hoverEffect, setHoverEffect] = useState<EffectPresetId | null>(null);
+  const [hoverAnimElapsed, setHoverAnimElapsed] = useState(0);
 
   const elementCacheRef = useRef<MediaElementCache>({
     videos: new Map(),
@@ -391,6 +402,22 @@ export default function App() {
           await saveProjectToDb(starter);
           setActiveProjectId(starter.id);
           dbProjects = [starter];
+        }
+
+        const referencedIds = new Set(
+          dbProjects.flatMap((p) => p.clips.map((c) => c.mediaId).filter((id): id is string => Boolean(id)))
+        );
+        const staleDemoAssets = dbMedia.filter(
+          (a) =>
+            !referencedIds.has(a.id) &&
+            (a.source === 'procedural' || a.source === 'synth-audio' || a.source === 'pixabay')
+        );
+        if (staleDemoAssets.length > 0) {
+          for (const stale of staleDemoAssets) {
+            await deleteMediaAssetFromDb(stale.id).catch(() => {});
+          }
+          const staleSet = new Set(staleDemoAssets.map((a) => a.id));
+          dbMedia = dbMedia.filter((a) => !staleSet.has(a.id));
         }
 
         if (cancelled) return;
@@ -985,11 +1012,18 @@ export default function App() {
       }
       const textTrack = activeProject.tracks.find((t) => t.type === 'text');
       if (!textTrack) return;
-      const newClips = cuesToSubtitleClips(cues, textTrack.id, (idx) => makeId(`sub${idx}`));
-      commitProjectChange((p) => ({ ...p, clips: [...p.clips, ...newClips] }));
-      setSelectedClipId(newClips[0].id);
+      const unifiedClip = cuesToSingleSubtitleClip(cues, textTrack.id, makeId('sub'));
+      if (!unifiedClip) return;
+      commitProjectChange((p) => ({
+        ...p,
+        clips: [
+          ...p.clips.filter((c) => !(c.trackType === 'text' && c.textStyle?.isSubtitle)),
+          unifiedClip,
+        ],
+      }));
+      setSelectedClipId(unifiedClip.id);
       setMobileSheet(null);
-      showToast(`Imported ${newClips.length} timed subtitle cues`);
+      showToast(`Imported ${cues.length} timed cues into 1 subtitle clip`);
     },
     [activeProject.tracks, commitProjectChange, showToast]
   );
@@ -1003,14 +1037,21 @@ export default function App() {
       }
       const textTrack = activeProject.tracks.find((t) => t.type === 'text');
       if (!textTrack) return;
-      const newClips = cuesToSubtitleClips(cues, textTrack.id, (idx) => makeId(`sub${idx}`), {
+      const unifiedClip = cuesToSingleSubtitleClip(cues, textTrack.id, makeId('sub'), {
         wordHighlight,
         highlightColor: '#00E5D1',
       });
-      commitProjectChange((p) => ({ ...p, clips: [...p.clips, ...newClips] }));
-      setSelectedClipId(newClips[0].id);
+      if (!unifiedClip) return;
+      commitProjectChange((p) => ({
+        ...p,
+        clips: [
+          ...p.clips.filter((c) => !(c.trackType === 'text' && c.textStyle?.isSubtitle)),
+          unifiedClip,
+        ],
+      }));
+      setSelectedClipId(unifiedClip.id);
       setMobileSheet(null);
-      showToast(`Generated ${newClips.length} timed subtitle clips`);
+      showToast(`Created 1 subtitle clip with ${cues.length} timed cues`);
     },
     [activeProject.tracks, commitProjectChange, showToast]
   );
@@ -1302,9 +1343,15 @@ export default function App() {
         'none',
         'fade',
         'cross-dissolve',
+        'fade-gold',
         'slide-left',
+        'slide-right',
+        'slide-up',
+        'wipe-right',
+        'iris-in',
         'zoom-in',
         'zoom-out',
+        'spin-zoom',
         'blur',
         'glitch',
         'shake',
@@ -1314,9 +1361,15 @@ export default function App() {
         none: 'None',
         fade: 'Fade',
         'cross-dissolve': 'Cross Dissolve',
-        'slide-left': 'Slide',
+        'fade-gold': 'Warm Gold',
+        'slide-left': 'Slide Left',
+        'slide-right': 'Slide Right',
+        'slide-up': 'Slide Up',
+        'wipe-right': 'Wipe Right',
+        'iris-in': 'Iris Reveal',
         'zoom-in': 'Zoom In',
         'zoom-out': 'Zoom Out',
+        'spin-zoom': 'Spin Zoom',
         blur: 'Blur',
         glitch: 'Glitch',
         shake: 'Shake',
@@ -1472,6 +1525,9 @@ export default function App() {
           (c.trackType === 'main' || c.trackType === 'overlay') &&
           !c.docMap &&
           !c.docTimelineBar &&
+          !c.docChart &&
+          !c.docNewspaper &&
+          !c.docSplitCompare &&
           t >= c.startTime &&
           t < c.startTime + c.duration
       ) ||
@@ -1479,6 +1535,158 @@ export default function App() {
       null
     );
   }, [selectedClip, activeProject.clips]);
+
+  // Clear hover previews if playback begins or tab changes away
+  useEffect(() => {
+    if (isPlaying) {
+      setHoverTransition(null);
+      setHoverFilter(null);
+      setHoverEffect(null);
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    setHoverTransition(null);
+    setHoverFilter(null);
+    setHoverEffect(null);
+  }, [sidebarTab]);
+
+  // Lightweight rAF clock while hovering a Transition or Effect card
+  useEffect(() => {
+    if (isPlaying || (!hoverTransition && !hoverEffect)) {
+      setHoverAnimElapsed(0);
+      return;
+    }
+    let rafId = 0;
+    const startMs = performance.now();
+    const tick = (now: number) => {
+      setHoverAnimElapsed((now - startMs) / 1000);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, hoverTransition, hoverEffect]);
+
+  const handlePreviewTransition = useCallback(
+    (transitionId: TransitionType | null, duration = 0.5) => {
+      if (!transitionId) {
+        setHoverTransition(null);
+        return;
+      }
+      setHoverTransition({ transitionIn: transitionId, duration });
+    },
+    []
+  );
+
+  const stagePreview = useMemo<{
+    project: ProjectDocument;
+    renderTimeOverride: number | null;
+    badge: string | null;
+  }>(() => {
+    if (isPlaying) {
+      return { project: activeProject, renderTimeOverride: null, badge: null };
+    }
+
+    const target = resolveTargetVisualClip();
+
+    if (hoverTransition && target) {
+      const trDur = Math.max(0.2, Math.min(target.duration, hoverTransition.duration || 0.5));
+      const cycle = trDur + 0.55;
+      const localT = Math.min(Math.max(0.01, target.duration - 0.01), hoverAnimElapsed % cycle);
+      const patchedClips = activeProject.clips.map((c) =>
+        c.id === target.id
+          ? {
+              ...c,
+              transitionIn: hoverTransition.transitionIn,
+              transitionDuration: trDur,
+              customTransition:
+                hoverTransition.transitionIn === 'custom' && !c.customTransition
+                  ? createDefaultCustomTransition()
+                  : c.customTransition,
+            }
+          : c
+      );
+      const labels: Record<TransitionType, string> = {
+        none: 'None (Hard Cut)',
+        fade: 'Fade',
+        'cross-dissolve': 'Dissolve',
+        'fade-gold': 'Warm Gold',
+        'slide-left': 'Slide Left',
+        'slide-right': 'Slide Right',
+        'slide-up': 'Slide Up',
+        'wipe-right': 'Wipe Right',
+        'iris-in': 'Iris Reveal',
+        'zoom-in': 'Zoom In',
+        'zoom-out': 'Zoom Out',
+        'spin-zoom': 'Spin Zoom',
+        blur: 'Mix Blur',
+        glitch: 'Glitch',
+        shake: 'Whip Shake',
+        flash: 'White Flash',
+        custom: 'Custom',
+      };
+      return {
+        project: { ...activeProject, clips: patchedClips },
+        renderTimeOverride: target.startTime + localT,
+        badge: `Preview: ${labels[hoverTransition.transitionIn] || hoverTransition.transitionIn}`,
+      };
+    }
+
+    if (hoverFilter && target) {
+      const patchedClips = activeProject.clips.map((c) =>
+        c.id === target.id ? { ...c, filter: hoverFilter } : c
+      );
+      return {
+        project: { ...activeProject, clips: patchedClips },
+        renderTimeOverride: null,
+        badge: `Preview: ${hoverFilter === 'none' ? 'Original' : hoverFilter}`,
+      };
+    }
+
+    if (hoverEffect) {
+      const fxTrack = activeProject.tracks.find((t) => t.type === 'effect') || activeProject.tracks[0];
+      if (fxTrack) {
+        const virtualEffectClip: TimelineClip = {
+          id: '__hover_fx_preview__',
+          trackId: fxTrack.id,
+          trackType: 'effect',
+          name: hoverEffect,
+          startTime: Math.max(0, playheadTime - 1),
+          duration: 12,
+          trimStart: 0,
+          sourceDuration: 0,
+          speed: 1,
+          volume: 1,
+          muted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+          transitionIn: 'none',
+          transitionDuration: 0,
+          filter: 'none',
+          adjustments: createDefaultAdjustments(),
+          transform: createDefaultTransform(),
+          effectPreset: hoverEffect,
+          effectIntensity: 1,
+        };
+        return {
+          project: { ...activeProject, clips: [...activeProject.clips, virtualEffectClip] },
+          renderTimeOverride: playheadTime + (hoverAnimElapsed % 2.4) * 0.05,
+          badge: `Preview: ${hoverEffect}`,
+        };
+      }
+    }
+
+    return { project: activeProject, renderTimeOverride: null, badge: null };
+  }, [
+    isPlaying,
+    activeProject,
+    resolveTargetVisualClip,
+    hoverTransition,
+    hoverFilter,
+    hoverEffect,
+    hoverAnimElapsed,
+    playheadTime,
+  ]);
 
   const handleApplyKenBurns = useCallback(
     (preset: KenBurnsPreset) => {
@@ -1685,6 +1893,155 @@ export default function App() {
       showToast(`Added "${label}" overlay`);
     },
     [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddDocChart = useCallback(
+    (cfg: DocChartConfig, label: string) => {
+      let overlayTrack = activeProject.tracks.find((t) => t.type === 'overlay');
+      let nextTracks = activeProject.tracks;
+      if (!overlayTrack) {
+        const res = addTimelineTrack(activeProject.tracks, 'overlay', () => makeId('trk'));
+        nextTracks = res.tracks;
+        overlayTrack = res.createdTrack;
+      }
+      const clip: TimelineClip = {
+        id: makeId('chart'),
+        trackId: overlayTrack.id,
+        trackType: 'overlay',
+        name: cfg.title || label,
+        startTime: Number(playheadRef.current.toFixed(3)),
+        duration: 5,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0.3,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        docChart: structuredClone(cfg),
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: nextTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${label}" overlay`);
+    },
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddDocNewspaper = useCallback(
+    (cfg: DocNewspaperConfig, label: string) => {
+      let overlayTrack = activeProject.tracks.find((t) => t.type === 'overlay');
+      let nextTracks = activeProject.tracks;
+      if (!overlayTrack) {
+        const res = addTimelineTrack(activeProject.tracks, 'overlay', () => makeId('trk'));
+        nextTracks = res.tracks;
+        overlayTrack = res.createdTrack;
+      }
+      const clip: TimelineClip = {
+        id: makeId('news'),
+        trackId: overlayTrack.id,
+        trackType: 'overlay',
+        name: cfg.headline.slice(0, 26) || label,
+        startTime: Number(playheadRef.current.toFixed(3)),
+        duration: 5.5,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0.3,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        docNewspaper: structuredClone(cfg),
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: nextTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${label}" card`);
+    },
+    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+  );
+
+  const handleAddDocSplitCompare = useCallback(
+    (cfg: DocSplitCompareConfig, label: string) => {
+      let overlayTrack = activeProject.tracks.find((t) => t.type === 'overlay');
+      let nextTracks = activeProject.tracks;
+      if (!overlayTrack) {
+        const res = addTimelineTrack(activeProject.tracks, 'overlay', () => makeId('trk'));
+        nextTracks = res.tracks;
+        overlayTrack = res.createdTrack;
+      }
+      const visualAssets = mediaAssets.filter(
+        (a) => a.mediaType === 'video' || a.mediaType === 'image'
+      );
+      const activeVisual = resolveTargetVisualClip();
+      const primaryMediaId = activeVisual?.mediaId || visualAssets[0]?.id;
+      const secondaryMediaId =
+        cfg.secondaryMediaId ||
+        visualAssets.find((a) => a.id !== primaryMediaId)?.id ||
+        primaryMediaId;
+
+      const nextCfg: DocSplitCompareConfig = {
+        ...structuredClone(cfg),
+        secondaryMediaId,
+      };
+
+      const clip: TimelineClip = {
+        id: makeId('split'),
+        trackId: overlayTrack.id,
+        trackType: 'overlay',
+        mediaId: primaryMediaId,
+        name: label,
+        startTime: Number(playheadRef.current.toFixed(3)),
+        duration: 6,
+        trimStart: 0,
+        sourceDuration: 0,
+        speed: 1,
+        volume: 1,
+        muted: true,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0.3,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        docSplitCompare: nextCfg,
+      };
+      commitProjectChange((p) => ({
+        ...p,
+        tracks: nextTracks,
+        clips: [...p.clips, clip],
+      }));
+      setSelectedClipId(clip.id);
+      setMobileSheet(null);
+      showToast(`Added "${label}" comparison`);
+    },
+    [
+      activeProject.tracks,
+      mediaAssets,
+      resolveTargetVisualClip,
+      commitProjectChange,
+      setSelectedClipId,
+      showToast,
+    ]
   );
 
   const handleAddMarker = useCallback(
@@ -1999,7 +2356,7 @@ export default function App() {
         };
       });
 
-      let createdFirstId: string | null = null;
+      let createdClipId: string | null = null;
       commitProjectChange((p) => {
         let nextTracks = p.tracks;
         let textTrack = nextTracks.find((t) => t.type === 'text');
@@ -2008,23 +2365,28 @@ export default function App() {
           nextTracks = added.tracks;
           textTrack = added.createdTrack;
         }
-        const newClips = cuesToSubtitleClips(
+        const unifiedClip = cuesToSingleSubtitleClip(
           cues,
           textTrack.id,
-          (idx) => makeId(`aicap${idx}`),
+          makeId('aicap'),
           { wordHighlight, highlightColor: '#00E5D1' }
         );
-        createdFirstId = newClips[0]?.id || null;
+        createdClipId = unifiedClip?.id || null;
         return {
           ...p,
           tracks: nextTracks,
-          clips: [...p.clips, ...newClips],
+          clips: unifiedClip
+            ? [
+                ...p.clips.filter((c) => !(c.trackType === 'text' && c.textStyle?.isSubtitle)),
+                unifiedClip,
+              ]
+            : p.clips,
         };
       });
 
-      if (createdFirstId) setSelectedClipId(createdFirstId);
+      if (createdClipId) setSelectedClipId(createdClipId);
       setMobileSheet(null);
-      showToast(`Generated ${cues.length} AI caption cues`);
+      showToast(`Generated 1 subtitle clip with ${cues.length} AI caption cues`);
     },
     [activeProject.clips, loadClipAudioBuffer, commitProjectChange, setSelectedClipId, showToast]
   );
@@ -2269,6 +2631,148 @@ export default function App() {
     if (isRecordingVo) handleStopVoiceoverRecording();
     else void handleStartVoiceoverRecording();
   }, [isRecordingVo, handleStopVoiceoverRecording, handleStartVoiceoverRecording]);
+
+  const handleGenerateTtsVoiceover = useCallback(
+    async ({
+      text,
+      voiceName,
+      audioBlob,
+    }: {
+      text: string;
+      voiceName: TtsVoiceName;
+      style: string;
+      audioBlob: Blob;
+    }) => {
+      let duration = Math.max(1.5, text.split(/\s+/).length * 0.42);
+      let waveform: number[] = Array.from({ length: 48 }, () => 0.35);
+      let beats: number[] = [];
+      let lufs = -16;
+
+      try {
+        const DecodeCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (DecodeCtx) {
+          const dCtx = new DecodeCtx();
+          try {
+            const decoded = await dCtx.decodeAudioData(await audioBlob.arrayBuffer());
+            duration = Math.max(0.4, decoded.duration);
+            const ch0 = decoded.getChannelData(0);
+            const analysis = analyzeAudioSamples(ch0, decoded.sampleRate, 96);
+            waveform = analysis.waveform;
+            beats = analysis.beats;
+            lufs = measureSamplesRmsDb(ch0);
+          } finally {
+            dCtx.close().catch(() => {});
+          }
+        }
+      } catch {
+        // Keep estimated duration if browser decode unavailable
+      }
+
+      const assetId = makeId('tts');
+      const snippet = text.trim().replace(/\s+/g, ' ').slice(0, 26);
+      const label = `AI ${voiceName}: ${snippet}${text.trim().length > 26 ? '…' : ''}`;
+      const asset: MediaAsset = {
+        id: assetId,
+        name: label,
+        mediaType: 'audio',
+        source: 'voiceover',
+        duration: Number(duration.toFixed(2)),
+        width: 0,
+        height: 0,
+        mimeType: audioBlob.type || 'audio/wav',
+        waveform,
+        beats,
+        lufs,
+        createdAt: Date.now(),
+      };
+
+      await saveMediaAssetToDb(asset, audioBlob);
+      setMediaAssets((prev) => [asset, ...prev]);
+      await hydrateMediaElement(asset);
+
+      const startAt = Number(playheadRef.current.toFixed(3));
+      const newVoId = makeId('aud');
+      commitProjectChange((p) => {
+        let nextTracks = p.tracks;
+        let voTrack = nextTracks.find(
+          (t) =>
+            t.type === 'audio' &&
+            !p.clips.some(
+              (c) =>
+                c.trackId === t.id &&
+                startAt < c.startTime + c.duration - 0.02 &&
+                startAt + asset.duration > c.startTime + 0.02
+            )
+        );
+        if (!voTrack) {
+          const added = addTimelineTrack(nextTracks, 'audio', () => makeId('trk'));
+          nextTracks = added.tracks;
+          voTrack = added.createdTrack;
+        }
+
+        const voClip: TimelineClip = {
+          id: newVoId,
+          trackId: voTrack.id,
+          trackType: 'audio',
+          mediaId: asset.id,
+          name: label,
+          startTime: startAt,
+          duration: asset.duration,
+          trimStart: 0,
+          sourceDuration: asset.duration,
+          speed: 1,
+          volume: 1,
+          muted: false,
+          fadeIn: 0.05,
+          fadeOut: 0.1,
+          transitionIn: 'none',
+          transitionDuration: 0,
+          filter: 'none',
+          adjustments: createDefaultAdjustments(),
+          transform: createDefaultTransform(),
+          audioDsp: createDefaultAudioDsp(),
+          audioRole: 'voiceover',
+          loudnessDb: lufs,
+        };
+
+        const updatedClips = p.clips.map((c) => {
+          if (
+            autoDuckOnVoRef.current &&
+            c.trackType === 'audio' &&
+            c.audioRole !== 'voiceover' &&
+            c.audioRole !== 'dialogue'
+          ) {
+            return {
+              ...c,
+              audioRole: c.audioRole || ('music' as const),
+              audioDsp: {
+                ...(c.audioDsp || createDefaultAudioDsp()),
+                ducking: true,
+              },
+            };
+          }
+          return c;
+        });
+
+        return {
+          ...p,
+          tracks: nextTracks,
+          clips: [...updatedClips, voClip],
+        };
+      });
+
+      setSelectedClipId(newVoId);
+      setMobileSheet(null);
+      showToast(
+        autoDuckOnVoRef.current
+          ? `Added AI narration (${asset.duration.toFixed(1)}s) with BGM auto-duck`
+          : `Added AI narration (${asset.duration.toFixed(1)}s)`
+      );
+    },
+    [hydrateMediaElement, commitProjectChange, setSelectedClipId, showToast]
+  );
 
   const handleRenameProject = useCallback(
     (name: string) => commitProjectChange((p) => ({ ...p, name })),
@@ -2554,7 +3058,7 @@ export default function App() {
   const hasTextClips = activeProject.clips.some((c) => c.trackType === 'text');
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#0F0F11] text-[#F2F2F3]">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-zinc-950 text-zinc-100">
       <input
         ref={hiddenImportInputRef}
         type="file"
@@ -2580,11 +3084,11 @@ export default function App() {
         onOpenExport={handleOpenExport}
       />
 
-      {/* Resizable Studio Workspace: Left Resource Browser + Fluid Preview Stage + Right Inspector */}
-      <main className="flex-1 min-h-0 min-w-0 flex flex-col lg:flex-row overflow-hidden relative">
-        {/* Desktop Left Rail & Drawer (Inline >= 1100px, Overlay Drawer 1024-1099px) */}
+      {/* Studio Shell Below TopBar: Full-Height Left Resource Column + Right Workspace Column (Canvas + Inspector + Timeline) */}
+      <div className="flex-1 min-h-0 min-w-0 flex flex-col lg:flex-row overflow-hidden bg-zinc-950">
+        {/* Desktop Full-Height Left Sidebar Column (Inline >= 1100px, Drawer 1024-1099px) */}
         {!isCompactViewport ? (
-          <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
+          <div className="hidden lg:flex h-full min-h-0 shrink-0 relative z-20">
             <ResourceSidebar
               activeTab={sidebarTab}
               onChangeTab={setSidebarTab}
@@ -2608,10 +3112,13 @@ export default function App() {
               onExportSrt={handleExportSrt}
               hasTextClips={hasTextClips}
               onApplyFilter={handleApplyFilter}
+              onPreviewFilter={setHoverFilter}
               onUpdateAdjustments={handleUpdateAdjustments}
               onResetAdjustments={handleResetAdjustments}
               onAddEffect={handleAddEffect}
+              onPreviewEffect={setHoverEffect}
               onApplyTransition={handleApplyTransition}
+              onPreviewTransition={handlePreviewTransition}
               activeFilter={activeFilter}
               project={activeProject}
               playheadTime={playheadTime}
@@ -2625,8 +3132,12 @@ export default function App() {
               onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
               onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
               onStopVoiceoverRecording={handleStopVoiceoverRecording}
+              onGenerateTtsVoiceover={handleGenerateTtsVoiceover}
               onApplyKenBurns={handleApplyKenBurns}
               onAddDocCard={handleAddDocCard}
+              onAddDocChart={handleAddDocChart}
+              onAddDocNewspaper={handleAddDocNewspaper}
+              onAddDocSplitCompare={handleAddDocSplitCompare}
               onAddAnnotation={handleAddAnnotation}
               onAddDocMap={handleAddDocMap}
               onAddDocTimelineBar={handleAddDocTimelineBar}
@@ -2643,12 +3154,12 @@ export default function App() {
                 aria-orientation="vertical"
                 aria-label="Resize media drawer"
                 onPointerDown={(e) => startPanelResize('left', e)}
-                className="w-1.5 h-full cursor-col-resize bg-transparent hover:bg-[#19D3E0]/50 active:bg-[#19D3E0] transition-colors shrink-0"
+                className="w-1.5 h-full cursor-col-resize bg-transparent hover:bg-blue-500/50 active:bg-blue-500 transition-colors shrink-0"
               />
             )}
           </div>
         ) : (
-          <div className="hidden lg:flex min-h-0 shrink-0 relative z-30">
+          <div className="hidden lg:flex h-full min-h-0 shrink-0 relative z-30">
             <ResourceSidebar
               activeTab={sidebarTab}
               onChangeTab={(tab) => {
@@ -2673,10 +3184,13 @@ export default function App() {
               onExportSrt={handleExportSrt}
               hasTextClips={hasTextClips}
               onApplyFilter={handleApplyFilter}
+              onPreviewFilter={setHoverFilter}
               onUpdateAdjustments={handleUpdateAdjustments}
               onResetAdjustments={handleResetAdjustments}
               onAddEffect={handleAddEffect}
+              onPreviewEffect={setHoverEffect}
               onApplyTransition={handleApplyTransition}
+              onPreviewTransition={handlePreviewTransition}
               activeFilter={activeFilter}
               project={activeProject}
               playheadTime={playheadTime}
@@ -2690,8 +3204,12 @@ export default function App() {
               onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
               onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
               onStopVoiceoverRecording={handleStopVoiceoverRecording}
+              onGenerateTtsVoiceover={handleGenerateTtsVoiceover}
               onApplyKenBurns={handleApplyKenBurns}
               onAddDocCard={handleAddDocCard}
+              onAddDocChart={handleAddDocChart}
+              onAddDocNewspaper={handleAddDocNewspaper}
+              onAddDocSplitCompare={handleAddDocSplitCompare}
               onAddAnnotation={handleAddAnnotation}
               onAddDocMap={handleAddDocMap}
               onAddDocTimelineBar={handleAddDocTimelineBar}
@@ -2705,121 +3223,130 @@ export default function App() {
           </div>
         )}
 
-        {/* Center Preview Stage */}
-        <div className="flex-1 min-w-0 min-h-0 flex relative">
-          <PreviewPlayer
-            project={activeProject}
-            playheadTime={playheadTime}
-            totalDuration={totalDuration}
-            isPlaying={isPlaying}
-            isMuted={isMuted}
-            canUndo={past.length > 0}
-            canRedo={future.length > 0}
-            selectedClip={selectedClip}
-            selectedAnnotationId={selectedAnnotationId}
-            mediaMap={mediaMap}
-            elementCache={elementCacheRef.current}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onTogglePlay={handleTogglePlay}
-            onSeek={handleSeek}
-            onToggleMute={handleToggleMute}
-            onChangeAspectRatio={handleChangeAspectRatio}
-            onBeginClipGesture={handleBeginClipGesture}
-            onCommitClipGesture={handleCommitClipGesture}
-            onUpdateClipTransform={handleUpdateClipTransform}
-            onUpdateClipScale={handleUpdateClipScale}
-            onUpdateClipRotation={handleUpdateClipRotation}
-            onFitSelectedToFrame={handleFitSelectedToFrame}
-            onSelectAnnotation={setSelectedAnnotationId}
-            onUpdateAnnotationRect={handleUpdateAnnotationRect}
-            onOpenContextMenu={handleOpenContextMenu}
-            onImportFiles={handleImportFiles}
-            onSplitSelected={handleSplitAtPlayhead}
-            onFlipSelected={handleFlipSelected}
-            onDuplicateSelected={handleDuplicateSelected}
-            onDeleteSelected={handleDeleteSelected}
-            mediaFrameTick={mediaFrameTick}
-          />
-        </div>
-
-        {/* Desktop Right Slim Icon Rail + Expandable Property Drawer */}
-        {!isCompactViewport && (
-          <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
-            {!layoutPrefs.inspectorCollapsed && (
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="Resize inspector panel"
-                onPointerDown={(e) => startPanelResize('right', e)}
-                className="w-1.5 h-full cursor-col-resize bg-transparent hover:bg-[#19D3E0]/50 active:bg-[#19D3E0] transition-colors shrink-0"
+        {/* Right Main Column: Center Canvas + Right Inspector above Timeline (Timeline spans ONLY below Center + Right Panel) */}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <main className="flex-1 min-h-0 min-w-0 flex overflow-hidden relative">
+            {/* Center Preview Stage */}
+            <div className="flex-1 min-w-0 min-h-0 flex relative">
+              <PreviewPlayer
+                project={stagePreview.project}
+                playheadTime={playheadTime}
+                totalDuration={totalDuration}
+                isPlaying={isPlaying}
+                isMuted={isMuted}
+                canUndo={past.length > 0}
+                canRedo={future.length > 0}
+                selectedClip={selectedClip}
+                selectedAnnotationId={selectedAnnotationId}
+                mediaMap={mediaMap}
+                elementCache={elementCacheRef.current}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onTogglePlay={handleTogglePlay}
+                onSeek={handleSeek}
+                onToggleMute={handleToggleMute}
+                onChangeAspectRatio={handleChangeAspectRatio}
+                onBeginClipGesture={handleBeginClipGesture}
+                onCommitClipGesture={handleCommitClipGesture}
+                onUpdateClipTransform={handleUpdateClipTransform}
+                onUpdateClipScale={handleUpdateClipScale}
+                onUpdateClipRotation={handleUpdateClipRotation}
+                onFitSelectedToFrame={handleFitSelectedToFrame}
+                onSelectAnnotation={setSelectedAnnotationId}
+                onUpdateAnnotationRect={handleUpdateAnnotationRect}
+                onOpenContextMenu={handleOpenContextMenu}
+                onImportFiles={handleImportFiles}
+                onSplitSelected={handleSplitAtPlayhead}
+                onFlipSelected={handleFlipSelected}
+                onDuplicateSelected={handleDuplicateSelected}
+                onDeleteSelected={handleDeleteSelected}
+                mediaFrameTick={mediaFrameTick}
+                renderTimeOverride={stagePreview.renderTimeOverride}
+                previewBadge={stagePreview.badge}
               />
+            </div>
+
+            {/* Desktop Right Slim Icon Rail + Expandable Property Drawer */}
+            {!isCompactViewport && (
+              <div className="hidden lg:flex min-h-0 shrink-0 relative z-20">
+                {!layoutPrefs.inspectorCollapsed && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize inspector panel"
+                    onPointerDown={(e) => startPanelResize('right', e)}
+                    className="w-1.5 h-full cursor-col-resize bg-transparent hover:bg-blue-500/50 active:bg-blue-500 transition-colors shrink-0"
+                  />
+                )}
+                <InspectorPanel
+                  project={activeProject}
+                  playheadTime={playheadTime}
+                  selectedClip={selectedClip}
+                  selectedMedia={selectedMedia}
+                  mediaAssets={mediaAssets}
+                  selectedAnnotationId={selectedAnnotationId}
+                  panelWidth={layoutPrefs.inspectorWidth}
+                  collapsed={layoutPrefs.inspectorCollapsed}
+                  onToggleCollapse={() =>
+                    setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: !p.inspectorCollapsed }))
+                  }
+                  onExpandDrawer={() =>
+                    setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: false }))
+                  }
+                  onSelectAnnotation={setSelectedAnnotationId}
+                  onAddAnnotation={handleAddAnnotation}
+                  onUpdateClip={handleUpdateClip}
+                  onDeleteClip={handleDeleteClipById}
+                  onUpdateProject={handleUpdateProject}
+                  onAutoSyncAudio={handleAutoSyncAudio}
+                  onApplyJCutLCut={handleApplyJCutLCut}
+                  onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
+                  onRemoveSilences={handleRemoveClipSilences}
+                  onSeek={handleSeek}
+                />
+              </div>
             )}
-            <InspectorPanel
-              project={activeProject}
-              playheadTime={playheadTime}
-              selectedClip={selectedClip}
-              selectedMedia={selectedMedia}
-              selectedAnnotationId={selectedAnnotationId}
-              panelWidth={layoutPrefs.inspectorWidth}
-              collapsed={layoutPrefs.inspectorCollapsed}
-              onToggleCollapse={() =>
-                setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: !p.inspectorCollapsed }))
-              }
-              onExpandDrawer={() =>
-                setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: false }))
-              }
-              onSelectAnnotation={setSelectedAnnotationId}
-              onAddAnnotation={handleAddAnnotation}
-              onUpdateClip={handleUpdateClip}
-              onDeleteClip={handleDeleteClipById}
-              onUpdateProject={handleUpdateProject}
-              onAutoSyncAudio={handleAutoSyncAudio}
-              onApplyJCutLCut={handleApplyJCutLCut}
-              onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
-              onRemoveSilences={handleRemoveClipSilences}
-            />
-          </div>
-        )}
 
-        {/* Compact Desktop (1024-1099px): Always show slim right rail, open drawer as overlay */}
-        {isCompactViewport && (
-          <div className="hidden lg:flex min-h-0 shrink-0 relative z-30">
-            <InspectorPanel
-              project={activeProject}
-              playheadTime={playheadTime}
-              selectedClip={selectedClip}
-              selectedMedia={selectedMedia}
-              selectedAnnotationId={selectedAnnotationId}
-              panelWidth={layoutPrefs.inspectorWidth}
-              collapsed={!compactRightOpen}
-              onToggleCollapse={() => setCompactRightOpen((v) => !v)}
-              onExpandDrawer={() => setCompactRightOpen(true)}
-              onSelectAnnotation={setSelectedAnnotationId}
-              onAddAnnotation={handleAddAnnotation}
-              onUpdateClip={handleUpdateClip}
-              onDeleteClip={handleDeleteClipById}
-              onUpdateProject={handleUpdateProject}
-              onAutoSyncAudio={handleAutoSyncAudio}
-              onApplyJCutLCut={handleApplyJCutLCut}
-              onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
-              onRemoveSilences={handleRemoveClipSilences}
-            />
-          </div>
-        )}
-      </main>
+            {/* Compact Desktop (1024-1099px): Always show slim right rail, open drawer as overlay */}
+            {isCompactViewport && (
+              <div className="hidden lg:flex min-h-0 shrink-0 relative z-30">
+                <InspectorPanel
+                  project={activeProject}
+                  playheadTime={playheadTime}
+                  selectedClip={selectedClip}
+                  selectedMedia={selectedMedia}
+                  mediaAssets={mediaAssets}
+                  selectedAnnotationId={selectedAnnotationId}
+                  panelWidth={layoutPrefs.inspectorWidth}
+                  collapsed={!compactRightOpen}
+                  onToggleCollapse={() => setCompactRightOpen((v) => !v)}
+                  onExpandDrawer={() => setCompactRightOpen(true)}
+                  onSelectAnnotation={setSelectedAnnotationId}
+                  onAddAnnotation={handleAddAnnotation}
+                  onUpdateClip={handleUpdateClip}
+                  onDeleteClip={handleDeleteClipById}
+                  onUpdateProject={handleUpdateProject}
+                  onAutoSyncAudio={handleAutoSyncAudio}
+                  onApplyJCutLCut={handleApplyJCutLCut}
+                  onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
+                  onRemoveSilences={handleRemoveClipSilences}
+                  onSeek={handleSeek}
+                />
+              </div>
+            )}
+          </main>
 
-      {/* Horizontal Resize Divider Above Timeline */}
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize timeline height"
-        onPointerDown={(e) => startPanelResize('timeline', e)}
-        className="hidden lg:block h-1.5 w-full cursor-row-resize bg-[#25252B]/60 hover:bg-[#19D3E0]/60 active:bg-[#19D3E0] transition-colors shrink-0"
-      />
+          {/* Horizontal Resize Divider Above Timeline (within Right Workspace Column) */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize timeline height"
+            onPointerDown={(e) => startPanelResize('timeline', e)}
+            className="hidden lg:block h-1.5 w-full cursor-row-resize bg-zinc-900 hover:bg-blue-500/60 active:bg-blue-500 border-t border-zinc-800 transition-colors shrink-0"
+          />
 
-      {/* Full-Width Multi-Track Timeline */}
-      <div className="shrink-0">
+          {/* Multi-Track Timeline (spans ONLY under Center Canvas & Right Panel) */}
+          <div className="shrink-0">
         <TimelinePanel
           project={activeProject}
           playheadTime={playheadTime}
@@ -2905,6 +3432,8 @@ export default function App() {
           onAddMarkerAtPlayhead={() => handleAddMarker()}
           onSelectMarker={() => setSidebarTab('doc')}
         />
+          </div>
+        </div>
       </div>
 
       {/* Mobile Bottom Tool Bar */}
@@ -2933,18 +3462,18 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="h-[68vh] bg-[#18181B] rounded-t-2xl border-t border-[#2C2C31] flex flex-col overflow-hidden shadow-2xl"
+            className="h-[68vh] bg-zinc-900 rounded-t-2xl border-t border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="px-4 py-2.5 border-b border-[#2C2C31] flex items-center justify-between shrink-0 relative">
-              <div className="w-10 h-1 rounded-full bg-white/20 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
-              <span className="text-[12px] font-semibold text-[#F2F2F3]">
+            <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between shrink-0 relative">
+              <div className="w-10 h-1 rounded-full bg-zinc-700 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
+              <span className="text-sm font-semibold text-zinc-200">
                 {mobileSheet.type === 'inspector' ? 'Inspector' : 'Studio Library'}
               </span>
               <button
                 type="button"
                 onClick={() => setMobileSheet(null)}
                 aria-label="Close drawer"
-                className="w-8 h-8 flex items-center justify-center rounded-md text-[#A0A0A8] hover:text-[#F2F2F3]"
+                className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2986,8 +3515,12 @@ export default function App() {
                   onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
                   onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
                   onStopVoiceoverRecording={handleStopVoiceoverRecording}
+                  onGenerateTtsVoiceover={handleGenerateTtsVoiceover}
                   onApplyKenBurns={handleApplyKenBurns}
                   onAddDocCard={handleAddDocCard}
+                  onAddDocChart={handleAddDocChart}
+                  onAddDocNewspaper={handleAddDocNewspaper}
+                  onAddDocSplitCompare={handleAddDocSplitCompare}
                   onAddAnnotation={handleAddAnnotation}
                   onAddDocMap={handleAddDocMap}
                   onAddDocTimelineBar={handleAddDocTimelineBar}
@@ -3005,6 +3538,7 @@ export default function App() {
                   playheadTime={playheadTime}
                   selectedClip={selectedClip}
                   selectedMedia={selectedMedia}
+                  mediaAssets={mediaAssets}
                   selectedAnnotationId={selectedAnnotationId}
                   onSelectAnnotation={setSelectedAnnotationId}
                   onAddAnnotation={handleAddAnnotation}
@@ -3024,6 +3558,7 @@ export default function App() {
                   onApplyJCutLCut={handleApplyJCutLCut}
                   onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
                   onRemoveSilences={handleRemoveClipSilences}
+                  onSeek={handleSeek}
                   compactMobile
                 />
               )}
@@ -3136,20 +3671,20 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-lg bg-[#18181B] border border-[#2C2C31] shadow-2xl overflow-hidden"
+            className="w-full max-w-md rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-[#2C2C31] flex items-center justify-between">
-              <h2 className="text-[13px] font-semibold text-[#F2F2F3]">Keyboard Shortcuts</h2>
+            <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-zinc-200">Keyboard Shortcuts</h2>
               <button
                 type="button"
                 onClick={() => setShortcutsOpen(false)}
                 aria-label="Close shortcuts"
-                className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-[#222226] text-[#A0A0A8] hover:text-[#F2F2F3] cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-1.5 text-[12px] max-h-[70vh] overflow-y-auto tc-scroll">
+            <div className="p-4 space-y-1.5 text-xs max-h-[70vh] overflow-y-auto tc-scroll">
               {[
                 ['Play / Pause', 'Space'],
                 ['Step 1 frame back / forward', '← / →'],
@@ -3166,10 +3701,10 @@ export default function App() {
               ].map(([label, keys]) => (
                 <div
                   key={label}
-                  className="flex items-center justify-between py-1.5 border-b border-[#2C2C31]/70 last:border-0"
+                  className="flex items-center justify-between py-1.5 border-b border-zinc-800/80 last:border-0"
                 >
-                  <span className="text-[#F2F2F3]">{label}</span>
-                  <kbd className="px-2 py-0.5 rounded bg-[#222226] border border-[#2C2C31] font-mono-num text-[11px] text-[#19D3E0]">
+                  <span className="text-zinc-200">{label}</span>
+                  <kbd className="px-2 py-0.5 rounded bg-zinc-800 border border-zinc-700 font-mono-num text-[11px] text-blue-400">
                     {keys}
                   </kbd>
                 </div>
@@ -3184,7 +3719,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-[#222226] border border-[#2C2C31] text-[12px] font-medium text-[#F2F2F3] shadow-2xl pointer-events-none"
+          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-xs font-medium text-zinc-100 shadow-2xl pointer-events-none"
         >
           {toast}
         </div>

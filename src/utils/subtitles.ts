@@ -1,4 +1,4 @@
-import type { CaptionWordTiming, TextStyle, TimelineClip } from '../types/editor';
+import type { CaptionWordTiming, TextStyle, TimedSubtitleCue, TimelineClip } from '../types/editor';
 import { createDefaultAdjustments } from './timeline';
 
 export interface SubtitleCue {
@@ -105,6 +105,7 @@ export function createDefaultSubtitleStyle(
   opts?: {
     durationSec?: number;
     words?: CaptionWordTiming[];
+    subtitleCues?: TimedSubtitleCue[];
     wordHighlight?: boolean;
     highlightColor?: string;
   }
@@ -137,9 +138,100 @@ export function createDefaultSubtitleStyle(
     wordHighlightColor: opts?.highlightColor || '#00E5D1',
     wordActiveTextColor: '#071316',
     words,
+    subtitleCues: opts?.subtitleCues,
     align: 'center',
     animation: opts?.wordHighlight ? 'none' : 'fade',
   };
+}
+
+/**
+ * Combines all timed subtitle cues into a single continuous timeline clip on the Text track.
+ */
+export function cuesToSingleSubtitleClip(
+  cues: SubtitleCue[],
+  trackId: string,
+  clipId = `sub-${Date.now()}`,
+  opts: SubtitleClipBuildOptions = {}
+): TimelineClip | null {
+  if (cues.length === 0) return null;
+  const sorted = [...cues].sort((a, b) => a.startTime - b.startTime);
+  const minStart = Math.max(0, sorted[0].startTime);
+  const maxEnd = sorted.reduce(
+    (m, c) => Math.max(m, Math.max(c.endTime, c.startTime + 0.4)),
+    minStart + 0.4
+  );
+  const totalDuration = Math.max(0.5, Number((maxEnd - minStart).toFixed(3)));
+
+  const timedCues: TimedSubtitleCue[] = sorted.map((cue, idx) => {
+    const localStart = Math.max(0, Number((cue.startTime - minStart).toFixed(3)));
+    const localEnd = Math.max(
+      localStart + 0.4,
+      Number((cue.endTime - minStart).toFixed(3))
+    );
+    const cueDur = localEnd - localStart;
+    const words =
+      cue.words && cue.words.length > 0
+        ? cue.words.map((w) => ({
+            word: w.word,
+            start: Math.max(0, Number(w.start.toFixed(3))),
+            end: Math.min(cueDur, Math.max(0.05, Number(w.end.toFixed(3)))),
+          }))
+        : distributeWordTimingsForText(cue.text, cueDur);
+
+    return {
+      id: `${clipId}-cue-${idx}`,
+      startTime: localStart,
+      endTime: localEnd,
+      text: cue.text,
+      words,
+    };
+  });
+
+  const firstCue = timedCues[0];
+  return {
+    id: clipId,
+    trackId,
+    trackType: 'text',
+    name: timedCues.length > 1 ? `Subtitles (${timedCues.length})` : `Sub: ${firstCue.text.slice(0, 22)}`,
+    startTime: Number(minStart.toFixed(3)),
+    duration: totalDuration,
+    trimStart: 0,
+    sourceDuration: 0,
+    speed: 1,
+    volume: 1,
+    muted: false,
+    fadeIn: 0,
+    fadeOut: 0,
+    transitionIn: 'none',
+    transitionDuration: 0,
+    filter: 'none',
+    adjustments: createDefaultAdjustments(),
+    transform: { x: 0, y: 0.34, scale: 1, rotation: 0, opacity: 1, anchorX: 0, anchorY: 0 },
+    textStyle: createDefaultSubtitleStyle(firstCue.text, {
+      durationSec: firstCue.endTime - firstCue.startTime,
+      words: firstCue.words,
+      subtitleCues: timedCues,
+      wordHighlight: opts.wordHighlight,
+      highlightColor: opts.highlightColor,
+    }),
+  };
+}
+
+/**
+ * Resolves the active TimedSubtitleCue at `clipLocalTime` inside a unified subtitle clip.
+ */
+export function resolveSubtitleCueAtTime(
+  style: TextStyle | undefined,
+  clipLocalTime: number
+): TimedSubtitleCue | null {
+  if (!style?.subtitleCues || style.subtitleCues.length === 0) return null;
+  for (let i = 0; i < style.subtitleCues.length; i++) {
+    const cue = style.subtitleCues[i];
+    if (clipLocalTime >= cue.startTime - 0.001 && clipLocalTime <= cue.endTime + 0.001) {
+      return cue;
+    }
+  }
+  return null;
 }
 
 export function cuesToSubtitleClips(
@@ -237,15 +329,36 @@ function formatSrtTimestamp(sec: number): string {
 }
 
 export function exportClipsToSrt(clips: TimelineClip[]): string {
-  const textClips = clips
-    .filter((c) => c.trackType === 'text' && c.textStyle?.text.trim())
-    .sort((a, b) => a.startTime - b.startTime);
+  const entries: Array<{ start: number; end: number; text: string }> = [];
 
-  return textClips
-    .map((clip, i) => {
-      const start = formatSrtTimestamp(clip.startTime);
-      const end = formatSrtTimestamp(clip.startTime + clip.duration);
-      return `${i + 1}\n${start} --> ${end}\n${clip.textStyle!.text.trim()}`;
+  for (const clip of clips) {
+    if (clip.trackType !== 'text' || !clip.textStyle) continue;
+    if (clip.textStyle.subtitleCues && clip.textStyle.subtitleCues.length > 0) {
+      for (const cue of clip.textStyle.subtitleCues) {
+        const trimmed = cue.text.trim();
+        if (!trimmed) continue;
+        entries.push({
+          start: clip.startTime + cue.startTime,
+          end: clip.startTime + cue.endTime,
+          text: trimmed,
+        });
+      }
+    } else if (clip.textStyle.text.trim()) {
+      entries.push({
+        start: clip.startTime,
+        end: clip.startTime + clip.duration,
+        text: clip.textStyle.text.trim(),
+      });
+    }
+  }
+
+  entries.sort((a, b) => a.start - b.start);
+
+  return entries
+    .map((entry, i) => {
+      const start = formatSrtTimestamp(entry.start);
+      const end = formatSrtTimestamp(entry.end);
+      return `${i + 1}\n${start} --> ${end}\n${entry.text}`;
     })
     .join('\n\n');
 }

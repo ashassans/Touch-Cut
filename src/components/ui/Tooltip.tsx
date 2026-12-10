@@ -86,11 +86,11 @@ export const Tooltip: React.FC<TooltipProps> = ({
           <div
             role="tooltip"
             style={{ left: `${coords.left}px`, top: `${coords.top}px` }}
-            className={`fixed z-[100] pointer-events-none ${transformClass} px-2 py-1 rounded-[6px] bg-[#222226] border border-[#2C2C31] shadow-xl flex items-center gap-1.5 whitespace-nowrap`}
+            className={`fixed z-[100] pointer-events-none ${transformClass} px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 shadow-xl flex items-center gap-1.5 whitespace-nowrap`}
           >
-            <span className="text-[11px] font-medium text-[#F2F2F3]">{label}</span>
+            <span className="text-[11px] font-medium text-zinc-100">{label}</span>
             {shortcut && (
-              <kbd className="px-1.5 py-0.5 rounded bg-[#0F0F11] border border-[#2C2C31] font-mono-num text-[11px] text-[#A0A0A8]">
+              <kbd className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 font-mono-num text-[11px] text-zinc-400">
                 {shortcut}
               </kbd>
             )}
