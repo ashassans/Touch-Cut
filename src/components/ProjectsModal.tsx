@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Copy, FolderPlus, Plus, Trash2, X } from 'lucide-react';
 import type { ProjectDocument } from '../types/editor';
 import { formatTimecode } from '../utils/timecode';
@@ -27,6 +27,15 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
 }) => {
   const [newName, setNewName] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleCreate = (e: React.FormEvent) => {
@@ -42,9 +51,13 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="projects-modal-title"
+      onClick={onClose}
       className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-lg rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
+      >
         <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
           <div>
             <h2 id="projects-modal-title" className="text-sm font-semibold text-zinc-200">

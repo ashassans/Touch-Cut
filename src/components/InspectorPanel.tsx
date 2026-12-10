@@ -139,7 +139,7 @@ const EFFECT_ITEMS: Array<{ id: EffectPresetId; label: string }> = [
   { id: 'shake', label: 'Camera Shake' },
 ];
 
-const STICKER_SWATCHES = ['#3B82F6', '#FACC15', '#FF4D4F', '#FFFFFF', '#A78BFA', '#22C55E'];
+const STICKER_SWATCHES = ['#3B82F6', '#F59E0B', '#EF4444', '#FFFFFF', '#A78BFA', '#22C55E'];
 
 const InspBasicIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
@@ -251,7 +251,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
         title={active ? `Remove ${label} keyframe` : `Add ${label} keyframe at ${clipLocalTime.toFixed(2)}s`}
         aria-label={`Toggle ${label} keyframe`}
         className={`text-[11px] leading-none px-1 py-0.5 rounded cursor-pointer ${
-          active ? 'text-[#FACC15] bg-[#FACC15]/15' : 'text-[#A0A0A8] hover:text-[#F2F2F3]'
+          active ? 'text-amber-400 bg-amber-400/15' : 'text-zinc-400 hover:text-zinc-100'
         }`}
       >
         {active ? '◆' : '◇'}
@@ -469,7 +469,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                     onClick={() => onDeleteClip(selectedClip.id)}
                     aria-label={`Delete ${selectedClip.name}`}
                     title="Delete clip"
-                    className="w-7 h-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-[#FF4D4F] hover:bg-[#FF4D4F]/10 transition-colors cursor-pointer"
+                    className="w-7 h-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -590,7 +590,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                 <div className="space-y-2 pt-2 border-t border-zinc-800">
                   <span className="text-xs font-medium text-zinc-200 block">Background Color</span>
                   <div className="flex items-center gap-2.5 flex-wrap">
-                    {['#0F0F11', '#050608', '#111827', '#1E1B24', '#0B1E1D', '#FFFFFF'].map((bg) => (
+                    {['#09090B', '#050608', '#111827', '#1E1B24', '#0B1E1D', '#FFFFFF'].map((bg) => (
                       <button
                         key={bg}
                         type="button"
@@ -724,7 +724,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                         onClick={() =>
                           onUpdateClip(selectedClip.id, (c) => ({ ...c, keyframes: undefined }))
                         }
-                        className="text-xs text-[#FF4D4F] hover:underline cursor-pointer"
+                        className="text-xs text-red-400 hover:underline cursor-pointer"
                       >
                         Clear
                       </button>
@@ -1253,38 +1253,36 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* Right Properties Icon Rail (Neatly spaced interactive buttons) */}
+      {/* Right Properties Icon Rail (Matches Left Tool Rail geometry without floating inner box void) */}
       {!compactMobile && (
-        <div className="shrink-0 bg-zinc-950 p-1.5 flex">
-          <nav
-            aria-label="Inspector properties"
-            className="w-[72px] rounded-xl bg-zinc-900 border border-zinc-800 py-2.5 px-1.5 flex flex-col items-stretch gap-2 overflow-y-auto no-scrollbar"
-          >
-            {availableTabs.map((tab) => {
-              const active = !collapsed && resolvedTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleRailTabClick(tab.id)}
-                  aria-pressed={active}
-                  aria-label={`Inspect ${tab.label}`}
-                  title={tab.label}
-                  className={`tc-rail-btn w-full py-2.5 px-1.5 rounded-lg relative flex flex-col items-center justify-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
-                    active
-                      ? 'bg-zinc-800 border-blue-500/50 text-zinc-100'
-                      : 'border-transparent text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
-                  }`}
-                >
-                  <span className={`transition-transform duration-150 ${active ? 'text-blue-400 scale-105' : ''}`}>
-                    {tab.icon}
-                  </span>
-                  <span className="leading-none max-w-full">{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+        <nav
+          aria-label="Inspector properties"
+          className="w-20 h-full shrink-0 bg-zinc-950 py-2 px-1.5 flex flex-col items-stretch gap-1 overflow-y-auto no-scrollbar"
+        >
+          {availableTabs.map((tab) => {
+            const active = !collapsed && resolvedTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleRailTabClick(tab.id)}
+                aria-pressed={active}
+                aria-label={`Inspect ${tab.label}`}
+                title={tab.label}
+                className={`tc-rail-btn w-full py-2.5 px-1 rounded-lg relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-zinc-800 text-zinc-100 ring-1 ring-inset ring-zinc-700/80'
+                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
+                }`}
+              >
+                <span className={`transition-transform duration-150 ${active ? 'text-blue-400 scale-105' : ''}`}>
+                  {tab.icon}
+                </span>
+                <span className="leading-none max-w-full">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
     </aside>
   );

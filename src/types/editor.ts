@@ -232,7 +232,7 @@ export type TtsVoiceName = 'Charon' | 'Kore' | 'Fenrir' | 'Puck' | 'Zephyr';
 
 export type AudioRole = 'dialogue' | 'voiceover' | 'music' | 'ambient';
 
-export type MarkerColor = '#00E5F5' | '#00C4CC' | '#F59E0B' | '#FB7185' | '#A78BFA' | '#10B981';
+export type MarkerColor = '#38BDF8' | '#00E5F5' | '#00C4CC' | '#F59E0B' | '#FB7185' | '#A78BFA' | '#10B981';
 
 export interface TimelineMarker {
   id: string;

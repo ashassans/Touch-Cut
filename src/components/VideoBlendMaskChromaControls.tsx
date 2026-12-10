@@ -56,8 +56,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
   return (
     <div className="space-y-4">
       {/* Blend Mode */}
-      <div className="pt-3.5 border-t border-white/[0.05] flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-neutral-200">Blend Mode</span>
+      <div className="pt-3.5 border-t border-zinc-800 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-zinc-200">Blend Mode</span>
         <select
           aria-label="Clip blend mode"
           value={clip.blendMode || 'source-over'}
@@ -67,10 +67,10 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
               blendMode: e.target.value as BlendMode,
             }))
           }
-          className="h-7 rounded-md bg-[#222225] px-2 text-[11px] text-neutral-200 outline-none cursor-pointer"
+          className="h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-[11px] text-zinc-200 outline-none cursor-pointer"
         >
           {BLEND_MODES.map((m) => (
-            <option key={m.id} value={m.id} className="bg-[#161617]">
+            <option key={m.id} value={m.id} className="bg-zinc-900">
               {m.label}
             </option>
           ))}
@@ -78,17 +78,17 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
       </div>
 
       {/* Geometric / Feathered Mask */}
-      <div className="pt-3.5 border-t border-white/[0.05] space-y-2.5">
+      <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-neutral-200">Mask</span>
+          <span className="text-[11px] font-medium text-zinc-200">Mask</span>
           {mask.shape !== 'none' && (
             <button
               type="button"
               onClick={() => updateMask({ invert: !mask.invert })}
               className={`px-2 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition-colors ${
                 mask.invert
-                  ? 'bg-[#112F33] text-[#00E5F5]'
-                  : 'bg-[#222225] text-neutral-400 hover:text-neutral-200'
+                  ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
+                  : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {mask.invert ? 'Inverted' : 'Invert'}
@@ -96,7 +96,7 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
           )}
         </div>
 
-        <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-[#121213]">
+        <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
           {MASK_SHAPES.map((s) => (
             <button
               key={s.id}
@@ -104,8 +104,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
               onClick={() => updateMask({ shape: s.id })}
               className={`h-7 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
                 mask.shape === s.id
-                  ? 'bg-[#2A2A2D] text-white'
-                  : 'text-neutral-400 hover:text-neutral-200'
+                  ? 'bg-zinc-800 text-zinc-100'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {s.label}
@@ -117,8 +117,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
           <div className="space-y-2 pt-1">
             <div className="space-y-0.5">
               <div className="flex justify-between text-[10px]">
-                <span className="text-neutral-400">Feather</span>
-                <span className="font-mono-num text-neutral-200">{mask.feather}px</span>
+                <span className="text-zinc-400">Feather</span>
+                <span className="font-mono-num text-zinc-200">{mask.feather}px</span>
               </div>
               <input
                 type="range"
@@ -136,8 +136,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-0.5">
                   <div className="flex justify-between text-[10px]">
-                    <span className="text-neutral-400">Width</span>
-                    <span className="font-mono-num text-neutral-200">
+                    <span className="text-zinc-400">Width</span>
+                    <span className="font-mono-num text-zinc-200">
                       {Math.round(mask.width * 100)}%
                     </span>
                   </div>
@@ -154,8 +154,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
                 </div>
                 <div className="space-y-0.5">
                   <div className="flex justify-between text-[10px]">
-                    <span className="text-neutral-400">Height</span>
-                    <span className="font-mono-num text-neutral-200">
+                    <span className="text-zinc-400">Height</span>
+                    <span className="font-mono-num text-zinc-200">
                       {Math.round(mask.height * 100)}%
                     </span>
                   </div>
@@ -176,8 +176,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[10px]">
-                  <span className="text-neutral-400">Center X</span>
-                  <span className="font-mono-num text-neutral-200">
+                  <span className="text-zinc-400">Center X</span>
+                  <span className="font-mono-num text-zinc-200">
                     {Math.round(mask.x * 100)}%
                   </span>
                 </div>
@@ -194,8 +194,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
               </div>
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[10px]">
-                  <span className="text-neutral-400">Center Y</span>
-                  <span className="font-mono-num text-neutral-200">
+                  <span className="text-zinc-400">Center Y</span>
+                  <span className="font-mono-num text-zinc-200">
                     {Math.round(mask.y * 100)}%
                   </span>
                 </div>
@@ -214,8 +214,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
 
             <div className="space-y-0.5">
               <div className="flex justify-between text-[10px]">
-                <span className="text-neutral-400">Rotation</span>
-                <span className="font-mono-num text-neutral-200">{mask.rotation}°</span>
+                <span className="text-zinc-400">Rotation</span>
+                <span className="font-mono-num text-zinc-200">{mask.rotation}°</span>
               </div>
               <input
                 type="range"
@@ -233,11 +233,11 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
       </div>
 
       {/* Chroma Key (Green Screen) */}
-      <div className="pt-3.5 border-t border-white/[0.05] space-y-2.5">
+      <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
         <div className="flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-medium text-neutral-200 block">Chroma Key</span>
-            <span className="text-[10px] text-neutral-500">Green / Blue screen removal</span>
+            <span className="text-[11px] font-medium text-zinc-200 block">Chroma Key</span>
+            <span className="text-[10px] text-zinc-400">Green / Blue screen removal</span>
           </div>
           <button
             type="button"
@@ -246,7 +246,7 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
             aria-label="Toggle chroma key"
             onClick={() => updateChroma({ enabled: !chroma.enabled })}
             className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-              chroma.enabled ? 'bg-[#00E5F5] justify-end' : 'bg-[#2A2A2D] justify-start'
+              chroma.enabled ? 'bg-blue-600 justify-end' : 'bg-zinc-700 justify-start'
             }`}
           >
             <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
@@ -256,7 +256,7 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
         {chroma.enabled && (
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] text-neutral-400">Key Color</span>
+              <span className="text-[10px] text-zinc-400">Key Color</span>
               <div className="flex items-center gap-1.5">
                 {[
                   { label: 'Green', color: '#00FF00' },
@@ -268,8 +268,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
                     onClick={() => updateChroma({ color: sw.color })}
                     className={`h-6 px-2 rounded-md text-[10px] font-medium cursor-pointer transition-colors ${
                       chroma.color.toUpperCase() === sw.color
-                        ? 'bg-[#2A2A2D] text-white'
-                        : 'bg-[#222225] text-neutral-400 hover:text-neutral-200'
+                        ? 'bg-zinc-700 text-zinc-100'
+                        : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {sw.label}
@@ -280,15 +280,15 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
                   aria-label="Chroma key color"
                   value={chroma.color}
                   onChange={(e) => updateChroma({ color: e.target.value })}
-                  className="w-6 h-6 rounded bg-transparent border border-white/15 cursor-pointer p-0"
+                  className="w-6 h-6 rounded bg-transparent border border-zinc-700 cursor-pointer p-0"
                 />
               </div>
             </div>
 
             <div className="space-y-0.5">
               <div className="flex justify-between text-[10px]">
-                <span className="text-neutral-400">Strength</span>
-                <span className="font-mono-num text-neutral-200">{chroma.similarity}%</span>
+                <span className="text-zinc-400">Strength</span>
+                <span className="font-mono-num text-zinc-200">{chroma.similarity}%</span>
               </div>
               <input
                 type="range"
@@ -305,8 +305,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
             <div className="grid grid-cols-2 gap-2.5">
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[10px]">
-                  <span className="text-neutral-400">Smoothness</span>
-                  <span className="font-mono-num text-neutral-200">{chroma.smoothness}%</span>
+                  <span className="text-zinc-400">Smoothness</span>
+                  <span className="font-mono-num text-zinc-200">{chroma.smoothness}%</span>
                 </div>
                 <input
                   type="range"
@@ -321,8 +321,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
               </div>
               <div className="space-y-0.5">
                 <div className="flex justify-between text-[10px]">
-                  <span className="text-neutral-400">Spill Suppress</span>
-                  <span className="font-mono-num text-neutral-200">{chroma.spillSuppression}%</span>
+                  <span className="text-zinc-400">Spill Suppress</span>
+                  <span className="font-mono-num text-zinc-200">{chroma.spillSuppression}%</span>
                 </div>
                 <input
                   type="range"

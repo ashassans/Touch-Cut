@@ -334,7 +334,7 @@ const SPLIT_TEMPLATES: Array<{ label: string; desc: string; cfg: DocSplitCompare
   },
 ];
 
-const MARKER_COLORS: MarkerColor[] = ['#00E5F5', '#F59E0B', '#FB7185', '#A78BFA', '#10B981'];
+const MARKER_COLORS: MarkerColor[] = ['#38BDF8', '#F59E0B', '#FB7185', '#A78BFA', '#10B981'];
 
 const ToggleSwitch: React.FC<{
   checked: boolean;
@@ -507,7 +507,7 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-zinc-900">
       {/* Sub-Navigation Strip */}
-      <div className="px-3 pt-2.5 pb-2 border-b border-zinc-800 flex items-center gap-1 overflow-x-auto tc-scroll shrink-0">
+      <div className="px-3 py-2 border-b border-zinc-800 flex flex-wrap items-center gap-1 shrink-0">
         {(
           [
             { id: 'all', label: 'All' },
@@ -523,7 +523,7 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
             key={item.id}
             type="button"
             onClick={() => setSection(item.id)}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+            className={`px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
               section === item.id
                 ? 'bg-zinc-800 text-blue-400 border border-zinc-700'
                 : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'

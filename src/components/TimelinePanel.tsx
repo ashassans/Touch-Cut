@@ -246,8 +246,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         setAddTrackOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false);
+        setAddTrackOpen(false);
+      }
+    };
     window.addEventListener('pointerdown', onDown);
-    return () => window.removeEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [moreMenuOpen, addTrackOpen]);
 
   // Smooth rAF-driven playhead translateX positioning
@@ -1081,8 +1091,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   className={`${trackHeightClass(track.type)} group/gutter bg-zinc-800 hover:bg-zinc-800/80 border-b border-zinc-900 px-2.5 flex items-center justify-between relative transition-colors`}
                 >
                   <div
-                    className={`flex items-center gap-2 min-w-0 ${
-                      hasActiveFlag ? 'hidden' : 'group-hover/gutter:hidden'
+                    className={`flex items-center gap-2 min-w-0 transition-opacity ${
+                      hasActiveFlag
+                        ? 'opacity-0 pointer-events-none'
+                        : 'group-hover/gutter:opacity-0 group-focus-within/gutter:opacity-0'
                     }`}
                   >
                     {meta.icon}
@@ -1092,8 +1104,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   </div>
 
                   <div
-                    className={`items-center justify-center gap-1 w-full ${
-                      hasActiveFlag ? 'flex' : 'hidden group-hover/gutter:flex'
+                    className={`absolute inset-0 flex items-center justify-center gap-1 px-2 bg-zinc-800/95 transition-opacity ${
+                      hasActiveFlag
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none group-hover/gutter:opacity-100 group-hover/gutter:pointer-events-auto group-focus-within/gutter:opacity-100 group-focus-within/gutter:pointer-events-auto'
                     }`}
                   >
                     <button
@@ -1145,7 +1159,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         onRemoveTrack(track.id);
                       }}
                       aria-label={`Remove ${track.label}`}
-                      className="opacity-0 group-hover/gutter:opacity-100 focus:opacity-100 absolute right-1 top-1 p-0.5 text-zinc-400 hover:text-red-400 cursor-pointer"
+                      className="opacity-0 group-hover/gutter:opacity-100 group-focus-within/gutter:opacity-100 focus:opacity-100 absolute right-1 top-1 z-10 p-0.5 text-zinc-400 hover:text-red-400 cursor-pointer"
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -1184,7 +1198,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   {tick.label && (
                     <span
                       className={`tabular-nums text-[10px] text-zinc-400 leading-none mb-0.5 ${
-                        tick.time === 0 ? 'pl-1' : '-translate-x-1/2'
+                        tick.time === 0 ? 'pl-2.5' : '-translate-x-1/2'
                       }`}
                     >
                       {tick.label}
@@ -1446,9 +1460,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                   clip.name}
                               </span>
                             </span>
-                            <span className="tabular-nums text-[10px] text-zinc-100/90 shrink-0 drop-shadow">
-                              {clip.duration.toFixed(1)}s
-                            </span>
+                            {widthPx >= 72 && (
+                              <span className="tabular-nums text-[10px] text-zinc-100/90 shrink-0 drop-shadow">
+                                {clip.duration.toFixed(1)}s
+                              </span>
+                            )}
                           </div>
 
                           {/* Keyframe Diamonds */}
@@ -1568,7 +1584,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 }}
               />
               {scrubTooltipTime !== null && (
-                <div className="absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-900 border border-blue-500 text-zinc-100 tabular-nums text-[11px] font-medium whitespace-nowrap shadow-xl">
+                <div className="absolute top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-900 border border-blue-500 text-zinc-100 font-mono-num tabular-nums text-[11px] font-medium whitespace-nowrap shadow-xl">
                   {formatTimecode(scrubTooltipTime)}
                 </div>
               )}

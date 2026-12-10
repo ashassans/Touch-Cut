@@ -538,6 +538,7 @@ export interface RenderProjectOptions {
   time: number;
   selectedClipId?: string | null;
   showSelectionGuides?: boolean;
+  previewSnap?: boolean;
 }
 
 export interface ProjectedClipBounds {
@@ -1090,14 +1091,15 @@ function drawDocCardOverlay(
   h: number,
   timelineTime: number,
   isSelected: boolean,
-  showGuides: boolean
+  showGuides: boolean,
+  snapIntro = false
 ): void {
   const elapsed = Math.max(0, timelineTime - clip.startTime);
   const tr = evaluateClipTransformAtTime(clip, elapsed);
   const introDur = 0.45;
   const outroDur = 0.35;
   const remaining = Math.max(0, clip.duration - elapsed);
-  const inP = showGuides && elapsed <= 0.001 ? 1 : Math.min(1, elapsed / introDur);
+  const inP = (showGuides || snapIntro) && elapsed <= 0.001 ? 1 : Math.min(1, elapsed / introDur);
   const outP = remaining < outroDur ? Math.max(0, remaining / outroDur) : 1;
   const ease = 1 - Math.pow(1 - inP, 3);
   const alpha = Math.max(0, Math.min(1, tr.opacity * ease * outP));
@@ -1587,11 +1589,12 @@ function drawDocChartOverlay(
   h: number,
   timelineTime: number,
   isSelected: boolean,
-  showGuides: boolean
+  showGuides: boolean,
+  snapIntro = false
 ): void {
   const elapsed = Math.max(0, timelineTime - clip.startTime);
   const tr = evaluateClipTransformAtTime(clip, elapsed);
-  const state = evaluateDocChartState(cfg, elapsed, clip.duration, showGuides);
+  const state = evaluateDocChartState(cfg, elapsed, clip.duration, showGuides || snapIntro);
   const scaleBase = Math.min(w, h) / 720;
   const accent = cfg.accentColor || '#3B82F6';
 
@@ -1862,11 +1865,12 @@ function drawDocNewspaperOverlay(
   h: number,
   timelineTime: number,
   isSelected: boolean,
-  showGuides: boolean
+  showGuides: boolean,
+  snapIntro = false
 ): void {
   const elapsed = Math.max(0, timelineTime - clip.startTime);
   const tr = evaluateClipTransformAtTime(clip, elapsed);
-  const anim = evaluateNewspaperAnimation(cfg, elapsed, clip.duration, showGuides);
+  const anim = evaluateNewspaperAnimation(cfg, elapsed, clip.duration, showGuides || snapIntro);
   const scaleBase = Math.min(w, h) / 720;
 
   const boxW = Math.round(w * 0.76);
@@ -2145,11 +2149,12 @@ function drawDocSplitCompareOverlay(
   elementCache: MediaElementCache,
   fallbackMainClip: TimelineClip | undefined,
   isSelected: boolean,
-  showGuides: boolean
+  showGuides: boolean,
+  snapIntro = false
 ): void {
   const elapsed = Math.max(0, timelineTime - clip.startTime);
   const tr = evaluateClipTransformAtTime(clip, elapsed);
-  const splitFrac = evaluateSplitComparePosition(cfg, elapsed, clip.duration, showGuides);
+  const splitFrac = evaluateSplitComparePosition(cfg, elapsed, clip.duration, showGuides || snapIntro);
   const scaleBase = Math.min(w, h) / 720;
 
   const primarySourceClip = clip.mediaId ? clip : fallbackMainClip || clip;
@@ -2383,7 +2388,8 @@ function drawTextOverlay(
   h: number,
   timelineTime: number,
   isSelected: boolean,
-  showGuides: boolean
+  showGuides: boolean,
+  snapIntro = false
 ) {
   const style = clip.textStyle;
   if (!style) return;
@@ -2407,7 +2413,7 @@ function drawTextOverlay(
   let animOffsetY = 0;
   let visibleText = (activeCue ? activeCue.text : style.text) || 'Tap to edit text';
 
-  const skipZeroIntroInPreview = showGuides && cueElapsed <= 0.001;
+  const skipZeroIntroInPreview = (showGuides || snapIntro) && cueElapsed <= 0.001;
   let revealFrac = 1;
   let neonGlow = false;
   if (!skipZeroIntroInPreview) {
@@ -3142,10 +3148,11 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
     time,
     selectedClipId,
     showSelectionGuides = true,
+    previewSnap = false,
   } = opts;
 
   ctx.save();
-  ctx.fillStyle = backgroundColor || '#0F0F11';
+  ctx.fillStyle = backgroundColor || '#09090B';
   ctx.fillRect(0, 0, width, height);
 
   const active = getActiveClipsAtTime(clips, tracks, time);
@@ -3216,9 +3223,9 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
 
     if (clip.trackType === 'text') {
       if (clip.docCard) {
-        drawDocCardOverlay(ctx, clip, clip.docCard, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+        drawDocCardOverlay(ctx, clip, clip.docCard, width, height, time, clip.id === selectedClipId, showSelectionGuides, previewSnap);
       } else {
-        drawTextOverlay(ctx, clip, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+        drawTextOverlay(ctx, clip, width, height, time, clip.id === selectedClipId, showSelectionGuides, previewSnap);
       }
       continue;
     }
@@ -3239,12 +3246,12 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
     }
 
     if (clip.docChart) {
-      drawDocChartOverlay(ctx, clip, clip.docChart, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+      drawDocChartOverlay(ctx, clip, clip.docChart, width, height, time, clip.id === selectedClipId, showSelectionGuides, previewSnap);
       continue;
     }
 
     if (clip.docNewspaper) {
-      drawDocNewspaperOverlay(ctx, clip, clip.docNewspaper, width, height, time, clip.id === selectedClipId, showSelectionGuides);
+      drawDocNewspaperOverlay(ctx, clip, clip.docNewspaper, width, height, time, clip.id === selectedClipId, showSelectionGuides, previewSnap);
       continue;
     }
 
@@ -3261,7 +3268,8 @@ export function renderProjectFrame(opts: RenderProjectOptions): void {
         elementCache,
         mainFallback,
         clip.id === selectedClipId,
-        showSelectionGuides
+        showSelectionGuides,
+        previewSnap
       );
       continue;
     }

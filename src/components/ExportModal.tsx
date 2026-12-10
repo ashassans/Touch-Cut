@@ -66,6 +66,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     };
   }, [downloadUrl]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (rendering) {
+          abortRef.current?.abort();
+          setRendering(false);
+        }
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, rendering, onClose]);
+
   if (!isOpen) return null;
 
   const totalDur = getTimelineDuration(project.clips);
@@ -132,9 +147,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
+      onClick={handleClose}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-md rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md max-h-[90dvh] flex flex-col rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden"
+      >
         <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Film className="w-4 h-4 text-blue-400" />
@@ -152,7 +171,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-4">
+        <div className="p-4 space-y-4 overflow-y-auto tc-scroll">
           <div className="flex items-center justify-between text-xs text-zinc-200 bg-zinc-950 px-3 py-2.5 rounded-md border border-zinc-800">
             <span className="truncate font-medium">{project.name}</span>
             <span className="font-mono-num tabular-nums text-zinc-400 shrink-0">

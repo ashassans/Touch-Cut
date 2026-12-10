@@ -52,57 +52,57 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           type="button"
           onClick={onDeselectClip}
           aria-label="Back to main tools"
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-400 hover:text-zinc-200"
+          className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4" />
-          <span className="text-[11px] mt-0.5">Back</span>
+          <span className="text-[11px] mt-0.5 whitespace-nowrap">Back</span>
         </button>
 
         <button
           type="button"
           onClick={onSplitAtPlayhead}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+          className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
         >
           <Scissors className="w-4 h-4 text-blue-400" />
-          <span className="text-[11px] mt-0.5">Split</span>
+          <span className="text-[11px] mt-0.5 whitespace-nowrap">Split</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenInspector}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+          className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
         >
           <Sliders className="w-4 h-4 text-blue-400" />
-          <span className="text-[11px] mt-0.5">Inspect</span>
+          <span className="text-[11px] mt-0.5 whitespace-nowrap">Inspect</span>
         </button>
 
         {selectedClip.trackType === 'audio' ? (
           <button
             type="button"
             onClick={onAutoSync}
-            className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-blue-400"
+            className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-blue-400 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
           >
             <Wand2 className="w-4 h-4" />
-            <span className="text-[11px] mt-0.5">Sync</span>
+            <span className="text-[11px] mt-0.5 whitespace-nowrap">Sync</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={() => onOpenResourceTab('adjustment')}
-            className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+            className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
           >
             <Palette className="w-4 h-4" />
-            <span className="text-[11px] mt-0.5">Adjust</span>
+            <span className="text-[11px] mt-0.5 whitespace-nowrap">Adjust</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={onDeleteSelected}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-red-400"
+          className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-red-400 hover:bg-red-500/10 active:scale-95 transition-colors cursor-pointer"
         >
           <Trash2 className="w-4 h-4" />
-          <span className="text-[11px] mt-0.5">Delete</span>
+          <span className="text-[11px] mt-0.5 whitespace-nowrap">Delete</span>
         </button>
       </nav>
     );
@@ -116,74 +116,74 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
       <button
         type="button"
         onClick={() => onOpenResourceTab('media')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+        className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
       >
         <Film className="w-4 h-4 text-blue-400" />
-        <span className="text-[11px] mt-0.5">Media</span>
+        <span className="text-[11px] mt-0.5 whitespace-nowrap">Media</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('audio')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+        className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
       >
         <Music className="w-4 h-4" />
-        <span className="text-[11px] mt-0.5">Audio</span>
+        <span className="text-[11px] mt-0.5 whitespace-nowrap">Audio</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('text')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+        className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
       >
         <Type className="w-4 h-4" />
-        <span className="text-[11px] mt-0.5">Text</span>
+        <span className="text-[11px] mt-0.5 whitespace-nowrap">Text</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('stickers')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+        className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
       >
         <Smile className="w-4 h-4" />
-        <span className="text-[11px] mt-0.5">Stickers</span>
+        <span className="text-[11px] mt-0.5 whitespace-nowrap">Stickers</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('transitions')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+        className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
       >
         <Sparkles className="w-4 h-4 text-blue-400" />
-        <span className="text-[11px] mt-0.5">Trans</span>
+        <span className="text-[11px] mt-0.5 whitespace-nowrap">Trans</span>
       </button>
 
       <button
         type="button"
         onClick={() => onOpenResourceTab('doc')}
-        className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+        className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
       >
         <Clapperboard className="w-4 h-4" />
-        <span className="text-[11px] mt-0.5">Doc</span>
+        <span className="text-[11px] mt-0.5 whitespace-nowrap">Doc</span>
       </button>
 
       {hasAudioClip ? (
         <button
           type="button"
           onClick={onAutoSync}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-blue-400"
+          className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-blue-400 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
         >
           <Wand2 className="w-4 h-4" />
-          <span className="text-[11px] mt-0.5">Sync</span>
+          <span className="text-[11px] mt-0.5 whitespace-nowrap">Sync</span>
         </button>
       ) : (
         <button
           type="button"
           onClick={onOpenInspector}
-          className="min-h-[44px] min-w-[44px] px-2 flex flex-col items-center justify-center text-zinc-200"
+          className="min-h-[44px] min-w-[44px] px-2 rounded-md flex flex-col items-center justify-center text-zinc-200 hover:bg-zinc-900 active:scale-95 transition-colors cursor-pointer"
         >
           <Sliders className="w-4 h-4" />
-          <span className="text-[11px] mt-0.5">Canvas</span>
+          <span className="text-[11px] mt-0.5 whitespace-nowrap">Canvas</span>
         </button>
       )}
     </nav>

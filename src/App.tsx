@@ -2806,6 +2806,7 @@ export default function App() {
         setProjectsOpen(false);
         setCompactLeftOpen(false);
         setCompactRightOpen(false);
+        setMobileSheet(null);
         return;
       }
 
@@ -3358,7 +3359,7 @@ export default function App() {
           rippleMode={rippleMode}
           selectedClipIds={selectedClipIds}
           mediaMap={mediaMap}
-          heightPx={layoutPrefs.timelineHeight}
+          heightPx={isCompactViewport ? undefined : layoutPrefs.timelineHeight}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onChangeZoom={setPixelsPerSecond}
@@ -3464,7 +3465,7 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
             className="h-[68vh] bg-zinc-900 rounded-t-2xl border-t border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between shrink-0 relative">
+            <div className="px-4 pt-4 pb-2.5 border-b border-zinc-800 flex items-center justify-between shrink-0 relative">
               <div className="w-10 h-1 rounded-full bg-zinc-700 mx-auto absolute left-1/2 -translate-x-1/2 top-2" />
               <span className="text-sm font-semibold text-zinc-200">
                 {mobileSheet.type === 'inspector' ? 'Inspector' : 'Studio Library'}

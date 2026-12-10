@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
   ChevronLeft,
@@ -7,11 +7,14 @@ import {
   Loader2,
   Music,
   Plus,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
+  Video,
   Wand2,
+  X,
 } from 'lucide-react';
 import type {
   AnnotationKind,
@@ -37,8 +40,10 @@ import type {
   TransitionType,
   TtsVoiceName,
 } from '../types/editor';
-import type { SynthAudioPreset } from '../services/mediaEngine';
+import { SYNTH_AUDIO_PRESETS, type SynthAudioPreset } from '../services/mediaEngine';
+import { renderProceduralThumbnails } from '../services/mediaEngine';
 import { FILTER_PRESETS } from '../utils/compositor';
+import { safeParseJsonResponse, searchCuratedStockCatalog } from '../utils/stockCatalog';
 import { formatTimecode } from '../utils/timecode';
 import { DocStudioPanel } from './DocStudioPanel';
 import { SliderNumberInput } from './ui/SliderNumberInput';
@@ -61,6 +66,18 @@ interface UploadProgressItem {
   name: string;
   progress: number;
 }
+
+const PIXABAY_CATEGORIES: Array<{ id: string; label: string }> = [
+  { id: 'all', label: 'Trending' },
+  { id: 'nature', label: 'Nature' },
+  { id: 'places', label: 'Urban' },
+  { id: 'people', label: 'People' },
+  { id: 'science', label: 'Cosmos' },
+  { id: 'backgrounds', label: 'Abstract' },
+  { id: 'buildings', label: 'City' },
+  { id: 'travel', label: 'Travel' },
+  { id: 'music', label: 'Music' },
+];
 
 interface ResourceSidebarProps {
   activeTab: SidebarTab;
@@ -773,14 +790,14 @@ const StickerSvgPreview: React.FC<{ kind: StickerConfig['kind']; color: string }
       return (
         <svg viewBox="0 0 48 48" className="w-8 h-8">
           <circle cx="24" cy="24" r="16" fill={color} />
-          <path d="M16 24l5 5 11-11" fill="none" stroke="#0F0F11" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M16 24l5 5 11-11" fill="none" stroke="#09090B" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
     case 'location-badge':
       return (
         <svg viewBox="0 0 48 48" className="w-8 h-8">
           <path d="M24 8a12 12 0 0 0-12 12c0 9 12 20 12 20s12-11 12-20a12 12 0 0 0-12-12z" fill={color} />
-          <circle cx="24" cy="20" r="4.5" fill="#0F0F11" />
+          <circle cx="24" cy="20" r="4.5" fill="#09090B" />
         </svg>
       );
     case 'speech-callout':
@@ -842,22 +859,22 @@ const StickerSvgPreview: React.FC<{ kind: StickerConfig['kind']; color: string }
       );
     case 'rec-tag':
       return (
-        <span className="px-2 py-0.5 rounded bg-[#0F0F11] border border-white/25 text-[10px] font-mono font-bold text-[#F2F2F3] inline-flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444] animate-pulse" />
+        <span className="px-2 py-0.5 rounded bg-zinc-950 border border-white/25 text-[10px] font-mono-num font-bold text-zinc-100 inline-flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
           REC
         </span>
       );
     case 'live-dot':
       return (
-        <span className="px-2 py-0.5 rounded bg-[#0F0F11] border border-[#FF4D4F] text-[10px] font-bold text-[#F2F2F3] inline-flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#FF4D4F]" />
+        <span className="px-2 py-0.5 rounded bg-zinc-950 border border-red-500 text-[10px] font-bold text-zinc-100 inline-flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
           LIVE
         </span>
       );
     case 'subscribe':
       return (
         <span
-          className="px-2 py-0.5 rounded text-[9px] font-extrabold text-[#0F0F11]"
+          className="px-2 py-0.5 rounded text-[9px] font-extrabold text-zinc-950"
           style={{ backgroundColor: color }}
         >
           SUBSCRIBE
@@ -866,7 +883,7 @@ const StickerSvgPreview: React.FC<{ kind: StickerConfig['kind']; color: string }
     default:
       return (
         <span
-          className="px-2.5 py-0.5 rounded text-[10px] font-extrabold text-[#0F0F11]"
+          className="px-2.5 py-0.5 rounded text-[10px] font-extrabold text-zinc-950"
           style={{ backgroundColor: color }}
         >
           NEW
@@ -950,9 +967,100 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   const [uploadItems, setUploadItems] = useState<UploadProgressItem[]>([]);
   const [dropActive, setDropActive] = useState(false);
 
+  // Media sub-tab & Pixabay stock browser state
+  const [mediaSubTab, setMediaSubTab] = useState<'local' | 'pixabay'>('local');
+  const [stockQuery, setStockQuery] = useState('');
+  const [stockCategory, setStockCategory] = useState('all');
+  const [stockHits, setStockHits] = useState<StockVideoHit[]>([]);
+  const [stockSource, setStockSource] = useState<'pixabay' | 'wikimedia-stock' | 'pixabay-catalog'>('pixabay');
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockError, setStockError] = useState<string | null>(null);
+  const [addingStockId, setAddingStockId] = useState<string | null>(null);
+  const [stockLoadedOnce, setStockLoadedOnce] = useState(false);
+  const stockAbortRef = useRef<AbortController | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const srtInputRef = useRef<HTMLInputElement | null>(null);
+
+  const fetchPixabayVideos = useCallback(async (queryText: string, catId: string) => {
+    stockAbortRef.current?.abort();
+    const controller = new AbortController();
+    stockAbortRef.current = controller;
+
+    setStockLoading(true);
+    setStockError(null);
+    try {
+      const params = new URLSearchParams({
+        q: queryText.trim(),
+        category: catId,
+        per_page: '16',
+      });
+      const res = await fetch(`/api/pixabay/videos?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      const data = await safeParseJsonResponse<{
+        source?: 'pixabay' | 'wikimedia-stock' | 'pixabay-catalog';
+        hits?: StockVideoHit[];
+      }>(res);
+
+      if (controller.signal.aborted) return;
+
+      if (res.ok && data && Array.isArray(data.hits) && data.hits.length > 0) {
+        setStockHits(data.hits);
+        setStockSource(data.source || 'pixabay');
+      } else {
+        setStockHits(searchCuratedStockCatalog(queryText, catId, 12));
+        setStockSource('pixabay-catalog');
+      }
+      setStockLoadedOnce(true);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      setStockHits(searchCuratedStockCatalog(queryText, catId, 12));
+      setStockSource('pixabay-catalog');
+      setStockLoadedOnce(true);
+    } finally {
+      if (!controller.signal.aborted) {
+        setStockLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'media' && mediaSubTab === 'pixabay' && !stockLoadedOnce && !stockLoading) {
+      void fetchPixabayVideos(stockQuery, stockCategory);
+    }
+  }, [activeTab, mediaSubTab, stockLoadedOnce, stockLoading, fetchPixabayVideos, stockQuery, stockCategory]);
+
+  useEffect(() => {
+    return () => {
+      stockAbortRef.current?.abort();
+    };
+  }, []);
+
+  const proceduralThumbMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const hit of stockHits) {
+      if (hit.kind === 'procedural' && hit.sceneId) {
+        const { thumbnailDataUrl } = renderProceduralThumbnails(hit.sceneId, hit.palette, hit.duration);
+        if (thumbnailDataUrl) map.set(hit.id, thumbnailDataUrl);
+      }
+    }
+    return map;
+  }, [stockHits]);
+
+  const handleImportStock = async (hit: StockVideoHit, targetTrack: 'main' | 'overlay') => {
+    if (!onAddStockHit || addingStockId) return;
+    setAddingStockId(hit.id);
+    setStockError(null);
+    try {
+      await onAddStockHit(hit, targetTrack);
+    } catch (err) {
+      setStockError(err instanceof Error ? err.message : 'Unable to import stock clip');
+    } finally {
+      setAddingStockId(null);
+    }
+  };
 
   const speechCandidateClips = project.clips.filter(
     (c) =>
@@ -1005,7 +1113,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   ];
 
   const visualLocalAssets = localAssets.filter(
-    (a) => a.mediaType !== 'audio' && a.source === 'local'
+    (a) => a.mediaType !== 'audio' && (a.source === 'local' || a.source === 'pixabay' || a.source === 'procedural')
   );
   const audioLocalAssets = localAssets.filter(
     (a) => a.mediaType === 'audio' && (a.source === 'local' || a.source === 'voiceover')
@@ -1081,15 +1189,15 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 aria-label={item.label}
                 className={
                   compactMobile
-                    ? `tc-touch-target tc-rail-btn h-9 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer border-l-2 ${
+                    ? `tc-touch-target tc-rail-btn h-9 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                         activeTab === item.id
-                          ? 'bg-zinc-800 border-blue-500 text-zinc-100'
-                          : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+                          ? 'bg-zinc-800 text-zinc-100 ring-1 ring-inset ring-zinc-700/80'
+                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
                       }`
-                    : `tc-rail-btn w-full py-2.5 px-1 rounded-r-md relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer border-l-2 transition-colors ${
+                    : `tc-rail-btn w-full py-2.5 px-1 rounded-lg relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-zinc-800 border-blue-500 text-zinc-100'
-                          : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+                          ? 'bg-zinc-800 text-zinc-100 ring-1 ring-inset ring-zinc-700/80'
+                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
                       }`
                 }
               >
@@ -1119,14 +1227,26 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           {/* Clean Drawer Header with Collapse Toggle */}
           {!compactMobile && (
             <div className="h-10 shrink-0 px-3.5 flex items-center justify-between border-b border-zinc-800">
-              <h2 className="text-sm font-semibold text-zinc-200 capitalize">
+              <h2 className="text-sm font-semibold text-zinc-200">
                 {activeTab === 'media'
-                  ? 'My media'
-                  : activeTab === 'adjustment'
-                    ? 'Adjust colors'
-                    : activeTab === 'doc'
-                      ? 'Doc studio'
-                      : activeTab}
+                  ? 'My Media'
+                  : activeTab === 'audio'
+                    ? 'Audio'
+                    : activeTab === 'text'
+                      ? 'Text'
+                      : activeTab === 'captions'
+                        ? 'Captions'
+                        : activeTab === 'effects'
+                          ? 'Effects'
+                          : activeTab === 'filters'
+                            ? 'Filters'
+                            : activeTab === 'stickers'
+                              ? 'Stickers'
+                              : activeTab === 'transitions'
+                                ? 'Transitions'
+                                : activeTab === 'adjustment'
+                                  ? 'Adjust Colors'
+                                  : 'Doc Studio'}
               </h2>
               <Tooltip label="Collapse panel">
                 <button
@@ -1157,168 +1277,393 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 className="hidden"
               />
 
-              {/* Prominent Import Media CTA */}
-              <div className="px-3.5 pt-3 pb-2.5 shrink-0 border-b border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="tc-smooth-btn w-full h-9 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-                >
-                  <Upload className="w-3.5 h-3.5 stroke-[2.2]" />
-                  <span>Import media</span>
-                </button>
-              </div>
-
-              {/* Upload progress bar feedback */}
-              {uploadItems.length > 0 && (
-                <div className="px-3 py-2 border-b border-zinc-800 bg-zinc-950 space-y-1.5 shrink-0">
-                  {uploadItems.map((it) => (
-                    <div key={it.id} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-zinc-200 truncate pr-2">{it.name}</span>
-                        <span className="text-blue-400 tabular-nums">{it.progress}%</span>
-                      </div>
-                      <div className="h-1 rounded-full bg-zinc-800 overflow-hidden">
-                        <div
-                          className="h-full bg-blue-500 transition-all duration-150"
-                          style={{ width: `${it.progress}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
+              {/* Sub-tab Switcher: Local Media vs Pixabay Stock */}
+              <div className="px-3.5 pt-2.5 pb-2 shrink-0 border-b border-zinc-800 space-y-2">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setMediaSubTab('local')}
+                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer flex items-center justify-center gap-1.5 ${
+                      mediaSubTab === 'local'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>Your Media</span>
+                    {visualLocalAssets.length > 0 && (
+                      <span className="text-[10px] tabular-nums text-zinc-400">
+                        ({visualLocalAssets.length})
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMediaSubTab('pixabay')}
+                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer flex items-center justify-center gap-1.5 ${
+                      mediaSubTab === 'pixabay'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Video className="w-3 h-3 text-blue-400" />
+                    <span>Pixabay Stock</span>
+                  </button>
                 </div>
-              )}
 
-              {/* User Media Files & Dropzone */}
-              <div
-                onDragOver={(e) => {
-                  if (e.dataTransfer.types.includes('Files')) {
-                    e.preventDefault();
-                    setDropActive(true);
-                  }
-                }}
-                onDragLeave={() => setDropActive(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDropActive(false);
-                  if (e.dataTransfer.files?.length) {
-                    void handleFilesSelected(e.dataTransfer.files);
-                  }
-                }}
-                className="flex-1 overflow-y-auto p-3 space-y-3 tc-scroll"
-              >
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`w-full py-5 px-3 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
-                    dropActive
-                      ? 'border-blue-500 bg-blue-500/10'
-                      : 'border-zinc-800 hover:border-blue-500/60 bg-zinc-950'
-                  }`}
-                >
-                  <FolderPlus className="w-5 h-5 text-blue-400" />
-                  <span className="text-xs font-medium text-zinc-200">
-                    Drop video or photo files here
-                  </span>
-                  <span className="text-xs text-zinc-400">
-                    or click to browse local media
-                  </span>
-                </button>
+                {mediaSubTab === 'local' && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="tc-smooth-btn w-full h-9 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                  >
+                    <Upload className="w-3.5 h-3.5 stroke-[2.2]" />
+                    <span>Import media</span>
+                  </button>
+                )}
 
-                {visualLocalAssets.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {visualLocalAssets.map((asset) => {
-                      const isHovering = hoverScrub?.id === asset.id;
-                      const stripCount = asset.filmstrip?.length || 0;
-                      const stripFrame =
-                        isHovering && stripCount > 0
-                          ? asset.filmstrip![Math.min(stripCount - 1, Math.floor(hoverScrub.ratio * stripCount))]
-                          : asset.thumbnailDataUrl;
-                      const isAdded = timelineMediaIds.has(asset.id);
-
-                      return (
-                        <div
-                          key={asset.id}
-                          draggable
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData('application/x-touchcut-media', asset.id);
-                            e.dataTransfer.effectAllowed = 'copy';
-                          }}
-                          className="group flex flex-col cursor-grab active:cursor-grabbing"
-                        >
-                          <div
-                            onMouseMove={(e) => {
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                              setHoverScrub({ id: asset.id, ratio });
+                {mediaSubTab === 'pixabay' && (
+                  <div className="space-y-2">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void fetchPixabayVideos(stockQuery, stockCategory);
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={stockQuery}
+                          onChange={(e) => setStockQuery(e.target.value)}
+                          placeholder="Search Pixabay videos..."
+                          aria-label="Search Pixabay stock videos"
+                          className="w-full h-8 pl-8 pr-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+                        />
+                        {stockQuery && (
+                          <button
+                            type="button"
+                            aria-label="Clear search query"
+                            onClick={() => {
+                              setStockQuery('');
+                              void fetchPixabayVideos('', stockCategory);
                             }}
-                            onMouseLeave={() => setHoverScrub(null)}
-                            className="relative aspect-video rounded-md overflow-hidden bg-zinc-950 border border-zinc-800 group-hover:border-blue-500/60"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                           >
-                            {stripFrame ? (
-                              <img
-                                src={stripFrame}
-                                alt={asset.name}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-zinc-800">
-                                <Film className="w-5 h-5 text-zinc-400" />
-                              </div>
-                            )}
-                            {isHovering && (
-                              <div
-                                className="absolute top-0 bottom-0 w-[1.5px] bg-blue-500 pointer-events-none"
-                                style={{ left: `${hoverScrub.ratio * 100}%` }}
-                              />
-                            )}
-                            {isAdded && (
-                              <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-white bg-blue-600 px-1.5 py-0.5 rounded leading-none">
-                                In Edit
-                              </span>
-                            )}
-                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 tabular-nums text-[10px] font-medium text-zinc-100">
-                              {formatTimecode(asset.duration, false)}
-                            </span>
-                            <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => onAddAssetToTimeline(asset, 'overlay')}
-                                aria-label={`Add ${asset.name} as overlay`}
-                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 h-6 px-1.5 rounded bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-700 text-[10px] font-medium text-zinc-100 transition-opacity cursor-pointer"
-                              >
-                                PiP
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onAddAssetToTimeline(asset, 'main')}
-                                aria-label={`Add ${asset.name} to timeline`}
-                                className="w-6 h-6 rounded-md bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors cursor-pointer shadow-md"
-                              >
-                                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                              </button>
-                            </div>
-                          </div>
-                          <div className="pt-1.5 px-0.5 flex items-center justify-between gap-1">
-                            <p className="text-xs text-zinc-400 group-hover:text-zinc-200 truncate">
-                              {asset.name}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteLocalAsset(asset.id)}
-                              aria-label={`Delete ${asset.name}`}
-                              className="p-0.5 text-zinc-400 hover:text-[#FF4D4F] cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={stockLoading}
+                        className="tc-smooth-btn h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer shrink-0"
+                      >
+                        {stockLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Search'}
+                      </button>
+                    </form>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {PIXABAY_CATEGORIES.map((cat) => {
+                        const active = stockCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              setStockCategory(cat.id);
+                              void fetchPixabayVideos(stockQuery, cat.id);
+                            }}
+                            className={`h-6 px-2 rounded text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
+
+              {mediaSubTab === 'local' ? (
+                <>
+                  {/* Upload progress bar feedback */}
+                  {uploadItems.length > 0 && (
+                    <div className="px-3 py-2 border-b border-zinc-800 bg-zinc-950 space-y-1.5 shrink-0">
+                      {uploadItems.map((it) => (
+                        <div key={it.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-zinc-200 truncate pr-2">{it.name}</span>
+                            <span className="text-blue-400 tabular-nums">{it.progress}%</span>
+                          </div>
+                          <div className="h-1 rounded-full bg-zinc-800 overflow-hidden">
+                            <div
+                              className="h-full bg-blue-500 transition-all duration-150"
+                              style={{ width: `${it.progress}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* User Media Files & Dropzone */}
+                  <div
+                    onDragOver={(e) => {
+                      if (e.dataTransfer.types.includes('Files')) {
+                        e.preventDefault();
+                        setDropActive(true);
+                      }
+                    }}
+                    onDragLeave={() => setDropActive(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDropActive(false);
+                      if (e.dataTransfer.files?.length) {
+                        void handleFilesSelected(e.dataTransfer.files);
+                      }
+                    }}
+                    className="flex-1 overflow-y-auto p-3 space-y-3 tc-scroll"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`w-full py-5 px-3 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
+                        dropActive
+                          ? 'border-blue-500 bg-blue-500/10'
+                          : 'border-zinc-800 hover:border-blue-500/60 bg-zinc-950'
+                      }`}
+                    >
+                      <FolderPlus className="w-5 h-5 text-blue-400" />
+                      <span className="text-xs font-medium text-zinc-200">
+                        Drop video or photo files here
+                      </span>
+                      <span className="text-xs text-zinc-400">
+                        or click to browse local media
+                      </span>
+                    </button>
+
+                    {visualLocalAssets.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {visualLocalAssets.map((asset) => {
+                          const isHovering = hoverScrub?.id === asset.id;
+                          const stripCount = asset.filmstrip?.length || 0;
+                          const stripFrame =
+                            isHovering && stripCount > 0
+                              ? asset.filmstrip![Math.min(stripCount - 1, Math.floor(hoverScrub.ratio * stripCount))]
+                              : asset.thumbnailDataUrl;
+                          const isAdded = timelineMediaIds.has(asset.id);
+
+                          return (
+                            <div
+                              key={asset.id}
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData('application/x-touchcut-media', asset.id);
+                                e.dataTransfer.effectAllowed = 'copy';
+                              }}
+                              className="group flex flex-col cursor-grab active:cursor-grabbing"
+                            >
+                              <div
+                                onMouseMove={(e) => {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                                  setHoverScrub({ id: asset.id, ratio });
+                                }}
+                                onMouseLeave={() => setHoverScrub(null)}
+                                className="relative aspect-video rounded-md overflow-hidden bg-zinc-950 border border-zinc-800 group-hover:border-blue-500/60"
+                              >
+                                {stripFrame ? (
+                                  <img
+                                    src={stripFrame}
+                                    alt={asset.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                    <Film className="w-5 h-5 text-zinc-400" />
+                                  </div>
+                                )}
+                                {isHovering && (
+                                  <div
+                                    className="absolute top-0 bottom-0 w-[1.5px] bg-blue-500 pointer-events-none"
+                                    style={{ left: `${hoverScrub.ratio * 100}%` }}
+                                  />
+                                )}
+                                {isAdded && (
+                                  <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-white bg-blue-600 px-1.5 py-0.5 rounded leading-none">
+                                    In Edit
+                                  </span>
+                                )}
+                                <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 tabular-nums text-[10px] font-medium text-zinc-100">
+                                  {formatTimecode(asset.duration, false)}
+                                </span>
+                                <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onAddAssetToTimeline(asset, 'overlay')}
+                                    aria-label={`Add ${asset.name} as overlay`}
+                                    className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus:opacity-100 h-6 px-1.5 rounded bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-700 text-[10px] font-medium text-zinc-100 transition-opacity cursor-pointer"
+                                  >
+                                    PiP
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onAddAssetToTimeline(asset, 'main')}
+                                    aria-label={`Add ${asset.name} to timeline`}
+                                    className="w-6 h-6 rounded-md bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors cursor-pointer shadow-md"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="pt-1.5 px-0.5 flex items-center justify-between gap-1">
+                                <p className="text-xs text-zinc-400 group-hover:text-zinc-200 truncate">
+                                  {asset.name}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteLocalAsset(asset.id)}
+                                  aria-label={`Delete ${asset.name}`}
+                                  className="p-0.5 text-zinc-400 hover:text-red-400 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="flex-1 overflow-y-auto p-3 space-y-2.5 tc-scroll">
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400 px-0.5">
+                    <span>
+                      {stockSource === 'pixabay'
+                        ? 'Pixabay HD Stock'
+                        : stockSource === 'wikimedia-stock'
+                          ? 'Free Stock Footage'
+                          : 'Built-in Stock Scenes'}
+                    </span>
+                    <span className="tabular-nums">{stockHits.length} clips</span>
+                  </div>
+
+                  {stockError && (
+                    <div className="p-2 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                      {stockError}
+                    </div>
+                  )}
+
+                  {stockLoading && stockHits.length === 0 ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {Array.from({ length: 6 }).map((_, idx) => (
+                        <div key={idx} className="space-y-1.5">
+                          <div className="aspect-video rounded-md tc-skeleton border border-zinc-800" />
+                          <div className="h-3 w-4/5 rounded tc-skeleton" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : stockHits.length === 0 ? (
+                    <div className="py-8 px-3 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/70 text-center space-y-2">
+                      <p className="text-xs font-medium text-zinc-300">No matching stock clips found</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockQuery('');
+                          setStockCategory('all');
+                          void fetchPixabayVideos('', 'all');
+                        }}
+                        className="h-7 px-3 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 cursor-pointer"
+                      >
+                        Reset Filter
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {stockHits.map((hit) => {
+                        const thumbSrc = hit.thumbnailUrl || proceduralThumbMap.get(hit.id) || '';
+                        const isAdding = addingStockId === hit.id;
+                        const isAdded = timelineMediaIds.has(`media-${hit.id}`);
+
+                        return (
+                          <div
+                            key={hit.id}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData('application/x-touchcut-stock', JSON.stringify(hit));
+                              e.dataTransfer.effectAllowed = 'copy';
+                            }}
+                            className="group flex flex-col cursor-grab active:cursor-grabbing"
+                          >
+                            <div className="relative aspect-video rounded-md overflow-hidden bg-zinc-950 border border-zinc-800 group-hover:border-blue-500/60">
+                              {thumbSrc ? (
+                                <img
+                                  src={thumbSrc}
+                                  alt={hit.title}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                  <Film className="w-5 h-5 text-zinc-400" />
+                                </div>
+                              )}
+                              {isAdded && (
+                                <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-white bg-blue-600 px-1.5 py-0.5 rounded leading-none">
+                                  In Edit
+                                </span>
+                              )}
+                              <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 tabular-nums text-[10px] font-medium text-zinc-100">
+                                {formatTimecode(hit.duration, false)}
+                              </span>
+                              <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(addingStockId)}
+                                  onClick={() => void handleImportStock(hit, 'overlay')}
+                                  aria-label={`Add ${hit.title} as PiP overlay`}
+                                  className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus:opacity-100 disabled:pointer-events-none h-6 px-1.5 rounded bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-700 text-[10px] font-medium text-zinc-100 transition-opacity cursor-pointer"
+                                >
+                                  PiP
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(addingStockId)}
+                                  onClick={() => void handleImportStock(hit, 'main')}
+                                  aria-label={`Add ${hit.title} to timeline`}
+                                  className="w-6 h-6 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white flex items-center justify-center transition-colors cursor-pointer shadow-md"
+                                >
+                                  {isAdding ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="pt-1.5 px-0.5">
+                              <p className="text-xs text-zinc-300 group-hover:text-zinc-100 truncate font-medium">
+                                {hit.title}
+                              </p>
+                              <p className="text-[11px] text-zinc-500 truncate">
+                                {hit.user}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1393,13 +1738,60 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           type="button"
                           onClick={() => onDeleteLocalAsset(asset.id)}
                           aria-label={`Delete ${asset.name}`}
-                          className="p-1.5 rounded-md text-zinc-400 hover:text-[#FF4D4F] hover:bg-zinc-950 cursor-pointer"
+                          className="p-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-zinc-950 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {onAddSynthAudio && (
+                <div className="space-y-2 pt-3 border-t border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-semibold text-zinc-300">Studio Beat Presets</h3>
+                    <span className="text-[11px] text-zinc-400">Beat-tagged</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {SYNTH_AUDIO_PRESETS.map((preset) => (
+                      <div
+                        key={preset.id}
+                        className="tc-card-smooth p-2.5 rounded-lg bg-zinc-800/70 border border-zinc-800 hover:border-blue-500/40 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-md bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0">
+                            <Music className="w-3.5 h-3.5 text-blue-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium text-zinc-200 truncate">{preset.name}</p>
+                            <p className="text-[11px] text-zinc-400 font-mono-num tabular-nums">
+                              {preset.bpm} BPM · {formatTimecode(preset.duration, false)}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void onAddSynthAudio(preset, true)}
+                            title="Add audio and sync cuts to beats"
+                            className="tc-smooth-btn h-7 px-2 rounded-md bg-zinc-950 hover:bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-blue-400 cursor-pointer"
+                          >
+                            Sync
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onAddSynthAudio(preset, false)}
+                            aria-label={`Add ${preset.name} to timeline`}
+                            className="tc-smooth-btn h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white cursor-pointer"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -1536,7 +1928,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     </div>
 
                     {captionError && (
-                      <p className="text-xs text-[#FF4D4F] leading-snug">{captionError}</p>
+                      <p className="text-xs text-red-400 leading-snug">{captionError}</p>
                     )}
 
                     <button
@@ -1653,7 +2045,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-zinc-200">Stickers & Callouts</h2>
                 <div className="flex items-center gap-1">
-                  {['#3B82F6', '#F59E0B', '#FF4D4F', '#10B981', '#FFFFFF'].map((c) => (
+                  {['#3B82F6', '#F59E0B', '#EF4444', '#10B981', '#FFFFFF'].map((c) => (
                     <button
                       key={c}
                       type="button"
