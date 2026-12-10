@@ -9,7 +9,6 @@ import {
   Keyboard,
   Pencil,
   Plus,
-  Scissors,
 } from 'lucide-react';
 import { Tooltip } from './ui/Tooltip';
 
@@ -79,11 +78,16 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
     <header className="h-12 shrink-0 bg-zinc-950 border-b border-zinc-800 px-3 sm:px-4 flex items-center justify-between gap-3 z-30 relative select-none">
       {/* Left: Brand Mark + Project Switcher Dropdown + Quiet Cloud Saved Indicator */}
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="flex items-center gap-2 shrink-0 pr-1">
-          <div className="w-7 h-7 rounded-md bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Scissors className="w-4 h-4 stroke-[2.1]" />
+        <div className="flex items-center gap-2.5 shrink-0 pr-1">
+          <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#0B0D12] ring-1 ring-white/15 shadow-sm shrink-0 flex items-center justify-center">
+            <img
+              src="/src/assets/images/touch_cut_logo_1796908904299.jpg"
+              alt="Touch Cut"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover scale-[1.06]"
+            />
           </div>
-          <span className="hidden sm:inline font-semibold text-sm tracking-tight text-zinc-200 whitespace-nowrap">
+          <span className="hidden sm:inline font-semibold text-sm tracking-tight text-zinc-100 whitespace-nowrap">
             Touch Cut
           </span>
         </div>
