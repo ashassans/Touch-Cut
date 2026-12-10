@@ -41,9 +41,8 @@ import type {
   TtsVoiceName,
 } from '../types/editor';
 import { SYNTH_AUDIO_PRESETS, type SynthAudioPreset } from '../services/mediaEngine';
-import { renderProceduralThumbnails } from '../services/mediaEngine';
 import { FILTER_PRESETS } from '../utils/compositor';
-import { safeParseJsonResponse, searchCuratedStockCatalog } from '../utils/stockCatalog';
+import { safeParseJsonResponse } from '../utils/stockCatalog';
 import { formatTimecode } from '../utils/timecode';
 import { DocStudioPanel } from './DocStudioPanel';
 import { SliderNumberInput } from './ui/SliderNumberInput';
@@ -972,7 +971,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   const [stockQuery, setStockQuery] = useState('');
   const [stockCategory, setStockCategory] = useState('all');
   const [stockHits, setStockHits] = useState<StockVideoHit[]>([]);
-  const [stockSource, setStockSource] = useState<'pixabay' | 'wikimedia-stock' | 'pixabay-catalog'>('pixabay');
+  const [stockSource, setStockSource] = useState<'pixabay' | 'wikimedia-stock'>('pixabay');
   const [stockLoading, setStockLoading] = useState(false);
   const [stockError, setStockError] = useState<string | null>(null);
   const [addingStockId, setAddingStockId] = useState<string | null>(null);
@@ -1000,24 +999,25 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
         signal: controller.signal,
       });
       const data = await safeParseJsonResponse<{
-        source?: 'pixabay' | 'wikimedia-stock' | 'pixabay-catalog';
+        source?: 'pixabay' | 'wikimedia-stock';
         hits?: StockVideoHit[];
+        error?: string;
       }>(res);
 
       if (controller.signal.aborted) return;
 
-      if (res.ok && data && Array.isArray(data.hits) && data.hits.length > 0) {
+      if (res.ok && data && Array.isArray(data.hits)) {
         setStockHits(data.hits);
         setStockSource(data.source || 'pixabay');
       } else {
-        setStockHits(searchCuratedStockCatalog(queryText, catId, 12));
-        setStockSource('pixabay-catalog');
+        setStockHits([]);
+        setStockError(data?.error || 'Unable to load stock videos right now.');
       }
       setStockLoadedOnce(true);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      setStockHits(searchCuratedStockCatalog(queryText, catId, 12));
-      setStockSource('pixabay-catalog');
+      setStockHits([]);
+      setStockError('Unable to reach stock video service. Please try again.');
       setStockLoadedOnce(true);
     } finally {
       if (!controller.signal.aborted) {
@@ -1037,17 +1037,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       stockAbortRef.current?.abort();
     };
   }, []);
-
-  const proceduralThumbMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const hit of stockHits) {
-      if (hit.kind === 'procedural' && hit.sceneId) {
-        const { thumbnailDataUrl } = renderProceduralThumbnails(hit.sceneId, hit.palette, hit.duration);
-        if (thumbnailDataUrl) map.set(hit.id, thumbnailDataUrl);
-      }
-    }
-    return map;
-  }, [stockHits]);
 
   const handleImportStock = async (hit: StockVideoHit, targetTrack: 'main' | 'overlay') => {
     if (!onAddStockHit || addingStockId) return;
@@ -1113,7 +1102,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   ];
 
   const visualLocalAssets = localAssets.filter(
-    (a) => a.mediaType !== 'audio' && (a.source === 'local' || a.source === 'pixabay' || a.source === 'procedural')
+    (a) => a.mediaType !== 'audio' && (a.source === 'local' || a.source === 'pixabay')
   );
   const audioLocalAssets = localAssets.filter(
     (a) => a.mediaType === 'audio' && (a.source === 'local' || a.source === 'voiceover')
@@ -1548,9 +1537,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <span>
                       {stockSource === 'pixabay'
                         ? 'Pixabay HD Stock'
-                        : stockSource === 'wikimedia-stock'
-                          ? 'Free Stock Footage'
-                          : 'Built-in Stock Scenes'}
+                        : 'Free Stock Footage'}
                     </span>
                     <span className="tabular-nums">{stockHits.length} clips</span>
                   </div>
@@ -1588,7 +1575,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   ) : (
                     <div className="grid grid-cols-2 gap-2.5">
                       {stockHits.map((hit) => {
-                        const thumbSrc = hit.thumbnailUrl || proceduralThumbMap.get(hit.id) || '';
+                        const thumbSrc = hit.thumbnailUrl || '';
                         const isAdding = addingStockId === hit.id;
                         const isAdded = timelineMediaIds.has(`media-${hit.id}`);
 
