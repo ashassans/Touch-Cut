@@ -1100,7 +1100,7 @@ export default function App() {
         makeId
       );
       if (batch.cueCount === 0) {
-        showToast('No valid .srt or .vtt cues found (or cues shifted before 0s)');
+        showToast('No valid .srt cues found inside the timeline bounds');
         return;
       }
       commitProjectChange(() => batch.nextProject);
@@ -1112,6 +1112,7 @@ export default function App() {
       if (batch.createdSubClipId) parts.push('captions');
       if (batch.addedMarkersCount > 0) parts.push(`${batch.addedMarkersCount} markers`);
       if (batch.splitClipsCount > 0) parts.push(`${batch.splitClipsCount} main video splits`);
+      if (batch.skippedCount > 0) parts.push(`${batch.skippedCount} skipped`);
       showToast(`SRT batch imported (${parts.join(' · ')}) — Ctrl+Z undoes all`);
     },
     [activeProject, commitProjectChange, setSelectedClipId, showToast]
@@ -2399,6 +2400,8 @@ export default function App() {
           keptSec: clip.duration,
           cutSec: 0,
           cutPct: 0,
+          removedIntervals: [],
+          removedClipNormSegments: [],
         };
       }
       return analyzeSilenceCutSummary(clip, segs);
@@ -3423,6 +3426,8 @@ export default function App() {
               onSeek={handleSeek}
               onUpdateProjectNotes={handleUpdateProjectNotes}
               onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
+              onPreviewSilences={handlePreviewClipSilences}
+              onRemoveSilences={handleRemoveClipSilences}
             />
             {!layoutPrefs.leftCollapsed && (
               <div
@@ -3495,6 +3500,8 @@ export default function App() {
               onSeek={handleSeek}
               onUpdateProjectNotes={handleUpdateProjectNotes}
               onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
+              onPreviewSilences={handlePreviewClipSilences}
+              onRemoveSilences={handleRemoveClipSilences}
             />
           </div>
         )}
@@ -3808,6 +3815,8 @@ export default function App() {
                   onSeek={handleSeek}
                   onUpdateProjectNotes={handleUpdateProjectNotes}
                   onLoudnessMatchAll={() => void handleLoudnessMatchAll()}
+                  onPreviewSilences={handlePreviewClipSilences}
+                  onRemoveSilences={handleRemoveClipSilences}
                   compactMobile
                 />
               ) : (

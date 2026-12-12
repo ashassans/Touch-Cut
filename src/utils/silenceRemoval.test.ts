@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   analyzeSilenceCutSummary,
+  DEFAULT_SILENCE_OPTIONS,
   detectActiveSpeechSegmentsFromPcm,
   rippleRemoveSilenceAcrossAllTracks,
   shiftTimeAcrossRemovedIntervals,
@@ -9,6 +10,12 @@ import {
 } from './silenceRemoval';
 import { createDefaultAdjustments, createDefaultTransform } from './timeline';
 import type { TimelineClip } from '../types/editor';
+
+test('DEFAULT_SILENCE_OPTIONS match requested voiceover defaults (-40 dB, 0.35s, 0.08s)', () => {
+  assert.equal(DEFAULT_SILENCE_OPTIONS.thresholdDb, -40);
+  assert.equal(DEFAULT_SILENCE_OPTIONS.minSilenceSec, 0.35);
+  assert.equal(DEFAULT_SILENCE_OPTIONS.paddingSec, 0.08);
+});
 
 test('detectActiveSpeechSegmentsFromPcm isolates two speech islands separated by silence', () => {
   const sampleRate = 8000;
@@ -25,11 +32,7 @@ test('detectActiveSpeechSegmentsFromPcm isolates two speech islands separated by
     samples[i] = Math.sin(i * 0.12) * 0.45;
   }
 
-  const segs = detectActiveSpeechSegmentsFromPcm(samples, sampleRate, {
-    thresholdDb: -34,
-    minSilenceSec: 0.45,
-    paddingSec: 0.05,
-  });
+  const segs = detectActiveSpeechSegmentsFromPcm(samples, sampleRate, DEFAULT_SILENCE_OPTIONS);
 
   assert.equal(segs.length, 2);
   assert.ok(segs[0].start >= 0.1 && segs[0].end <= 1.15);
@@ -80,7 +83,7 @@ test('splitClipKeepActiveSegments creates gap-closed split clips preserving trim
   assert.equal(result[1].duration, 1.2);
 });
 
-test('analyzeSilenceCutSummary and rippleRemoveSilenceAcrossAllTracks keep video, BGM, and markers synced', () => {
+test('analyzeSilenceCutSummary returns waveform normalized intervals and ripple-syncs all tracks including captions', () => {
   const vo: TimelineClip = {
     id: 'vo-main',
     trackId: 't-aud-1',
@@ -118,6 +121,32 @@ test('analyzeSilenceCutSummary and rippleRemoveSilenceAcrossAllTracks keep video
     name: 'BGM',
   };
 
+  const captionClip: TimelineClip = {
+    ...vo,
+    id: 'sub-1',
+    trackId: 't-text-1',
+    trackType: 'text',
+    name: 'Captions',
+    mediaId: undefined,
+    sourceDuration: 0,
+    textStyle: {
+      text: 'Opening phrase',
+      fontFamily: 'Plus Jakarta Sans',
+      fontSize: 34,
+      color: '#fff',
+      backgroundColor: 'rgba(0,0,0,0.7)',
+      strokeColor: '#000000',
+      strokeWidth: 2,
+      isSubtitle: true,
+      align: 'center',
+      animation: 'fade',
+      subtitleCues: [
+        { id: 'c1', startTime: 0, endTime: 1.4, text: 'Opening phrase' },
+        { id: 'c2', startTime: 3.1, endTime: 4.8, text: 'Second phrase' },
+      ],
+    },
+  };
+
   // Active speech at [0, 1.5] and [3.0, 5.0] -> silent pause [1.5, 3.0] = 1.5s cut
   const active = [
     { start: 0, end: 1.5 },
@@ -128,10 +157,13 @@ test('analyzeSilenceCutSummary and rippleRemoveSilenceAcrossAllTracks keep video
   assert.equal(summary.pauseCount, 1);
   assert.equal(summary.keptSec, 3.5);
   assert.equal(summary.cutSec, 1.5);
+  assert.equal(summary.removedClipNormSegments.length, 1);
+  assert.equal(summary.removedClipNormSegments[0].startNorm, 0.3);
+  assert.equal(summary.removedClipNormSegments[0].endNorm, 0.6);
 
   let seq = 0;
   const res = rippleRemoveSilenceAcrossAllTracks(
-    [video, vo, bgm],
+    [video, vo, bgm, captionClip],
     'vo-main',
     active,
     true,
@@ -142,17 +174,21 @@ test('analyzeSilenceCutSummary and rippleRemoveSilenceAcrossAllTracks keep video
   const voOut = res.clips.filter((c) => c.name === 'VO');
   const vidOut = res.clips.filter((c) => c.name === 'A-Roll');
   const bgmOut = res.clips.filter((c) => c.name === 'BGM');
+  const capOut = res.clips.filter((c) => c.trackType === 'text');
 
   assert.equal(voOut.length, 2);
   assert.equal(vidOut.length, 2);
   assert.equal(bgmOut.length, 2);
+  assert.equal(capOut.length, 2);
 
-  // All second segments must start together at 1.5s and end at 3.5s
+  // All second segments must start together at 1.5s and caption cue stays aligned
   assert.equal(voOut[1].startTime, 1.5);
   assert.equal(vidOut[1].startTime, 1.5);
   assert.equal(bgmOut[1].startTime, 1.5);
+  assert.equal(capOut[1].startTime, 1.5);
   assert.equal(vidOut[1].trimStart, 3.0);
 
   // Marker at 4.0s shifts back by 1.5s -> 2.5s
   assert.equal(shiftTimeAcrossRemovedIntervals(4.0, res.removedIntervals), 2.5);
 });
+

@@ -31,7 +31,7 @@ export interface SrtImportOptions {
 
 export const DEFAULT_SRT_IMPORT_OPTIONS: SrtImportOptions = {
   createCaptions: true,
-  addMarkers: false,
+  addMarkers: true,
   splitMainVideoClips: false,
   offsetSec: 0,
 };
@@ -465,6 +465,59 @@ export function splitMainTrackClipsAtBoundaries(
 }
 
 /**
+ * Computes timeline end across non-text tracks (main, overlay, audio) and filters out cues
+ * that fall outside [0, timelineMaxEnd] when media exists on the timeline.
+ */
+export function filterCuesToTimeline(
+  cues: SubtitleCue[],
+  projectClips: TimelineClip[]
+): {
+  validCues: SubtitleCue[];
+  skippedOutOfBoundsCount: number;
+  timelineMaxEnd: number;
+} {
+  const timelineMaxEnd = projectClips
+    .filter((c) => c.trackType !== 'text')
+    .reduce((maxT, c) => Math.max(maxT, c.startTime + c.duration), 0);
+
+  if (timelineMaxEnd <= 0.5) {
+    const positiveOnly = cues.filter((c) => c.endTime > 0.05);
+    return {
+      validCues: positiveOnly,
+      skippedOutOfBoundsCount: cues.length - positiveOnly.length,
+      timelineMaxEnd: 0,
+    };
+  }
+
+  const validCues: SubtitleCue[] = [];
+  let skippedOutOfBoundsCount = 0;
+
+  for (const cue of cues) {
+    if (cue.endTime <= 0.05 || cue.startTime >= timelineMaxEnd - 0.02) {
+      skippedOutOfBoundsCount++;
+      continue;
+    }
+    const clampedStart = Math.max(0, Number(cue.startTime.toFixed(3)));
+    const clampedEnd = Math.min(Number(timelineMaxEnd.toFixed(3)), Number(cue.endTime.toFixed(3)));
+    if (clampedEnd - clampedStart < 0.08) {
+      skippedOutOfBoundsCount++;
+      continue;
+    }
+    validCues.push({
+      ...cue,
+      startTime: clampedStart,
+      endTime: clampedEnd,
+    });
+  }
+
+  return {
+    validCues,
+    skippedOutOfBoundsCount,
+    timelineMaxEnd: Number(timelineMaxEnd.toFixed(3)),
+  };
+}
+
+/**
  * Builds an atomic project snapshot for importing SRT/VTT subtitles with options
  * so a single Undo reverts captions, markers, and main-track video splits together.
  */
@@ -477,16 +530,23 @@ export function buildSrtImportBatch(
 ): {
   nextProject: ProjectDocument;
   cueCount: number;
+  skippedCount: number;
   addedMarkersCount: number;
   splitClipsCount: number;
   createdSubClipId: string | null;
 } {
   const parsed = parseSrtOrVtt(rawText);
-  const cues = shiftSubtitleCues(parsed, opts.offsetSec || 0);
+  const shifted = shiftSubtitleCues(parsed, opts.offsetSec || 0);
+  const droppedNegative = parsed.length - shifted.length;
+  const bounded = filterCuesToTimeline(shifted, project.clips);
+  const cues = bounded.validCues;
+  const skippedCount = droppedNegative + bounded.skippedOutOfBoundsCount;
+
   if (cues.length === 0) {
     return {
       nextProject: project,
       cueCount: 0,
+      skippedCount,
       addedMarkersCount: 0,
       splitClipsCount: 0,
       createdSubClipId: null,
@@ -566,6 +626,7 @@ export function buildSrtImportBatch(
       updatedAt: Date.now(),
     },
     cueCount: cues.length,
+    skippedCount,
     addedMarkersCount,
     splitClipsCount,
     createdSubClipId,

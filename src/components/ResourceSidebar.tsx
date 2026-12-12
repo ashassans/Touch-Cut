@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Captions,
   ChevronLeft,
@@ -7,6 +8,7 @@ import {
   Loader2,
   Music,
   Plus,
+  Scissors,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -43,10 +45,17 @@ import type {
 import { SYNTH_AUDIO_PRESETS, type SynthAudioPreset } from '../services/mediaEngine';
 import { stripKeywordMarkers } from '../utils/banglaText';
 import { FILTER_PRESETS } from '../utils/compositor';
+import {
+  DEFAULT_SILENCE_OPTIONS,
+  type SilenceCutSummary,
+  type SilenceRemovalOptions,
+} from '../utils/silenceRemoval';
 import { safeParseJsonResponse } from '../utils/stockCatalog';
 import {
   DEFAULT_SRT_IMPORT_OPTIONS,
+  filterCuesToTimeline,
   parseSrtOrVtt,
+  shiftSubtitleCues,
   type SrtImportOptions,
 } from '../utils/subtitles';
 import { formatTimecode } from '../utils/timecode';
@@ -150,6 +159,11 @@ interface ResourceSidebarProps {
   onSeek: (time: number) => void;
   onUpdateProjectNotes: (notes: string) => void;
   onLoudnessMatchAll: () => void;
+  onPreviewSilences?: (
+    clipId: string,
+    opts: SilenceRemovalOptions
+  ) => Promise<SilenceCutSummary | null> | SilenceCutSummary | null;
+  onRemoveSilences?: (clipId: string, opts: SilenceRemovalOptions) => Promise<void> | void;
   compactMobile?: boolean;
 }
 
@@ -1014,6 +1028,8 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onSeek,
   onUpdateProjectNotes,
   onLoudnessMatchAll,
+  onPreviewSilences,
+  onRemoveSilences,
   compactMobile = false,
 }) => {
   const [internalCollapsed, setInternalCollapsed] = useState(false);
@@ -1035,6 +1051,14 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
     cueCount: number;
   } | null>(null);
   const [srtOptions, setSrtOptions] = useState<SrtImportOptions>(DEFAULT_SRT_IMPORT_OPTIONS);
+  const [audioSilClipId, setAudioSilClipId] = useState('');
+  const [audioSilThreshDb, setAudioSilThreshDb] = useState(DEFAULT_SILENCE_OPTIONS.thresholdDb);
+  const [audioSilMinSec, setAudioSilMinSec] = useState(DEFAULT_SILENCE_OPTIONS.minSilenceSec);
+  const [audioSilPadSec, setAudioSilPadSec] = useState(DEFAULT_SILENCE_OPTIONS.paddingSec);
+  const [audioSilHasPreviewed, setAudioSilHasPreviewed] = useState(false);
+  const [audioSilPreview, setAudioSilPreview] = useState<SilenceCutSummary | null>(null);
+  const [audioSilPreviewBusy, setAudioSilPreviewBusy] = useState(false);
+  const [audioSilApplyBusy, setAudioSilApplyBusy] = useState(false);
   const [hoverScrub, setHoverScrub] = useState<{ id: string; ratio: number } | null>(null);
   const [uploadItems, setUploadItems] = useState<UploadProgressItem[]>([]);
   const [dropActive, setDropActive] = useState(false);
@@ -1135,6 +1159,95 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       : (selectedClip && speechCandidateClips.some((c) => c.id === selectedClip.id)
           ? selectedClip.id
           : speechCandidateClips[0]?.id || '');
+
+  const orderedSilenceCandidates = useMemo(() => {
+    const score = (c: TimelineClip) =>
+      c.audioRole === 'voiceover'
+        ? 0
+        : c.audioRole === 'dialogue'
+          ? 1
+          : c.trackType === 'audio'
+            ? 2
+            : 3;
+    return [...speechCandidateClips].sort((a, b) => score(a) - score(b));
+  }, [speechCandidateClips]);
+
+  const effectiveAudioSilClipId =
+    orderedSilenceCandidates.some((c) => c.id === audioSilClipId)
+      ? audioSilClipId
+      : (selectedClip && orderedSilenceCandidates.some((c) => c.id === selectedClip.id)
+          ? selectedClip.id
+          : orderedSilenceCandidates[0]?.id || '');
+
+  const targetAudioSilClip = useMemo(
+    () => orderedSilenceCandidates.find((c) => c.id === effectiveAudioSilClipId) || null,
+    [orderedSilenceCandidates, effectiveAudioSilClipId]
+  );
+
+  const targetAudioSilAsset = useMemo(
+    () =>
+      targetAudioSilClip?.mediaId
+        ? localAssets.find((a) => a.id === targetAudioSilClip.mediaId) || null
+        : null,
+    [localAssets, targetAudioSilClip]
+  );
+
+  useEffect(() => {
+    setAudioSilHasPreviewed(false);
+    setAudioSilPreview(null);
+  }, [effectiveAudioSilClipId]);
+
+  useEffect(() => {
+    if (!audioSilHasPreviewed || !onPreviewSilences || !targetAudioSilClip) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await onPreviewSilences(targetAudioSilClip.id, {
+          thresholdDb: audioSilThreshDb,
+          minSilenceSec: audioSilMinSec,
+          paddingSec: audioSilPadSec,
+          rippleClose: true,
+        });
+        if (!cancelled) setAudioSilPreview(res);
+      } catch {
+        if (!cancelled) setAudioSilPreview(null);
+      }
+    }, 90);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    audioSilHasPreviewed,
+    targetAudioSilClip,
+    audioSilThreshDb,
+    audioSilMinSec,
+    audioSilPadSec,
+    onPreviewSilences,
+  ]);
+
+  const pendingSrtAnalysis = useMemo(() => {
+    if (!pendingSrt) return null;
+    const parsed = parseSrtOrVtt(pendingSrt.rawText);
+    const shifted = shiftSubtitleCues(parsed, srtOptions.offsetSec || 0);
+    const droppedNegative = parsed.length - shifted.length;
+    const bounded = filterCuesToTimeline(shifted, project.clips);
+    return {
+      parsedCount: parsed.length,
+      validCount: bounded.validCues.length,
+      skippedCount: droppedNegative + bounded.skippedOutOfBoundsCount,
+      timelineMaxEnd: bounded.timelineMaxEnd,
+    };
+  }, [pendingSrt, srtOptions.offsetSec, project.clips]);
+
+  useEffect(() => {
+    if (!pendingSrt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPendingSrt(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingSrt]);
 
   const handleFilesSelected = async (files: FileList) => {
     const fileArray = Array.from(files);
@@ -1808,6 +1921,200 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 </div>
               )}
 
+              {/* Voiceover & Audio Silence Remover */}
+              {(onRemoveSilences || onPreviewSilences) && (
+                <div
+                  data-testid="audio-panel-silence-remover"
+                  className="p-3 rounded-lg bg-zinc-800/80 border border-zinc-800 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                      <Scissors className="w-3.5 h-3.5 text-blue-400" />
+                      <span>Voiceover Silence Remover</span>
+                    </span>
+                    <span className="text-[10px] font-mono-num text-zinc-400 tabular-nums">
+                      {audioSilThreshDb} dB · {audioSilMinSec.toFixed(2)}s
+                    </span>
+                  </div>
+
+                  {orderedSilenceCandidates.length > 0 && targetAudioSilClip ? (
+                    <>
+                      <select
+                        aria-label="Voiceover or audio clip for silence removal"
+                        value={effectiveAudioSilClipId}
+                        onChange={(e) => setAudioSilClipId(e.target.value)}
+                        className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+                      >
+                        {orderedSilenceCandidates.map((c) => (
+                          <option key={c.id} value={c.id} className="bg-zinc-900">
+                            {c.name} ({c.duration.toFixed(1)}s)
+                          </option>
+                        ))}
+                      </select>
+
+                      {/* Waveform Strip with Silent Region Highlights */}
+                      <div
+                        data-testid="audio-panel-waveform"
+                        className="relative h-10 rounded-md bg-zinc-950 border border-zinc-800 px-2 py-1.5 flex items-center gap-[1.5px] overflow-hidden"
+                      >
+                        {audioSilPreview?.removedClipNormSegments.map((seg, idx) => (
+                          <div
+                            key={idx}
+                            data-testid="audio-panel-waveform-highlight"
+                            aria-hidden="true"
+                            style={{
+                              left: `${seg.startNorm * 100}%`,
+                              width: `${Math.max(1, (seg.endNorm - seg.startNorm) * 100)}%`,
+                            }}
+                            className="pointer-events-none absolute top-0 bottom-0 bg-red-500/25 border-x border-red-400/55"
+                          />
+                        ))}
+                        {(
+                          targetAudioSilAsset?.waveform?.slice(0, 48) || [
+                            0.25, 0.45, 0.72, 0.55, 0.85, 0.4, 0.62, 0.9, 0.5, 0.35, 0.75, 0.68,
+                            0.42, 0.82, 0.58, 0.3, 0.66, 0.88, 0.52, 0.44, 0.78, 0.6, 0.38, 0.7,
+                          ]
+                        ).map((amp, i, arr) => {
+                          const barStart = i / Math.max(1, arr.length);
+                          const barEnd = (i + 1) / Math.max(1, arr.length);
+                          const isInSilence =
+                            audioSilPreview?.removedClipNormSegments.some(
+                              (seg) => barEnd > seg.startNorm && barStart < seg.endNorm
+                            ) ?? false;
+                          return (
+                            <div
+                              key={i}
+                              className={`relative z-[1] flex-1 rounded-[1px] ${
+                                isInSilence ? 'bg-red-400' : 'bg-blue-400/85'
+                              }`}
+                              style={{ height: `${Math.max(12, Math.min(100, Math.round(amp * 100)))}%` }}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="space-y-0.5">
+                          <span className="text-[10px] text-zinc-400 block">Threshold</span>
+                          <input
+                            type="range"
+                            aria-label="Audio panel silence threshold dB"
+                            min={-60}
+                            max={-12}
+                            step={1}
+                            value={audioSilThreshDb}
+                            onChange={(e) => setAudioSilThreshDb(Number(e.target.value))}
+                            className="w-full tc-range"
+                          />
+                        </div>
+                        <div className="space-y-0.5">
+                          <span className="text-[10px] text-zinc-400 block">Min Length</span>
+                          <input
+                            type="range"
+                            aria-label="Audio panel minimum silence length"
+                            min={0.15}
+                            max={2.0}
+                            step={0.05}
+                            value={audioSilMinSec}
+                            onChange={(e) => setAudioSilMinSec(Number(e.target.value))}
+                            className="w-full tc-range"
+                          />
+                        </div>
+                        <div className="space-y-0.5">
+                          <div className="flex justify-between text-[10px] text-zinc-400">
+                            <span>Padding</span>
+                            <span className="font-mono-num">{audioSilPadSec.toFixed(2)}s</span>
+                          </div>
+                          <input
+                            type="range"
+                            aria-label="Audio panel speech padding seconds"
+                            min={0.0}
+                            max={0.35}
+                            step={0.01}
+                            value={audioSilPadSec}
+                            onChange={(e) => setAudioSilPadSec(Number(e.target.value))}
+                            className="w-full tc-range"
+                          />
+                        </div>
+                      </div>
+
+                      {audioSilPreview && (
+                        <div
+                          data-testid="audio-panel-silence-summary"
+                          className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 flex items-center justify-between gap-2"
+                        >
+                          <span>
+                            {audioSilPreview.pauseCount > 0
+                              ? `${audioSilPreview.pauseCount} silent part${audioSilPreview.pauseCount === 1 ? '' : 's'} · ${audioSilPreview.cutSec.toFixed(2)}s to remove`
+                              : 'No silent parts found'}
+                          </span>
+                          {audioSilPreview.cutPct > 0 && (
+                            <span className="text-red-400 font-semibold shrink-0">
+                              -{audioSilPreview.cutPct}%
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="audio-panel-silence-preview-btn"
+                          disabled={audioSilPreviewBusy || !onPreviewSilences}
+                          onClick={async () => {
+                            if (!onPreviewSilences || !targetAudioSilClip) return;
+                            setAudioSilPreviewBusy(true);
+                            try {
+                              const res = await onPreviewSilences(targetAudioSilClip.id, {
+                                thresholdDb: audioSilThreshDb,
+                                minSilenceSec: audioSilMinSec,
+                                paddingSec: audioSilPadSec,
+                                rippleClose: true,
+                              });
+                              setAudioSilPreview(res);
+                              setAudioSilHasPreviewed(true);
+                            } finally {
+                              setAudioSilPreviewBusy(false);
+                            }
+                          }}
+                          className="h-7 rounded-md bg-zinc-900 hover:bg-zinc-950 border border-zinc-700 disabled:opacity-40 text-xs font-medium text-zinc-100 cursor-pointer"
+                        >
+                          {audioSilPreviewBusy ? 'Analyzing...' : 'Preview'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="audio-panel-silence-apply-btn"
+                          disabled={audioSilApplyBusy || !onRemoveSilences}
+                          onClick={async () => {
+                            if (!onRemoveSilences || !targetAudioSilClip) return;
+                            setAudioSilApplyBusy(true);
+                            try {
+                              await onRemoveSilences(targetAudioSilClip.id, {
+                                thresholdDb: audioSilThreshDb,
+                                minSilenceSec: audioSilMinSec,
+                                paddingSec: audioSilPadSec,
+                                rippleClose: true,
+                              });
+                              setAudioSilHasPreviewed(false);
+                              setAudioSilPreview(null);
+                            } finally {
+                              setAudioSilApplyBusy(false);
+                            }
+                          }}
+                          className="h-7 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          {audioSilApplyBusy ? 'Applying...' : 'Apply'}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      Add a voiceover or audio clip to the timeline to preview & remove silences across all tracks.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {onAddSynthAudio && (
                 <div className="space-y-2 pt-3 border-t border-zinc-800">
                   <div className="flex items-center justify-between">
@@ -2067,152 +2374,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       Export .SRT
                     </button>
                   </div>
-
-                  {pendingSrt && (
-                    <div
-                      data-testid="srt-import-options-panel"
-                      className="p-3 rounded-lg bg-zinc-950 border border-blue-500/45 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-zinc-100 truncate">
-                            {pendingSrt.fileName}
-                          </p>
-                          <p className="text-[10px] text-blue-400 font-mono-num">
-                            {pendingSrt.cueCount} cues detected · 1 Undo reverts all
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setPendingSrt(null)}
-                          aria-label="Cancel SRT import"
-                          className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-zinc-300">Time Offset (s)</span>
-                          <span className="font-mono-num text-blue-300">
-                            {srtOptions.offsetSec >= 0 ? `+${srtOptions.offsetSec.toFixed(1)}s` : `${srtOptions.offsetSec.toFixed(1)}s`}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSrtOptions((o) => ({
-                                ...o,
-                                offsetSec: Number((o.offsetSec - 0.5).toFixed(2)),
-                              }))
-                            }
-                            className="h-7 px-2 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-                          >
-                            -0.5s
-                          </button>
-                          <input
-                            type="number"
-                            step={0.1}
-                            aria-label="SRT cue time offset seconds"
-                            value={srtOptions.offsetSec}
-                            onChange={(e) =>
-                              setSrtOptions((o) => ({
-                                ...o,
-                                offsetSec: Number.isFinite(Number(e.target.value))
-                                  ? Number(e.target.value)
-                                  : 0,
-                              }))
-                            }
-                            className="flex-1 h-7 rounded bg-zinc-900 border border-zinc-800 px-2 text-xs font-mono-num text-zinc-100 outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSrtOptions((o) => ({
-                                ...o,
-                                offsetSec: Number((o.offsetSec + 0.5).toFixed(2)),
-                              }))
-                            }
-                            className="h-7 px-2 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
-                          >
-                            +0.5s
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5 pt-1 border-t border-zinc-800/80">
-                        <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={srtOptions.createCaptions}
-                            onChange={(e) =>
-                              setSrtOptions((o) => ({ ...o, createCaptions: e.target.checked }))
-                            }
-                            className="rounded border-zinc-700 bg-zinc-900 accent-blue-500"
-                          />
-                          <span>Create caption clips</span>
-                        </label>
-                        <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={srtOptions.addMarkers}
-                            onChange={(e) =>
-                              setSrtOptions((o) => ({ ...o, addMarkers: e.target.checked }))
-                            }
-                            className="rounded border-zinc-700 bg-zinc-900 accent-blue-500"
-                          />
-                          <span>Add timeline marker at every cue</span>
-                        </label>
-                        <label className="flex items-start gap-2 text-xs text-zinc-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={srtOptions.splitMainVideoClips}
-                            onChange={(e) =>
-                              setSrtOptions((o) => ({
-                                ...o,
-                                splitMainVideoClips: e.target.checked,
-                              }))
-                            }
-                            className="mt-0.5 rounded border-zinc-700 bg-zinc-900 accent-blue-500"
-                          />
-                          <span>
-                            <span className="block">Split main video clips at cues</span>
-                            <span className="block text-[10px] text-zinc-400">
-                              Main track only · Never splits voiceover
-                            </span>
-                          </span>
-                        </label>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setPendingSrt(null)}
-                          className="h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            pendingSrt.cueCount === 0 ||
-                            (!srtOptions.createCaptions &&
-                              !srtOptions.addMarkers &&
-                              !srtOptions.splitMainVideoClips)
-                          }
-                          onClick={() => {
-                            onImportSubtitles(pendingSrt.rawText, srtOptions);
-                            setPendingSrt(null);
-                          }}
-                          className="h-8 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          Apply Import
-                        </button>
-                      </div>
-                    </div>
-                  )}
 
                   <div className="space-y-2 pt-3 border-t border-zinc-800">
                     <div className="flex items-center justify-between">
@@ -2611,6 +2772,192 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
         </div>
       )}
+
+      {/* Centered Portaled SRT Import Options Dialog */}
+      {pendingSrt &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="srt-import-dialog-title"
+            data-testid="srt-import-dialog"
+            onClick={() => setPendingSrt(null)}
+            className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="tc-pop-enter w-full max-w-md rounded-xl bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden"
+            >
+              <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 id="srt-import-dialog-title" className="text-sm font-semibold text-zinc-100">
+                    Import Subtitles (.SRT)
+                  </h2>
+                  <p className="text-xs text-zinc-400 truncate">{pendingSrt.fileName}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingSrt(null)}
+                  aria-label="Close SRT import dialog"
+                  className="w-7 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-4">
+                {/* Dynamic Cue Count & Bounds Summary */}
+                <div className="px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono-num text-blue-300">
+                    {pendingSrtAnalysis?.validCount ?? 0} cue
+                    {(pendingSrtAnalysis?.validCount ?? 0) === 1 ? '' : 's'} ready
+                  </span>
+                  {(pendingSrtAnalysis?.skippedCount ?? 0) > 0 && (
+                    <span className="text-[11px] font-mono-num text-amber-300">
+                      {pendingSrtAnalysis?.skippedCount} skipped (out of bounds)
+                    </span>
+                  )}
+                </div>
+
+                {/* Time Offset Control (supports negative & positive shifts) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="srt-offset-input" className="font-medium text-zinc-200">
+                      Time Offset (seconds)
+                    </label>
+                    <span className="font-mono-num text-blue-300">
+                      {srtOptions.offsetSec >= 0
+                        ? `+${srtOptions.offsetSec.toFixed(2)}s`
+                        : `${srtOptions.offsetSec.toFixed(2)}s`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSrtOptions((o) => ({
+                          ...o,
+                          offsetSec: Number((o.offsetSec - 0.5).toFixed(2)),
+                        }))
+                      }
+                      className="h-8 px-2.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      -0.5s
+                    </button>
+                    <input
+                      id="srt-offset-input"
+                      type="number"
+                      step={0.1}
+                      aria-label="SRT cue time offset seconds"
+                      value={srtOptions.offsetSec}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setSrtOptions((o) => ({
+                          ...o,
+                          offsetSec: Number.isFinite(val) ? val : 0,
+                        }));
+                      }}
+                      className="flex-1 h-8 rounded-md bg-zinc-950 border border-zinc-800 px-2.5 text-xs font-mono-num text-zinc-100 outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSrtOptions((o) => ({
+                          ...o,
+                          offsetSec: Number((o.offsetSec + 0.5).toFixed(2)),
+                        }))
+                      }
+                      className="h-8 px-2.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                    >
+                      +0.5s
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-zinc-400">
+                    Use negative values (e.g. -1.5) to shift cues earlier, or positive to shift later.
+                  </p>
+                </div>
+
+                {/* Import Options */}
+                <div className="space-y-2.5 pt-2 border-t border-zinc-800">
+                  <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={srtOptions.createCaptions}
+                      onChange={(e) =>
+                        setSrtOptions((o) => ({ ...o, createCaptions: e.target.checked }))
+                      }
+                      className="rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+                    />
+                    <span>Create caption clips on captions track</span>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={srtOptions.addMarkers}
+                      onChange={(e) =>
+                        setSrtOptions((o) => ({ ...o, addMarkers: e.target.checked }))
+                      }
+                      className="rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+                    />
+                    <span>Add a timeline marker at every cue start time</span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 text-xs text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={srtOptions.splitMainVideoClips}
+                      onChange={(e) =>
+                        setSrtOptions((o) => ({
+                          ...o,
+                          splitMainVideoClips: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+                    />
+                    <span>
+                      <span className="block">Split main-track video/image clips at cue boundaries</span>
+                      <span className="block text-[11px] text-zinc-400">
+                        Main track only · Never splits voiceover or audio clips
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="px-4 py-3 bg-zinc-950/70 border-t border-zinc-800 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-zinc-400">Single Ctrl+Z undoes everything</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingSrt(null)}
+                    className="h-8 px-3 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="srt-confirm-import-btn"
+                    disabled={
+                      (pendingSrtAnalysis?.validCount ?? 0) === 0 ||
+                      (!srtOptions.createCaptions &&
+                        !srtOptions.addMarkers &&
+                        !srtOptions.splitMainVideoClips)
+                    }
+                    onClick={() => {
+                      onImportSubtitles(pendingSrt.rawText, srtOptions);
+                      setPendingSrt(null);
+                    }}
+                    className="h-8 px-4 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Import Subtitles
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </aside>
   );
 });

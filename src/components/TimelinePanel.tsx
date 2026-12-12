@@ -201,6 +201,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const playheadDomRef = useRef<HTMLDivElement | null>(null);
   const scrubbingRef = useRef(false);
   const scrubRafRef = useRef<number>(0);
+  const lastClipDragMovedRef = useRef(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const moreDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -462,6 +463,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     let prevDeltaSec = 0;
     let rafId = 0;
     let didMove = false;
+    lastClipDragMovedRef.current = false;
 
     const snapTargets = collectSnapTargets(
       project.clips,
@@ -473,7 +475,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
     const applyMove = (evClientX: number, evClientY: number) => {
       const dx = evClientX - startX;
-      if (Math.abs(dx) > 1) didMove = true;
+      if (Math.abs(dx) > 2) {
+        didMove = true;
+        lastClipDragMovedRef.current = true;
+      }
       const deltaSec = dx / pixelsPerSecond;
       if (mode === 'move') {
         const candidateStart = Math.max(0, initialStart + deltaSec);
@@ -1455,6 +1460,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             e.stopPropagation();
                             if (!e.shiftKey && !e.metaKey && !e.ctrlKey) {
                               onSelectClip(clip.id, false);
+                              if (!lastClipDragMovedRef.current && clip.trackType === 'text' && clip.textStyle?.isSubtitle) {
+                                onSeek(clip.startTime);
+                              }
                             }
                           }}
                           style={{
@@ -1500,7 +1508,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
                           {/* Internal Timed Cue Segments for Unified Subtitle Clip */}
                           {clip.textStyle?.subtitleCues && clip.textStyle.subtitleCues.length > 0 && (
-                            <div className="absolute inset-x-0 bottom-1 top-5 pointer-events-none">
+                            <div className="absolute inset-x-0 bottom-0.5 top-4">
                               {clip.textStyle.subtitleCues.map((cue) => {
                                 const dur = Math.max(0.1, clip.duration);
                                 const leftPct = Math.max(0, Math.min(100, (cue.startTime / dur) * 100));
@@ -1508,16 +1516,26 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                   1,
                                   Math.min(100 - leftPct, ((cue.endTime - cue.startTime) / dur) * 100)
                                 );
+                                const cueSeekTime = Number((clip.startTime + cue.startTime).toFixed(3));
                                 return (
-                                  <div
+                                  <button
                                     key={cue.id}
+                                    type="button"
+                                    data-testid={`subtitle-cue-${cue.id}`}
+                                    title={`Seek to cue (${cueSeekTime.toFixed(2)}s): ${cue.text}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (lastClipDragMovedRef.current) return;
+                                      onSelectClip(clip.id, false);
+                                      onSeek(cueSeekTime);
+                                    }}
                                     style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                                    className="absolute top-0 bottom-0 border-l border-amber-300/35 bg-amber-400/10 px-1 flex items-center overflow-hidden"
+                                    className="pointer-events-auto cursor-pointer absolute top-0 bottom-0 border-l border-amber-300/45 bg-amber-400/12 hover:bg-amber-400/25 px-1 flex items-center text-left overflow-hidden transition-colors"
                                   >
-                                    <span className="text-[9px] text-amber-100/80 truncate leading-none">
+                                    <span className="text-[9px] text-amber-100/90 truncate leading-none">
                                       {cue.text}
                                     </span>
-                                  </div>
+                                  </button>
                                 );
                               })}
                             </div>

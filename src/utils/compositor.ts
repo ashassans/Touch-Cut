@@ -14,7 +14,12 @@ import type {
   TimelineClip,
   TimelineTrack,
 } from '../types/editor';
-import { computeAnchoredPivot } from './canvasGuides';
+import {
+  computeAnchoredPivot,
+  evaluateBoxSafeZoneOverlap,
+  type PlatformSafeZone,
+  type SafeZoneWarningItem,
+} from './canvasGuides';
 import {
   parseKeywordPunchTokens,
   segmentOrthographicClusters,
@@ -689,6 +694,44 @@ export function computeClipProjectedBounds(
     heightNorm: effScale,
     rotation: tr.rotation,
   };
+}
+
+/**
+ * Checks visible text & caption clips at `timelineTime` against the active platform
+ * safe zone and returns warnings for any text sitting mostly (>=50%) inside shaded UI areas.
+ */
+export function computeTextClipsSafeZoneWarnings(
+  clips: TimelineClip[],
+  tracks: TimelineTrack[],
+  timelineTime: number,
+  canvasW: number,
+  canvasH: number,
+  platformSafeZone: PlatformSafeZone
+): SafeZoneWarningItem[] {
+  if (platformSafeZone === 'off') return [];
+  const active = getActiveClipsAtTime(clips, tracks, timelineTime);
+  const warnings: SafeZoneWarningItem[] = [];
+
+  for (const clip of active) {
+    if (clip.trackType !== 'text' || !clip.textStyle) continue;
+    const bounds = computeClipProjectedBounds(clip, canvasW, canvasH, timelineTime);
+    const evalRes = evaluateBoxSafeZoneOverlap(bounds, platformSafeZone);
+    if (evalRes.isMostlyBlocked) {
+      const activeCue = resolveSubtitleCueAtTime(
+        clip.textStyle,
+        Math.max(0, timelineTime - clip.startTime)
+      );
+      const rawName = activeCue?.text || clip.textStyle.text || clip.name;
+      warnings.push({
+        clipId: clip.id,
+        clipName: rawName.replace(/\n/g, ' ').trim().slice(0, 24) || clip.name,
+        overlapFraction: evalRes.overlapFraction,
+        zones: evalRes.zones,
+      });
+    }
+  }
+
+  return warnings;
 }
 
 function drawVisualFit(

@@ -65,14 +65,37 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
   const [silMinSec, setSilMinSec] = useState(DEFAULT_SILENCE_OPTIONS.minSilenceSec);
   const [silPaddingSec, setSilPaddingSec] = useState(DEFAULT_SILENCE_OPTIONS.paddingSec);
   const [silRippleClose, setSilRippleClose] = useState(DEFAULT_SILENCE_OPTIONS.rippleClose);
+  const [silPreviewBusy, setSilPreviewBusy] = useState(false);
   const [silBusy, setSilBusy] = useState(false);
+  const [hasPreviewed, setHasPreviewed] = useState(false);
   const [cutPreview, setCutPreview] = useState<SilenceCutSummary | null>(null);
 
-  useEffect(() => {
-    if (!onPreviewSilences || !clip.mediaId) {
+  const runSilencePreview = async () => {
+    if (!onPreviewSilences || !clip.mediaId) return;
+    setSilPreviewBusy(true);
+    try {
+      const res = await onPreviewSilences(clip.id, {
+        thresholdDb: silThresholdDb,
+        minSilenceSec: silMinSec,
+        paddingSec: silPaddingSec,
+        rippleClose: silRippleClose,
+      });
+      setCutPreview(res);
+      setHasPreviewed(true);
+    } catch {
       setCutPreview(null);
-      return;
+    } finally {
+      setSilPreviewBusy(false);
     }
+  };
+
+  useEffect(() => {
+    setHasPreviewed(false);
+    setCutPreview(null);
+  }, [clip.id]);
+
+  useEffect(() => {
+    if (!hasPreviewed || !onPreviewSilences || !clip.mediaId) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
@@ -86,12 +109,13 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
       } catch {
         if (!cancelled) setCutPreview(null);
       }
-    }, 80);
+    }, 90);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
   }, [
+    hasPreviewed,
     clip.id,
     clip.mediaId,
     clip.duration,
@@ -208,9 +232,9 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
         )}
 
         {onRemoveSilences && clip.mediaId && (
-          <div className="pt-2.5 border-t border-zinc-800/80 space-y-2">
+          <div className="pt-2.5 border-t border-zinc-800/80 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-zinc-200">Auto Remove Silence</span>
+              <span className="text-[11px] font-medium text-zinc-200">Silence Remover</span>
               <span className="text-[10px] font-mono-num text-zinc-400">
                 {silThresholdDb} dB · {silMinSec.toFixed(2)}s
               </span>
@@ -221,21 +245,21 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                 <input
                   type="range"
                   aria-label="Silence threshold dB"
-                  min={-50}
-                  max={-18}
-                  step={2}
+                  min={-60}
+                  max={-12}
+                  step={1}
                   value={silThresholdDb}
                   onChange={(e) => setSilThresholdDb(Number(e.target.value))}
                   className="w-full tc-range"
                 />
               </div>
               <div className="space-y-0.5">
-                <span className="text-[10px] text-zinc-400 block">Min Pause</span>
+                <span className="text-[10px] text-zinc-400 block">Min Silence</span>
                 <input
                   type="range"
                   aria-label="Minimum silence duration"
-                  min={0.25}
-                  max={1.5}
+                  min={0.15}
+                  max={2.0}
                   step={0.05}
                   value={silMinSec}
                   onChange={(e) => setSilMinSec(Number(e.target.value))}
@@ -250,7 +274,7 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                 <input
                   type="range"
                   aria-label="Speech padding seconds"
-                  min={0.02}
+                  min={0.0}
                   max={0.35}
                   step={0.01}
                   value={silPaddingSec}
@@ -259,21 +283,23 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                 />
               </div>
             </div>
+
             {cutPreview && (
               <div
                 data-testid="silence-cut-preview"
-                className="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 flex items-center justify-between"
+                className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 flex items-center justify-between gap-2"
               >
                 <span>
                   {cutPreview.pauseCount > 0
-                    ? `Preview: ${cutPreview.pauseCount} pauses · -${cutPreview.cutSec.toFixed(2)}s cut`
-                    : 'Preview: No silence pauses matched'}
+                    ? `${cutPreview.pauseCount} silent part${cutPreview.pauseCount === 1 ? '' : 's'} · ${cutPreview.cutSec.toFixed(2)}s to remove`
+                    : 'No silent parts found at current settings'}
                 </span>
                 {cutPreview.cutPct > 0 && (
-                  <span className="text-blue-400 font-semibold">-{cutPreview.cutPct}%</span>
+                  <span className="text-red-400 font-semibold shrink-0">-{cutPreview.cutPct}%</span>
                 )}
               </div>
             )}
+
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -291,27 +317,43 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                 </span>
                 <span>{silRippleClose ? 'Ripple All Tracks' : 'Keep Timing'}</span>
               </button>
-              <button
-                type="button"
-                disabled={silBusy}
-                onClick={async () => {
-                  setSilBusy(true);
-                  try {
-                    await onRemoveSilences(clip.id, {
-                      thresholdDb: silThresholdDb,
-                      minSilenceSec: silMinSec,
-                      paddingSec: silPaddingSec,
-                      rippleClose: silRippleClose,
-                    });
-                  } finally {
-                    setSilBusy(false);
-                  }
-                }}
-                className="h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-[10px] font-medium text-blue-400 flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <Scissors className="w-3 h-3" />
-                <span>{silBusy ? 'Scanning...' : 'Remove Silences'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onPreviewSilences && (
+                  <button
+                    type="button"
+                    data-testid="silence-preview-btn"
+                    disabled={silPreviewBusy}
+                    onClick={() => void runSilencePreview()}
+                    className="h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-zinc-700 text-[10px] font-medium text-zinc-100 cursor-pointer transition-colors"
+                  >
+                    {silPreviewBusy ? 'Analyzing...' : 'Preview'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="silence-apply-btn"
+                  disabled={silBusy}
+                  onClick={async () => {
+                    setSilBusy(true);
+                    try {
+                      await onRemoveSilences(clip.id, {
+                        thresholdDb: silThresholdDb,
+                        minSilenceSec: silMinSec,
+                        paddingSec: silPaddingSec,
+                        rippleClose: silRippleClose,
+                      });
+                      setHasPreviewed(false);
+                      setCutPreview(null);
+                    } finally {
+                      setSilBusy(false);
+                    }
+                  }}
+                  className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-[10px] font-semibold text-white flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Scissors className="w-3 h-3" />
+                  <span>{silBusy ? 'Applying...' : 'Apply'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -362,14 +404,43 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
           </button>
         </div>
 
-        <div className="h-10 rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 flex items-center gap-[1.5px]">
-          {waveform.map((amp, i) => (
+        <div
+          data-testid="inspector-audio-waveform"
+          className="relative h-10 rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1.5 flex items-center gap-[1.5px] overflow-hidden"
+        >
+          {cutPreview?.removedClipNormSegments.map((seg, sIdx) => (
             <div
-              key={i}
-              className={`flex-1 rounded-[1px] ${clip.muted ? 'bg-zinc-700' : 'bg-blue-400/85'}`}
-              style={{ height: `${Math.max(12, Math.min(100, Math.round(amp * 100)))}%` }}
+              key={sIdx}
+              data-testid="waveform-silence-highlight"
+              aria-hidden="true"
+              style={{
+                left: `${seg.startNorm * 100}%`,
+                width: `${Math.max(1, (seg.endNorm - seg.startNorm) * 100)}%`,
+              }}
+              className="pointer-events-none absolute top-0 bottom-0 bg-red-500/25 border-x border-red-400/55"
             />
           ))}
+          {waveform.map((amp, i) => {
+            const barStart = i / Math.max(1, waveform.length);
+            const barEnd = (i + 1) / Math.max(1, waveform.length);
+            const isInSilence =
+              cutPreview?.removedClipNormSegments.some(
+                (seg) => barEnd > seg.startNorm && barStart < seg.endNorm
+              ) ?? false;
+            return (
+              <div
+                key={i}
+                className={`relative z-[1] flex-1 rounded-[1px] ${
+                  clip.muted
+                    ? 'bg-zinc-700'
+                    : isInSilence
+                      ? 'bg-red-400'
+                      : 'bg-blue-400/85'
+                }`}
+                style={{ height: `${Math.max(12, Math.min(100, Math.round(amp * 100)))}%` }}
+              />
+            );
+          })}
         </div>
       </div>
 

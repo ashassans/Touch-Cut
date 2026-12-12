@@ -13,8 +13,8 @@ export interface TimeSegment {
 }
 
 export const DEFAULT_SILENCE_OPTIONS: SilenceRemovalOptions = {
-  thresholdDb: -34,
-  minSilenceSec: 0.45,
+  thresholdDb: -40,
+  minSilenceSec: 0.35,
   paddingSec: 0.08,
   rippleClose: true,
 };
@@ -106,7 +106,7 @@ export function detectActiveSpeechSegmentsFromWaveform(
   const thresholdDb = opts.thresholdDb ?? DEFAULT_SILENCE_OPTIONS.thresholdDb;
   const minSilenceSec = opts.minSilenceSec ?? DEFAULT_SILENCE_OPTIONS.minSilenceSec;
   const paddingSec = opts.paddingSec ?? DEFAULT_SILENCE_OPTIONS.paddingSec;
-  const thresholdLinear = Math.max(0.03, Math.pow(10, thresholdDb / 20) * 1.4);
+  const thresholdLinear = Math.max(0.015, Math.pow(10, thresholdDb / 20) * 1.4);
 
   const binDur = durationSec / waveform.length;
   const raw: TimeSegment[] = [];
@@ -190,6 +190,8 @@ export interface SilenceCutSummary {
   keptSec: number;
   cutSec: number;
   cutPct: number;
+  removedIntervals: TimeSegment[];
+  removedClipNormSegments: Array<{ startNorm: number; endNorm: number }>;
 }
 
 /**
@@ -217,6 +219,8 @@ export function analyzeSilenceCutSummary(
       keptSec: clip.duration,
       cutSec: 0,
       cutPct: 0,
+      removedIntervals: [],
+      removedClipNormSegments: [],
     };
   }
 
@@ -224,12 +228,23 @@ export function analyzeSilenceCutSummary(
   const cutSec = Math.max(0, Number((clip.duration - keptSec).toFixed(2)));
   const gaps = computeRemovedTimelineIntervals(clip, clipped);
   const cutPct = clip.duration > 0 ? Math.min(99, Math.round((cutSec / clip.duration) * 100)) : 0;
+  const clipDur = Math.max(0.01, clip.duration);
+  const removedClipNormSegments = gaps.map((gap) => {
+    const startNorm = Math.max(0, Math.min(1, (gap.start - clip.startTime) / clipDur));
+    const endNorm = Math.max(startNorm, Math.min(1, (gap.end - clip.startTime) / clipDur));
+    return {
+      startNorm: Number(startNorm.toFixed(4)),
+      endNorm: Number(endNorm.toFixed(4)),
+    };
+  });
 
   return {
     pauseCount: gaps.length,
     keptSec: Number(keptSec.toFixed(2)),
     cutSec,
     cutPct,
+    removedIntervals: gaps,
+    removedClipNormSegments,
   };
 }
 
@@ -385,8 +400,6 @@ export function rippleRemoveSilenceAcrossAllTracks(
 
       let nextTextStyle = clip.textStyle ? structuredClone(clip.textStyle) : undefined;
       if (nextTextStyle?.subtitleCues && nextTextStyle.subtitleCues.length > 0) {
-        const pieceLocalMin = piece.start - cStart;
-        const pieceLocalMax = piece.end - cStart;
         const remappedCues = nextTextStyle.subtitleCues
           .map((cue) => {
             const absStart = Math.max(piece.start, cStart + cue.startTime);
@@ -396,9 +409,6 @@ export function rippleRemoveSilenceAcrossAllTracks(
             const shiftedAbsEnd = shiftTimeAcrossRemovedIntervals(absEnd, removedIntervals);
             const localStart = Math.max(0, Number((shiftedAbsStart - newStart).toFixed(3)));
             const localEnd = Math.max(localStart + 0.08, Number((shiftedAbsEnd - newStart).toFixed(3)));
-            if (absStart > piece.start + pieceLocalMax || absEnd < piece.start - pieceLocalMin) {
-              return null;
-            }
             return {
               ...cue,
               startTime: localStart,
@@ -408,6 +418,7 @@ export function rippleRemoveSilenceAcrossAllTracks(
           .filter((cue): cue is NonNullable<typeof cue> => Boolean(cue));
         nextTextStyle = {
           ...nextTextStyle,
+          text: remappedCues[0]?.text ?? nextTextStyle.text,
           subtitleCues: remappedCues,
         };
       }

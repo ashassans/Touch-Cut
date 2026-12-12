@@ -5,6 +5,7 @@ import {
   buildSubtitleCuesFromScript,
   cuesToSingleSubtitleClip,
   cuesToSubtitleClips,
+  DEFAULT_SRT_IMPORT_OPTIONS,
   distributeWordTimingsForText,
   exportClipsToSrt,
   parseSrtOrVtt,
@@ -95,6 +96,11 @@ test('distributeWordTimingsForText spans full duration monotonically', () => {
 });
 
 test('buildSrtImportBatch shifts offset, adds markers, splits ONLY main video clips, and preserves voiceover', () => {
+  assert.equal(DEFAULT_SRT_IMPORT_OPTIONS.createCaptions, true);
+  assert.equal(DEFAULT_SRT_IMPORT_OPTIONS.addMarkers, true);
+  assert.equal(DEFAULT_SRT_IMPORT_OPTIONS.splitMainVideoClips, false);
+  assert.equal(DEFAULT_SRT_IMPORT_OPTIONS.offsetSec, 0);
+
   const tracks = createDefaultTracks();
   const mainTrack = tracks.find((t) => t.type === 'main')!;
   const audioTrack = tracks.find((t) => t.type === 'audio')!;
@@ -163,7 +169,11 @@ test('buildSrtImportBatch shifts offset, adds markers, splits ONLY main video cl
 
 2
 00:00:04,500 --> 00:00:07,000
-দ্বিতীয় লাইন`;
+দ্বিতীয় লাইন
+
+3
+00:00:12,000 --> 00:00:14,000
+Outside timeline cue`;
 
   const shifted = shiftSubtitleCues(parseSrtOrVtt(srt), 0.5);
   assert.equal(shifted[0].startTime, 2.0);
@@ -176,7 +186,9 @@ test('buildSrtImportBatch shifts offset, adds markers, splits ONLY main video cl
     offsetSec: 0.5,
   });
 
+  // Cue 3 starts at 12.5s > timeline 10s so it must be skipped automatically
   assert.equal(batch.cueCount, 2);
+  assert.equal(batch.skippedCount, 1);
   assert.equal(batch.addedMarkersCount, 2);
   assert.equal(batch.splitClipsCount, 4);
   assert.ok(batch.createdSubClipId);
@@ -193,3 +205,4 @@ test('buildSrtImportBatch shifts offset, adds markers, splits ONLY main video cl
   assert.equal(batch.nextProject.markers?.[0].time, 2.0);
   assert.equal(batch.nextProject.markers?.[1].time, 5.0);
 });
+
