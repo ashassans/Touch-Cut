@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  analyzeSilenceCutSummary,
   detectActiveSpeechSegmentsFromPcm,
+  rippleRemoveSilenceAcrossAllTracks,
+  shiftTimeAcrossRemovedIntervals,
   splitClipKeepActiveSegments,
 } from './silenceRemoval';
 import { createDefaultAdjustments, createDefaultTransform } from './timeline';
@@ -75,4 +78,81 @@ test('splitClipKeepActiveSegments creates gap-closed split clips preserving trim
   assert.equal(result[1].startTime, 1.8);
   assert.equal(result[1].trimStart, 2.4);
   assert.equal(result[1].duration, 1.2);
+});
+
+test('analyzeSilenceCutSummary and rippleRemoveSilenceAcrossAllTracks keep video, BGM, and markers synced', () => {
+  const vo: TimelineClip = {
+    id: 'vo-main',
+    trackId: 't-aud-1',
+    trackType: 'audio',
+    name: 'VO',
+    startTime: 0,
+    duration: 5,
+    trimStart: 0,
+    sourceDuration: 5,
+    speed: 1,
+    volume: 1,
+    muted: false,
+    fadeIn: 0,
+    fadeOut: 0,
+    transitionIn: 'none',
+    transitionDuration: 0,
+    filter: 'none',
+    adjustments: createDefaultAdjustments(),
+    transform: createDefaultTransform(),
+  };
+
+  const video: TimelineClip = {
+    ...vo,
+    id: 'vid-main',
+    trackId: 't-main-1',
+    trackType: 'main',
+    name: 'A-Roll',
+  };
+
+  const bgm: TimelineClip = {
+    ...vo,
+    id: 'bgm-bed',
+    trackId: 't-aud-2',
+    trackType: 'audio',
+    name: 'BGM',
+  };
+
+  // Active speech at [0, 1.5] and [3.0, 5.0] -> silent pause [1.5, 3.0] = 1.5s cut
+  const active = [
+    { start: 0, end: 1.5 },
+    { start: 3.0, end: 5.0 },
+  ];
+
+  const summary = analyzeSilenceCutSummary(vo, active);
+  assert.equal(summary.pauseCount, 1);
+  assert.equal(summary.keptSec, 3.5);
+  assert.equal(summary.cutSec, 1.5);
+
+  let seq = 0;
+  const res = rippleRemoveSilenceAcrossAllTracks(
+    [video, vo, bgm],
+    'vo-main',
+    active,
+    true,
+    (p) => `${p}-${++seq}`
+  );
+
+  assert.equal(res.removedIntervals.length, 1);
+  const voOut = res.clips.filter((c) => c.name === 'VO');
+  const vidOut = res.clips.filter((c) => c.name === 'A-Roll');
+  const bgmOut = res.clips.filter((c) => c.name === 'BGM');
+
+  assert.equal(voOut.length, 2);
+  assert.equal(vidOut.length, 2);
+  assert.equal(bgmOut.length, 2);
+
+  // All second segments must start together at 1.5s and end at 3.5s
+  assert.equal(voOut[1].startTime, 1.5);
+  assert.equal(vidOut[1].startTime, 1.5);
+  assert.equal(bgmOut[1].startTime, 1.5);
+  assert.equal(vidOut[1].trimStart, 3.0);
+
+  // Marker at 4.0s shifts back by 1.5s -> 2.5s
+  assert.equal(shiftTimeAcrossRemovedIntervals(4.0, res.removedIntervals), 2.5);
 });

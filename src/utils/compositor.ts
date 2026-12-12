@@ -15,6 +15,12 @@ import type {
   TimelineTrack,
 } from '../types/editor';
 import { computeAnchoredPivot } from './canvasGuides';
+import {
+  parseKeywordPunchTokens,
+  segmentOrthographicClusters,
+  segmentWaveTokens,
+  stripKeywordMarkers,
+} from './banglaText';
 import { applyChromaKeyToPixels } from './chromaKey';
 import { applyAdvancedGradingToPixels, hasAdvancedColorGrading } from './colorGrading';
 import {
@@ -652,10 +658,14 @@ export function computeClipProjectedBounds(
 
   if (clip.trackType === 'text' && clip.textStyle) {
     const activeCue = resolveSubtitleCueAtTime(clip.textStyle, elapsed);
-    const displayText =
+    const rawDisplayText =
       clip.textStyle.subtitleCues && clip.textStyle.subtitleCues.length > 0
         ? (activeCue?.text || clip.textStyle.subtitleCues[0]?.text || clip.textStyle.text || 'Subtitle')
         : (clip.textStyle.text || 'Tap to edit text');
+    const displayText =
+      clip.textStyle.animation === 'keyword-punch'
+        ? stripKeywordMarkers(rawDisplayText)
+        : rawDisplayText;
     const lines = displayText.split('\n');
     const longest = lines.reduce((m, l) => Math.max(m, l.length), 4);
     const fontScale = Math.min(canvasW, canvasH) / 720;
@@ -2440,6 +2450,22 @@ function drawTextOverlay(
       const overshoot = p < 0.7 ? (p / 0.7) * 1.14 : 1.14 - ((p - 0.7) / 0.3) * 0.14;
       animScale = Math.max(0.45, overshoot);
       animAlpha = Math.min(1, p * 2.4);
+    } else if (style.animation === 'slam-shake') {
+      const slamDur = 0.22;
+      const shakeDur = 0.34;
+      if (cueElapsed < slamDur) {
+        const p = Math.min(1, cueElapsed / slamDur);
+        const ease = 1 - Math.pow(1 - p, 3);
+        animScale = 1.92 - 0.94 * ease;
+        animAlpha = Math.min(1, 0.25 + p * 1.5);
+      } else if (cueElapsed < slamDur + shakeDur) {
+        const sp = (cueElapsed - slamDur) / shakeDur;
+        const decay = Math.pow(1 - sp, 2.2);
+        const scaleFactor = Math.min(w, h) / 720;
+        animOffsetX = Math.sin(sp * Math.PI * 8) * 11 * decay * scaleFactor;
+        animOffsetY = Math.cos(sp * Math.PI * 7) * 7 * decay * scaleFactor;
+        animScale = 1 + 0.04 * decay * Math.cos(sp * Math.PI * 3);
+      }
     } else if (style.animation === 'neon-flicker') {
       neonGlow = true;
       if (cueElapsed < 0.45) {
@@ -2463,9 +2489,10 @@ function drawTextOverlay(
         animOffsetY = Math.cos(cueElapsed * 95) * 2;
       }
     } else if (style.animation === 'typewriter') {
+      const clusters = segmentOrthographicClusters(visibleText);
       const charWindow = Math.min(1, cueElapsed / Math.min(cueDuration * 0.7, 1.5));
-      const count = Math.max(1, Math.floor(visibleText.length * charWindow));
-      visibleText = visibleText.slice(0, count);
+      const count = Math.max(1, Math.floor(clusters.length * charWindow));
+      visibleText = clusters.slice(0, count).join('');
     }
   } else if (style.animation === 'neon-flicker') {
     neonGlow = true;
@@ -2474,20 +2501,35 @@ function drawTextOverlay(
   const tr = evaluateClipTransformAtTime(clip, elapsed);
   const fontScale = Math.min(w, h) / 720;
   const pxSize = Math.max(16, Math.round(style.fontSize * fontScale));
+  const baseFontFamily = `"${style.fontFamily}", "Noto Sans Bengali", "Baloo Da 2", "Plus Jakarta Sans", sans-serif`;
+  const buildFont = (weight: number, sizePx: number) => `${weight} ${sizePx}px ${baseFontFamily}`;
 
   ctx.save();
-  ctx.font = `700 ${pxSize}px "${style.fontFamily}", "Plus Jakarta Sans", sans-serif`;
+  ctx.font = buildFont(700, pxSize);
   ctx.textAlign = style.align;
   ctx.textBaseline = 'middle';
 
   const lines = visibleText.split('\n');
-  const lineHeight = pxSize * 1.24;
+  const isKeywordPunch = style.animation === 'keyword-punch';
+  const keywordSizePx = Math.round(pxSize * 1.28);
+  const lineHeight = isKeywordPunch ? Math.round(pxSize * 1.38) : pxSize * 1.24;
   const totalH = lines.length * lineHeight;
 
   let maxLineW = 40;
   for (const line of lines) {
-    const m = ctx.measureText(line || ' ');
-    if (m.width > maxLineW) maxLineW = m.width;
+    if (isKeywordPunch) {
+      const segs = parseKeywordPunchTokens(line);
+      let lw = 0;
+      for (const seg of segs) {
+        ctx.font = seg.isKeyword ? buildFont(800, keywordSizePx) : buildFont(700, pxSize);
+        lw += ctx.measureText(seg.text).width;
+      }
+      ctx.font = buildFont(700, pxSize);
+      if (lw > maxLineW) maxLineW = lw;
+    } else {
+      const m = ctx.measureText(line || ' ');
+      if (m.width > maxLineW) maxLineW = m.width;
+    }
   }
 
   const padX = pxSize * 0.42;
@@ -2566,15 +2608,17 @@ function drawTextOverlay(
       ? Math.max(0, Math.min(1, cueElapsed / Math.max(0.5, cueDuration * 0.85)))
       : 0;
 
-  if (style.wordHighlightEnabled && visibleText.trim().length > 0) {
+  if (style.wordHighlightEnabled && visibleText.trim().length > 0 && !isKeywordPunch && style.animation !== 'word-pop') {
+    const cleanTextForWords = stripKeywordMarkers(visibleText);
+    const cleanLines = cleanTextForWords.split('\n');
     const cueWordsSource = activeCue ? activeCue.words : style.words;
     const baseWords =
       cueWordsSource && cueWordsSource.length > 0
         ? cueWordsSource
-        : distributeWordTimingsForText(visibleText, cueDuration);
+        : distributeWordTimingsForText(cleanTextForWords, cueDuration);
 
     let globalWordIdx = 0;
-    lines.forEach((line, idx) => {
+    cleanLines.forEach((line, idx) => {
       const ly = -totalH / 2 + lineHeight * (idx + 0.5);
       const tokens = line.trim().split(/\s+/).filter(Boolean);
       const spaceW = ctx.measureText(' ').width;
@@ -2634,18 +2678,175 @@ function drawTextOverlay(
       }
       ctx.textAlign = savedAlign;
     });
+  } else if (style.animation === 'word-pop') {
+    const cleanLines = lines.map((l) => stripKeywordMarkers(l));
+    const allWordTokens = cleanLines.flatMap((l) => l.trim().split(/\s+/).filter(Boolean));
+    const totalWords = Math.max(1, allWordTokens.length);
+    const staggerStep = Math.min(0.28, (cueDuration * 0.72) / totalWords);
+    const popWindow = 0.22;
+
+    let runningWordIdx = 0;
+    cleanLines.forEach((line, idx) => {
+      const ly = -totalH / 2 + lineHeight * (idx + 0.5);
+      const tokens = line.trim().split(/\s+/).filter(Boolean);
+      const spaceW = ctx.measureText(' ').width;
+      const wordWidths = tokens.map((tok) => ctx.measureText(tok).width);
+      const totalLineW =
+        wordWidths.reduce((a, b) => a + b, 0) + Math.max(0, tokens.length - 1) * spaceW;
+
+      let cursorX =
+        style.align === 'left'
+          ? 0
+          : style.align === 'right'
+            ? -totalLineW
+            : -totalLineW / 2;
+      const savedAlign = ctx.textAlign;
+      ctx.textAlign = 'left';
+
+      for (let wIdx = 0; wIdx < tokens.length; wIdx++) {
+        const tok = tokens[wIdx];
+        const ww = wordWidths[wIdx];
+        const wordOrder = runningWordIdx++;
+        const wordAppearAt = wordOrder * staggerStep;
+        const wordElapsed = cueElapsed - wordAppearAt;
+
+        if (skipZeroIntroInPreview || wordElapsed >= 0) {
+          let wScale = 1;
+          let wAlpha = 1;
+          if (!skipZeroIntroInPreview && wordElapsed < popWindow) {
+            const p = Math.max(0, Math.min(1, wordElapsed / popWindow));
+            wScale = p < 0.68 ? 0.42 + (p / 0.68) * 0.74 : 1.16 - ((p - 0.68) / 0.32) * 0.16;
+            wAlpha = Math.min(1, p * 2.4);
+          }
+
+          ctx.save();
+          ctx.globalAlpha *= wAlpha;
+          ctx.translate(cursorX + ww / 2, ly);
+          ctx.scale(wScale, wScale);
+          if (style.strokeWidth > 0) {
+            clearShadow();
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = style.strokeWidth * fontScale * 2;
+            ctx.strokeStyle = style.strokeColor || '#000000';
+            ctx.strokeText(tok, -ww / 2, 0);
+          }
+          applyShadow();
+          ctx.fillStyle = textFillStyle;
+          ctx.fillText(tok, -ww / 2, 0);
+          clearShadow();
+          ctx.restore();
+        }
+        cursorX += ww + spaceW;
+      }
+      ctx.textAlign = savedAlign;
+    });
+  } else if (isKeywordPunch) {
+    const accentColor = style.wordHighlightColor || '#FACC15';
+    const punchProgress = skipZeroIntroInPreview ? 1 : Math.min(1, cueElapsed / 0.32);
+    const punchScale =
+      skipZeroIntroInPreview || punchProgress >= 1
+        ? 1
+        : 1.24 - 0.24 * (1 - Math.pow(1 - punchProgress, 3));
+
+    lines.forEach((line, idx) => {
+      const ly = -totalH / 2 + lineHeight * (idx + 0.5);
+      const segments = parseKeywordPunchTokens(line);
+      const widths = segments.map((seg) => {
+        ctx.font = seg.isKeyword ? buildFont(800, keywordSizePx) : buildFont(700, pxSize);
+        return ctx.measureText(seg.text).width;
+      });
+      const totalLineW = widths.reduce((a, b) => a + b, 0);
+
+      let cursorX =
+        style.align === 'left'
+          ? 0
+          : style.align === 'right'
+            ? -totalLineW
+            : -totalLineW / 2;
+      const savedAlign = ctx.textAlign;
+      ctx.textAlign = 'left';
+
+      for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+        const seg = segments[sIdx];
+        const sw = widths[sIdx];
+        ctx.save();
+        ctx.font = seg.isKeyword ? buildFont(800, keywordSizePx) : buildFont(700, pxSize);
+        if (seg.isKeyword) {
+          ctx.translate(cursorX + sw / 2, ly);
+          ctx.scale(punchScale, punchScale);
+          ctx.translate(-(cursorX + sw / 2), -ly);
+        }
+        if (style.strokeWidth > 0) {
+          clearShadow();
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = style.strokeWidth * fontScale * (seg.isKeyword ? 2.2 : 2);
+          ctx.strokeStyle = style.strokeColor || '#000000';
+          ctx.strokeText(seg.text, cursorX, ly);
+        }
+        applyShadow();
+        ctx.fillStyle = seg.isKeyword ? accentColor : textFillStyle;
+        ctx.fillText(seg.text, cursorX, ly);
+        clearShadow();
+        ctx.restore();
+        cursorX += sw;
+      }
+
+      ctx.font = buildFont(700, pxSize);
+      ctx.textAlign = savedAlign;
+    });
   } else {
     lines.forEach((line, idx) => {
       const ly = -totalH / 2 + lineHeight * (idx + 0.5);
 
+      if (style.animation === 'line-reveal') {
+        const lineStart = idx * 0.16;
+        const lineDur = 0.36;
+        const lineP = skipZeroIntroInPreview
+          ? 1
+          : Math.max(0, Math.min(1, (cueElapsed - lineStart) / lineDur));
+        const eased = 1 - Math.pow(1 - lineP, 3);
+        if (eased <= 0.001) return;
+
+        const lineW = ctx.measureText(line || ' ').width;
+        const lineStartX =
+          style.align === 'left' ? 0 : style.align === 'right' ? -lineW : -lineW / 2;
+        const riseY = (1 - eased) * (pxSize * 0.28);
+
+        ctx.save();
+        ctx.globalAlpha *= Math.min(1, eased * 1.4);
+        ctx.beginPath();
+        ctx.rect(
+          lineStartX - 10,
+          ly - lineHeight * 0.65,
+          (lineW + 20) * eased,
+          lineHeight * 1.3
+        );
+        ctx.clip();
+
+        if (style.strokeWidth > 0) {
+          clearShadow();
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = style.strokeWidth * fontScale * 2;
+          ctx.strokeStyle = style.strokeColor || '#000000';
+          ctx.strokeText(line, 0, ly + riseY);
+        }
+        applyShadow();
+        ctx.fillStyle = textFillStyle;
+        ctx.fillText(line, 0, ly + riseY);
+        clearShadow();
+        ctx.restore();
+        return;
+      }
+
       if (style.animation === 'wave' && line.length > 0) {
-        // Draw per-character subtle vertical wave
+        // Use orthographic clusters for Latin or whole words for Bengali so conjuncts never split
+        const units = segmentWaveTokens(line);
         const totalLineW = ctx.measureText(line).width;
         let cursorX = style.align === 'left' ? 0 : style.align === 'right' ? -totalLineW : -totalLineW / 2;
         const savedAlign = ctx.textAlign;
         ctx.textAlign = 'left';
-        for (let cIdx = 0; cIdx < line.length; cIdx++) {
-          const ch = line[cIdx];
+        for (let cIdx = 0; cIdx < units.length; cIdx++) {
+          const ch = units[cIdx];
           const chW = ctx.measureText(ch).width;
           const wy = ly + Math.sin(elapsed * 7 + cIdx * 0.55) * (pxSize * 0.14);
           if (style.strokeWidth > 0) {

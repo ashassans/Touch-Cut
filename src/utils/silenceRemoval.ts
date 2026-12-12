@@ -184,3 +184,256 @@ export function splitClipKeepActiveSegments(
     };
   });
 }
+
+export interface SilenceCutSummary {
+  pauseCount: number;
+  keptSec: number;
+  cutSec: number;
+  cutPct: number;
+}
+
+/**
+ * Computes a preview summary of how many silent pauses & seconds will be cut
+ * for a given clip window without mutating the timeline.
+ */
+export function analyzeSilenceCutSummary(
+  clip: TimelineClip,
+  activeSourceSegments: TimeSegment[]
+): SilenceCutSummary {
+  const speed = Math.max(0.25, clip.speed || 1);
+  const srcWinStart = clip.trimStart;
+  const srcWinEnd = clip.trimStart + clip.duration * speed;
+
+  const clipped = activeSourceSegments
+    .map((seg) => ({
+      start: Math.max(srcWinStart, seg.start),
+      end: Math.min(srcWinEnd, seg.end),
+    }))
+    .filter((seg) => (seg.end - seg.start) / speed >= 0.2);
+
+  if (clipped.length === 0) {
+    return {
+      pauseCount: 0,
+      keptSec: clip.duration,
+      cutSec: 0,
+      cutPct: 0,
+    };
+  }
+
+  const keptSec = clipped.reduce((acc, s) => acc + (s.end - s.start) / speed, 0);
+  const cutSec = Math.max(0, Number((clip.duration - keptSec).toFixed(2)));
+  const gaps = computeRemovedTimelineIntervals(clip, clipped);
+  const cutPct = clip.duration > 0 ? Math.min(99, Math.round((cutSec / clip.duration) * 100)) : 0;
+
+  return {
+    pauseCount: gaps.length,
+    keptSec: Number(keptSec.toFixed(2)),
+    cutSec,
+    cutPct,
+  };
+}
+
+/**
+ * Maps kept source segments of `clip` to the silent timeline intervals [start, end]
+ * that are being excised.
+ */
+export function computeRemovedTimelineIntervals(
+  clip: TimelineClip,
+  clippedSourceSegments: TimeSegment[]
+): TimeSegment[] {
+  const speed = Math.max(0.25, clip.speed || 1);
+  const clipStart = clip.startTime;
+  const clipEnd = clip.startTime + clip.duration;
+  const gaps: TimeSegment[] = [];
+  let cursor = clipStart;
+
+  for (const seg of clippedSourceSegments) {
+    const tStart = clipStart + (seg.start - clip.trimStart) / speed;
+    const tEnd = clipStart + (seg.end - clip.trimStart) / speed;
+    if (tStart - cursor >= 0.04) {
+      gaps.push({
+        start: Number(cursor.toFixed(3)),
+        end: Number(tStart.toFixed(3)),
+      });
+    }
+    cursor = Math.max(cursor, tEnd);
+  }
+  if (clipEnd - cursor >= 0.04) {
+    gaps.push({
+      start: Number(cursor.toFixed(3)),
+      end: Number(clipEnd.toFixed(3)),
+    });
+  }
+  return gaps;
+}
+
+export function shiftTimeAcrossRemovedIntervals(
+  time: number,
+  removedIntervals: TimeSegment[]
+): number {
+  let removedBefore = 0;
+  for (const gap of removedIntervals) {
+    if (time <= gap.start) break;
+    removedBefore += Math.min(time, gap.end) - gap.start;
+  }
+  return Math.max(0, Number((time - removedBefore).toFixed(3)));
+}
+
+function subtractRemovedIntervals(
+  rangeStart: number,
+  rangeEnd: number,
+  removedIntervals: TimeSegment[]
+): TimeSegment[] {
+  let pieces: TimeSegment[] = [{ start: rangeStart, end: rangeEnd }];
+  for (const gap of removedIntervals) {
+    const nextPieces: TimeSegment[] = [];
+    for (const p of pieces) {
+      if (gap.end <= p.start + 0.001 || gap.start >= p.end - 0.001) {
+        nextPieces.push(p);
+      } else {
+        if (gap.start - p.start >= 0.05) {
+          nextPieces.push({ start: p.start, end: gap.start });
+        }
+        if (p.end - gap.end >= 0.05) {
+          nextPieces.push({ start: gap.end, end: p.end });
+        }
+      }
+    }
+    pieces = nextPieces;
+  }
+  return pieces;
+}
+
+/**
+ * Removes silence on `sourceClipId` and, when `rippleClose` is true, ripple-deletes
+ * the exact same silent timeline intervals across ALL tracks (main, overlay, text,
+ * effect, audio) so video cuts, voiceover, music, and captions remain 100% synced.
+ */
+export function rippleRemoveSilenceAcrossAllTracks(
+  clips: TimelineClip[],
+  sourceClipId: string,
+  activeSourceSegments: TimeSegment[],
+  rippleClose: boolean,
+  idFactory: (prefix: string) => string = (prefix) =>
+    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+): {
+  clips: TimelineClip[];
+  removedIntervals: TimeSegment[];
+  sourceReplacementCount: number;
+} {
+  const sourceClip = clips.find((c) => c.id === sourceClipId);
+  if (!sourceClip) {
+    return { clips, removedIntervals: [], sourceReplacementCount: 0 };
+  }
+
+  const speed = Math.max(0.25, sourceClip.speed || 1);
+  const srcWinStart = sourceClip.trimStart;
+  const srcWinEnd = sourceClip.trimStart + sourceClip.duration * speed;
+
+  const clippedSegments = activeSourceSegments
+    .map((seg) => ({
+      start: Math.max(srcWinStart, seg.start),
+      end: Math.min(srcWinEnd, seg.end),
+    }))
+    .filter((seg) => (seg.end - seg.start) / speed >= 0.2);
+
+  if (clippedSegments.length === 0) {
+    return { clips, removedIntervals: [], sourceReplacementCount: 0 };
+  }
+
+  const removedIntervals = computeRemovedTimelineIntervals(sourceClip, clippedSegments);
+  const sourcePieces = splitClipKeepActiveSegments(sourceClip, clippedSegments, rippleClose, (idx) =>
+    idFactory(`sil${idx}`)
+  );
+
+  if (removedIntervals.length === 0) {
+    return { clips, removedIntervals: [], sourceReplacementCount: 1 };
+  }
+
+  if (!rippleClose) {
+    return {
+      clips: clips
+        .flatMap((c) => (c.id === sourceClipId ? sourcePieces : [c]))
+        .sort((a, b) => a.startTime - b.startTime),
+      removedIntervals,
+      sourceReplacementCount: sourcePieces.length,
+    };
+  }
+
+  const resultClips: TimelineClip[] = [];
+
+  for (const clip of clips) {
+    if (clip.id === sourceClipId) {
+      resultClips.push(...sourcePieces);
+      continue;
+    }
+
+    const cStart = clip.startTime;
+    const cEnd = clip.startTime + clip.duration;
+    const clipSpeed = Math.max(0.25, clip.speed || 1);
+    const keptPieces = subtractRemovedIntervals(cStart, cEnd, removedIntervals);
+
+    if (keptPieces.length === 0) {
+      continue;
+    }
+
+    for (let pIdx = 0; pIdx < keptPieces.length; pIdx++) {
+      const piece = keptPieces[pIdx];
+      const newStart = shiftTimeAcrossRemovedIntervals(piece.start, removedIntervals);
+      const newDur = Number((piece.end - piece.start).toFixed(3));
+      const trimOffsetSec = (piece.start - cStart) * clipSpeed;
+
+      let nextTextStyle = clip.textStyle ? structuredClone(clip.textStyle) : undefined;
+      if (nextTextStyle?.subtitleCues && nextTextStyle.subtitleCues.length > 0) {
+        const pieceLocalMin = piece.start - cStart;
+        const pieceLocalMax = piece.end - cStart;
+        const remappedCues = nextTextStyle.subtitleCues
+          .map((cue) => {
+            const absStart = Math.max(piece.start, cStart + cue.startTime);
+            const absEnd = Math.min(piece.end, cStart + cue.endTime);
+            if (absEnd - absStart < 0.08) return null;
+            const shiftedAbsStart = shiftTimeAcrossRemovedIntervals(absStart, removedIntervals);
+            const shiftedAbsEnd = shiftTimeAcrossRemovedIntervals(absEnd, removedIntervals);
+            const localStart = Math.max(0, Number((shiftedAbsStart - newStart).toFixed(3)));
+            const localEnd = Math.max(localStart + 0.08, Number((shiftedAbsEnd - newStart).toFixed(3)));
+            if (absStart > piece.start + pieceLocalMax || absEnd < piece.start - pieceLocalMin) {
+              return null;
+            }
+            return {
+              ...cue,
+              startTime: localStart,
+              endTime: localEnd,
+            };
+          })
+          .filter((cue): cue is NonNullable<typeof cue> => Boolean(cue));
+        nextTextStyle = {
+          ...nextTextStyle,
+          subtitleCues: remappedCues,
+        };
+      }
+
+      resultClips.push({
+        ...clip,
+        id: pIdx === 0 ? clip.id : idFactory(`rs${pIdx}`),
+        startTime: newStart,
+        duration: newDur,
+        trimStart:
+          clip.mediaId || clip.sourceDuration > 0
+            ? Number((clip.trimStart + trimOffsetSec).toFixed(3))
+            : clip.trimStart,
+        transitionIn: pIdx === 0 ? clip.transitionIn : 'none',
+        adjustments: structuredClone(clip.adjustments),
+        transform: { ...clip.transform },
+        audioDsp: clip.audioDsp ? structuredClone(clip.audioDsp) : undefined,
+        textStyle: nextTextStyle,
+        keyframes: pIdx === 0 ? clip.keyframes : undefined,
+      });
+    }
+  }
+
+  return {
+    clips: resultClips.sort((a, b) => a.startTime - b.startTime),
+    removedIntervals,
+    sourceReplacementCount: sourcePieces.length,
+  };
+}

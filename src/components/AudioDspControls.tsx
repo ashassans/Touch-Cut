@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RotateCcw, Scissors, Volume2, VolumeX, Wand2 } from 'lucide-react';
 import type {
   AudioDspSettings,
@@ -10,6 +10,7 @@ import type {
 } from '../types/editor';
 import {
   DEFAULT_SILENCE_OPTIONS,
+  type SilenceCutSummary,
   type SilenceRemovalOptions,
 } from '../utils/silenceRemoval';
 import { createDefaultAudioDsp } from '../utils/timeline';
@@ -29,6 +30,10 @@ interface AudioDspControlsProps {
   onApplyJCutLCut?: (clipId: string, leadSec: number, trailSec: number) => void;
   onLoudnessMatchClip?: (clipId: string) => void;
   onRemoveSilences?: (clipId: string, opts: SilenceRemovalOptions) => Promise<void> | void;
+  onPreviewSilences?: (
+    clipId: string,
+    opts: SilenceRemovalOptions
+  ) => Promise<SilenceCutSummary | null> | SilenceCutSummary | null;
 }
 
 const EQ_BANDS: Array<{ key: keyof AudioEqualizer; label: string }> = [
@@ -54,11 +59,49 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
   onApplyJCutLCut,
   onLoudnessMatchClip,
   onRemoveSilences,
+  onPreviewSilences,
 }) => {
   const [silThresholdDb, setSilThresholdDb] = useState(DEFAULT_SILENCE_OPTIONS.thresholdDb);
   const [silMinSec, setSilMinSec] = useState(DEFAULT_SILENCE_OPTIONS.minSilenceSec);
+  const [silPaddingSec, setSilPaddingSec] = useState(DEFAULT_SILENCE_OPTIONS.paddingSec);
   const [silRippleClose, setSilRippleClose] = useState(DEFAULT_SILENCE_OPTIONS.rippleClose);
   const [silBusy, setSilBusy] = useState(false);
+  const [cutPreview, setCutPreview] = useState<SilenceCutSummary | null>(null);
+
+  useEffect(() => {
+    if (!onPreviewSilences || !clip.mediaId) {
+      setCutPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await onPreviewSilences(clip.id, {
+          thresholdDb: silThresholdDb,
+          minSilenceSec: silMinSec,
+          paddingSec: silPaddingSec,
+          rippleClose: silRippleClose,
+        });
+        if (!cancelled) setCutPreview(res);
+      } catch {
+        if (!cancelled) setCutPreview(null);
+      }
+    }, 80);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    clip.id,
+    clip.mediaId,
+    clip.duration,
+    clip.trimStart,
+    silThresholdDb,
+    silMinSec,
+    silPaddingSec,
+    silRippleClose,
+    onPreviewSilences,
+  ]);
 
   const dsp: AudioDspSettings = clip.audioDsp || createDefaultAudioDsp();
 
@@ -118,14 +161,14 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
         {onLoudnessMatchClip && (
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-mono-num text-zinc-400">
-              {clip.loudnessDb !== undefined ? `Measured: ${clip.loudnessDb} dBFS` : 'Target: -16 LUFS'}
+              {clip.loudnessDb !== undefined ? `Measured: ${clip.loudnessDb} dBFS` : 'Target: -14 LUFS'}
             </span>
             <button
               type="button"
               onClick={() => onLoudnessMatchClip(clip.id)}
               className="h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] font-medium text-blue-400 cursor-pointer transition-colors"
             >
-              Match Loudness (-16 LUFS)
+              Normalize Voice (-14 LUFS)
             </button>
           </div>
         )}
@@ -172,7 +215,7 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                 {silThresholdDb} dB · {silMinSec.toFixed(2)}s
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div className="space-y-0.5">
                 <span className="text-[10px] text-zinc-400 block">Threshold</span>
                 <input
@@ -199,7 +242,38 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                   className="w-full tc-range"
                 />
               </div>
+              <div className="space-y-0.5">
+                <div className="flex justify-between text-[10px] text-zinc-400">
+                  <span>Pad</span>
+                  <span className="font-mono-num">{silPaddingSec.toFixed(2)}s</span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Speech padding seconds"
+                  min={0.02}
+                  max={0.35}
+                  step={0.01}
+                  value={silPaddingSec}
+                  onChange={(e) => setSilPaddingSec(Number(e.target.value))}
+                  className="w-full tc-range"
+                />
+              </div>
             </div>
+            {cutPreview && (
+              <div
+                data-testid="silence-cut-preview"
+                className="px-2 py-1 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 flex items-center justify-between"
+              >
+                <span>
+                  {cutPreview.pauseCount > 0
+                    ? `Preview: ${cutPreview.pauseCount} pauses · -${cutPreview.cutSec.toFixed(2)}s cut`
+                    : 'Preview: No silence pauses matched'}
+                </span>
+                {cutPreview.cutPct > 0 && (
+                  <span className="text-blue-400 font-semibold">-{cutPreview.cutPct}%</span>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -215,7 +289,7 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                 >
                   <span className="w-3 h-3 rounded-full bg-white block" />
                 </span>
-                <span>Close Gaps</span>
+                <span>{silRippleClose ? 'Ripple All Tracks' : 'Keep Timing'}</span>
               </button>
               <button
                 type="button"
@@ -226,7 +300,7 @@ export const AudioDspControls: React.FC<AudioDspControlsProps> = ({
                     await onRemoveSilences(clip.id, {
                       thresholdDb: silThresholdDb,
                       minSilenceSec: silMinSec,
-                      paddingSec: DEFAULT_SILENCE_OPTIONS.paddingSec,
+                      paddingSec: silPaddingSec,
                       rippleClose: silRippleClose,
                     });
                   } finally {

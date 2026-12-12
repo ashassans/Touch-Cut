@@ -41,8 +41,14 @@ import type {
   TtsVoiceName,
 } from '../types/editor';
 import { SYNTH_AUDIO_PRESETS, type SynthAudioPreset } from '../services/mediaEngine';
+import { stripKeywordMarkers } from '../utils/banglaText';
 import { FILTER_PRESETS } from '../utils/compositor';
 import { safeParseJsonResponse } from '../utils/stockCatalog';
+import {
+  DEFAULT_SRT_IMPORT_OPTIONS,
+  parseSrtOrVtt,
+  type SrtImportOptions,
+} from '../utils/subtitles';
 import { formatTimecode } from '../utils/timecode';
 import { DocStudioPanel } from './DocStudioPanel';
 import { SliderNumberInput } from './ui/SliderNumberInput';
@@ -93,7 +99,7 @@ interface ResourceSidebarProps {
   onAddSynthAudio?: (preset: SynthAudioPreset, autoSync: boolean) => Promise<void>;
   onAddTextPreset: (preset: Partial<TextStyle>, label: string) => void;
   onAddSticker?: (sticker: StickerConfig) => void;
-  onImportSubtitles: (rawText: string) => void;
+  onImportSubtitles: (rawText: string, options?: SrtImportOptions) => void;
   onGenerateSubtitles: (scriptText: string, secPerCue: number, wordHighlight?: boolean) => void;
   onAutoTranscribeCaptions: (opts: {
     clipId: string;
@@ -354,6 +360,67 @@ const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<Text
       strokeWidth: 3,
       shadowEnabled: true,
       animation: 'wave',
+    },
+  },
+  {
+    label: 'Bangla Word Pop',
+    subtitle: 'Noto Sans Bengali',
+    style: {
+      text: 'গল্পের প্রতিটি শব্দ',
+      fontFamily: 'Noto Sans Bengali',
+      fontSize: 48,
+      color: '#FFFFFF',
+      backgroundColor: 'rgba(9,9,11,0.72)',
+      strokeColor: '#000000',
+      strokeWidth: 3,
+      shadowEnabled: true,
+      animation: 'word-pop',
+    },
+  },
+  {
+    label: 'Bangla Slam Shake',
+    subtitle: 'Baloo Da 2 · Impact',
+    style: {
+      text: 'চমৎকার সূচনা',
+      fontFamily: 'Baloo Da 2',
+      fontSize: 60,
+      color: '#FDE68A',
+      backgroundColor: 'transparent',
+      strokeColor: '#09090B',
+      strokeWidth: 5,
+      shadowEnabled: true,
+      animation: 'slam-shake',
+    },
+  },
+  {
+    label: 'Bangla Keyword Punch',
+    subtitle: 'Noto Bengali · *Accent*',
+    style: {
+      text: 'বাংলাদেশের *অসাধারণ* গল্প',
+      fontFamily: 'Noto Sans Bengali',
+      fontSize: 46,
+      color: '#FFFFFF',
+      wordHighlightColor: '#FACC15',
+      backgroundColor: 'rgba(0,0,0,0.68)',
+      strokeColor: '#000000',
+      strokeWidth: 3,
+      shadowEnabled: true,
+      animation: 'keyword-punch',
+    },
+  },
+  {
+    label: 'Bangla Line Reveal',
+    subtitle: 'Baloo Da 2 · Reveal',
+    style: {
+      text: 'সত্যিকারের কাহিনি',
+      fontFamily: 'Baloo Da 2',
+      fontSize: 52,
+      color: '#38BDF8',
+      backgroundColor: 'rgba(9,9,11,0.78)',
+      strokeColor: '#09090B',
+      strokeWidth: 2,
+      shadowEnabled: true,
+      animation: 'line-reveal',
     },
   },
 ];
@@ -962,6 +1029,12 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   const [captionClipId, setCaptionClipId] = useState('');
   const [captionBusy, setCaptionBusy] = useState(false);
   const [captionError, setCaptionError] = useState<string | null>(null);
+  const [pendingSrt, setPendingSrt] = useState<{
+    fileName: string;
+    rawText: string;
+    cueCount: number;
+  } | null>(null);
+  const [srtOptions, setSrtOptions] = useState<SrtImportOptions>(DEFAULT_SRT_IMPORT_OPTIONS);
   const [hoverScrub, setHoverScrub] = useState<{ id: string; ratio: number } | null>(null);
   const [uploadItems, setUploadItems] = useState<UploadProgressItem[]>([]);
   const [dropActive, setDropActive] = useState(false);
@@ -1833,7 +1906,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         <span
                           className="text-xs font-bold truncate"
                           style={{
-                            fontFamily: `"${preset.style.fontFamily}", sans-serif`,
+                            fontFamily: `"${preset.style.fontFamily}", "Noto Sans Bengali", "Baloo Da 2", sans-serif`,
                             color: preset.style.color || '#FFFFFF',
                             backgroundColor:
                               preset.style.backgroundColor && preset.style.backgroundColor !== 'transparent'
@@ -1846,7 +1919,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                             borderRadius: '4px',
                           }}
                         >
-                          {preset.style.text}
+                          {stripKeywordMarkers(preset.style.text || '')}
                         </span>
                         <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
                           <Plus className="w-3 h-3 stroke-[2.5]" />
@@ -1963,7 +2036,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       const file = e.target.files?.[0];
                       if (file) {
                         const raw = await file.text();
-                        onImportSubtitles(raw);
+                        const parsed = parseSrtOrVtt(raw);
+                        setPendingSrt({
+                          fileName: file.name,
+                          rawText: raw,
+                          cueCount: parsed.length,
+                        });
+                        setSrtOptions({ ...DEFAULT_SRT_IMPORT_OPTIONS });
                         e.target.value = '';
                       }
                     }}
@@ -1988,6 +2067,152 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       Export .SRT
                     </button>
                   </div>
+
+                  {pendingSrt && (
+                    <div
+                      data-testid="srt-import-options-panel"
+                      className="p-3 rounded-lg bg-zinc-950 border border-blue-500/45 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-zinc-100 truncate">
+                            {pendingSrt.fileName}
+                          </p>
+                          <p className="text-[10px] text-blue-400 font-mono-num">
+                            {pendingSrt.cueCount} cues detected · 1 Undo reverts all
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPendingSrt(null)}
+                          aria-label="Cancel SRT import"
+                          className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-zinc-300">Time Offset (s)</span>
+                          <span className="font-mono-num text-blue-300">
+                            {srtOptions.offsetSec >= 0 ? `+${srtOptions.offsetSec.toFixed(1)}s` : `${srtOptions.offsetSec.toFixed(1)}s`}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSrtOptions((o) => ({
+                                ...o,
+                                offsetSec: Number((o.offsetSec - 0.5).toFixed(2)),
+                              }))
+                            }
+                            className="h-7 px-2 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                          >
+                            -0.5s
+                          </button>
+                          <input
+                            type="number"
+                            step={0.1}
+                            aria-label="SRT cue time offset seconds"
+                            value={srtOptions.offsetSec}
+                            onChange={(e) =>
+                              setSrtOptions((o) => ({
+                                ...o,
+                                offsetSec: Number.isFinite(Number(e.target.value))
+                                  ? Number(e.target.value)
+                                  : 0,
+                              }))
+                            }
+                            className="flex-1 h-7 rounded bg-zinc-900 border border-zinc-800 px-2 text-xs font-mono-num text-zinc-100 outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSrtOptions((o) => ({
+                                ...o,
+                                offsetSec: Number((o.offsetSec + 0.5).toFixed(2)),
+                              }))
+                            }
+                            className="h-7 px-2 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                          >
+                            +0.5s
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 pt-1 border-t border-zinc-800/80">
+                        <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={srtOptions.createCaptions}
+                            onChange={(e) =>
+                              setSrtOptions((o) => ({ ...o, createCaptions: e.target.checked }))
+                            }
+                            className="rounded border-zinc-700 bg-zinc-900 accent-blue-500"
+                          />
+                          <span>Create caption clips</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={srtOptions.addMarkers}
+                            onChange={(e) =>
+                              setSrtOptions((o) => ({ ...o, addMarkers: e.target.checked }))
+                            }
+                            className="rounded border-zinc-700 bg-zinc-900 accent-blue-500"
+                          />
+                          <span>Add timeline marker at every cue</span>
+                        </label>
+                        <label className="flex items-start gap-2 text-xs text-zinc-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={srtOptions.splitMainVideoClips}
+                            onChange={(e) =>
+                              setSrtOptions((o) => ({
+                                ...o,
+                                splitMainVideoClips: e.target.checked,
+                              }))
+                            }
+                            className="mt-0.5 rounded border-zinc-700 bg-zinc-900 accent-blue-500"
+                          />
+                          <span>
+                            <span className="block">Split main video clips at cues</span>
+                            <span className="block text-[10px] text-zinc-400">
+                              Main track only · Never splits voiceover
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setPendingSrt(null)}
+                          className="h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            pendingSrt.cueCount === 0 ||
+                            (!srtOptions.createCaptions &&
+                              !srtOptions.addMarkers &&
+                              !srtOptions.splitMainVideoClips)
+                          }
+                          onClick={() => {
+                            onImportSubtitles(pendingSrt.rawText, srtOptions);
+                            setPendingSrt(null);
+                          }}
+                          className="h-8 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          Apply Import
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-2 pt-3 border-t border-zinc-800">
                     <div className="flex items-center justify-between">

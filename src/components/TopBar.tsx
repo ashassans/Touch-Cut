@@ -9,6 +9,7 @@ import {
   Keyboard,
   Pencil,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import { Tooltip } from './ui/Tooltip';
 
@@ -17,6 +18,7 @@ interface TopBarProps {
   lastSavedAt: number;
   onRenameProject: (name: string) => void;
   onOpenProjects: () => void;
+  onOpenTemplates?: () => void;
   onCreateNewProject: () => void;
   onImportMedia?: () => void;
   onOpenShortcuts: () => void;
@@ -28,6 +30,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   lastSavedAt,
   onRenameProject,
   onOpenProjects,
+  onOpenTemplates,
   onCreateNewProject,
   onImportMedia,
   onOpenShortcuts,
@@ -189,6 +192,20 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
                 <span>Open Projects...</span>
               </button>
+              {onOpenTemplates && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenTemplates();
+                  }}
+                  className="w-full px-2.5 py-2 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Style Templates...</span>
+                </button>
+              )}
               {onImportMedia && (
                 <>
                   <div className="my-1 border-t border-zinc-800" />

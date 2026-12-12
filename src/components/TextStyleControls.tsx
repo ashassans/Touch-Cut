@@ -24,6 +24,8 @@ export const TEXT_FONT_LIBRARY: Array<{ family: TextFontFamily; tag: string }> =
   { family: 'Cinzel', tag: 'Cinema' },
   { family: 'Pacifico', tag: 'Script' },
   { family: 'JetBrains Mono', tag: 'Monospace' },
+  { family: 'Noto Sans Bengali', tag: 'Bangla Sans' },
+  { family: 'Baloo Da 2', tag: 'Bangla Display' },
 ];
 
 const TEXT_COLORS = ['#FFFFFF', '#38BDF8', '#FDE68A', '#FB7185', '#3B82F6', '#09090B'];
@@ -552,6 +554,43 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
               onChange={(e) => onChange({ wordHighlightColor: e.target.value })}
               className="w-5 h-5 rounded bg-transparent border border-zinc-700 cursor-pointer p-0"
             />
+          </div>
+        )}
+
+        {style.animation === 'keyword-punch' && (
+          <div className="pt-2.5 border-t border-zinc-800/70 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-amber-300">
+                Keyword Punch Accent
+              </span>
+              <span className="text-[10px] text-zinc-400">Use *word*</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {['#FACC15', '#38BDF8', '#FB7185', '#22C55E', '#F97316'].map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  aria-label={`Keyword punch accent ${col}`}
+                  onClick={() => onChange({ wordHighlightColor: col })}
+                  className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                    (style.wordHighlightColor || '#FACC15') === col
+                      ? 'ring-2 ring-white ring-offset-2 ring-offset-zinc-900 scale-105'
+                      : 'ring-1 ring-zinc-700'
+                  }`}
+                  style={{ backgroundColor: col }}
+                />
+              ))}
+              <input
+                type="color"
+                aria-label="Custom keyword punch color"
+                value={style.wordHighlightColor || '#FACC15'}
+                onChange={(e) => onChange({ wordHighlightColor: e.target.value })}
+                className="w-5 h-5 rounded bg-transparent border border-zinc-700 cursor-pointer p-0"
+              />
+            </div>
+            <p className="text-[10px] text-zinc-400 leading-snug">
+              Wrap emphasized words in *asterisks* (e.g. বাংলাদেশের *অসাধারণ* গল্প).
+            </p>
           </div>
         )}
       </div>

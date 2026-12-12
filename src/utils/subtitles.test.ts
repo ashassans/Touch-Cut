@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSrtImportBatch,
   buildSubtitleCuesFromScript,
   cuesToSingleSubtitleClip,
   cuesToSubtitleClips,
@@ -8,7 +9,10 @@ import {
   exportClipsToSrt,
   parseSrtOrVtt,
   resolveSubtitleCueAtTime,
+  shiftSubtitleCues,
 } from './subtitles';
+import { createDefaultAdjustments, createDefaultTracks, createDefaultTransform } from './timeline';
+import type { ProjectDocument } from '../types/editor';
 
 test('parseSrtOrVtt parses both SRT and WEBVTT cues accurately', () => {
   const srt = `1
@@ -88,4 +92,104 @@ test('distributeWordTimingsForText spans full duration monotonically', () => {
   for (let i = 0; i < timings.length; i++) {
     assert.ok(timings[i].end > timings[i].start);
   }
+});
+
+test('buildSrtImportBatch shifts offset, adds markers, splits ONLY main video clips, and preserves voiceover', () => {
+  const tracks = createDefaultTracks();
+  const mainTrack = tracks.find((t) => t.type === 'main')!;
+  const audioTrack = tracks.find((t) => t.type === 'audio')!;
+
+  const project: ProjectDocument = {
+    id: 'p-srt',
+    name: 'SRT Test',
+    aspectRatio: '9:16',
+    fps: 30,
+    backgroundColor: '#000',
+    tracks,
+    clips: [
+      {
+        id: 'main-video-1',
+        trackId: mainTrack.id,
+        trackType: 'main',
+        mediaId: 'm-vid',
+        name: 'A-Roll',
+        startTime: 0,
+        duration: 10,
+        trimStart: 0,
+        sourceDuration: 15,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0.4,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+      },
+      {
+        id: 'vo-1',
+        trackId: audioTrack.id,
+        trackType: 'audio',
+        mediaId: 'm-vo',
+        name: 'Voiceover',
+        startTime: 0,
+        duration: 10,
+        trimStart: 0,
+        sourceDuration: 10,
+        speed: 1,
+        volume: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        transitionIn: 'none',
+        transitionDuration: 0,
+        filter: 'none',
+        adjustments: createDefaultAdjustments(),
+        transform: createDefaultTransform(),
+        audioRole: 'voiceover',
+      },
+    ],
+    beatMarkers: [],
+    markers: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  const srt = `1
+00:00:01,500 --> 00:00:03,500
+প্রথম লাইন
+
+2
+00:00:04,500 --> 00:00:07,000
+দ্বিতীয় লাইন`;
+
+  const shifted = shiftSubtitleCues(parseSrtOrVtt(srt), 0.5);
+  assert.equal(shifted[0].startTime, 2.0);
+  assert.equal(shifted[1].endTime, 7.5);
+
+  const batch = buildSrtImportBatch(project, srt, {
+    createCaptions: true,
+    addMarkers: true,
+    splitMainVideoClips: true,
+    offsetSec: 0.5,
+  });
+
+  assert.equal(batch.cueCount, 2);
+  assert.equal(batch.addedMarkersCount, 2);
+  assert.equal(batch.splitClipsCount, 4);
+  assert.ok(batch.createdSubClipId);
+
+  const nextMainClips = batch.nextProject.clips.filter((c) => c.trackType === 'main');
+  assert.equal(nextMainClips.length, 5);
+
+  const nextVoClips = batch.nextProject.clips.filter((c) => c.trackType === 'audio');
+  assert.equal(nextVoClips.length, 1);
+  assert.equal(nextVoClips[0].id, 'vo-1');
+  assert.equal(nextVoClips[0].duration, 10);
+
+  assert.equal(batch.nextProject.markers?.length, 2);
+  assert.equal(batch.nextProject.markers?.[0].time, 2.0);
+  assert.equal(batch.nextProject.markers?.[1].time, 5.0);
 });

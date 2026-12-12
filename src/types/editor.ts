@@ -66,10 +66,16 @@ export type TextAnimation =
   | 'wave'
   | 'zoom-in'
   | 'glitch'
-  | 'karaoke';
+  | 'karaoke'
+  | 'word-pop'
+  | 'slam-shake'
+  | 'keyword-punch'
+  | 'line-reveal';
 
 export type TextFontFamily =
   | 'Plus Jakarta Sans'
+  | 'Noto Sans Bengali'
+  | 'Baloo Da 2'
   | 'DM Sans'
   | 'Montserrat'
   | 'Poppins'
@@ -510,6 +516,63 @@ export interface TimelineTrack {
   order: number;
 }
 
+export type ResolutionPreset = '720p' | '1080p' | '4k';
+
+export type ExportFormatId = 'webm-vp8' | 'webm-vp9' | 'mp4-auto';
+export type ExportQualityId = 'standard' | 'high' | 'ultra';
+
+export interface ProjectExportSettings {
+  resolution: ResolutionPreset;
+  fps: 24 | 30 | 60;
+  format: ExportFormatId;
+  quality: ExportQualityId;
+}
+
+export interface TemplateCaptionStyle {
+  fontFamily: TextFontFamily;
+  fontSize: number;
+  color: string;
+  backgroundColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  shadowEnabled?: boolean;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  gradientEnabled?: boolean;
+  gradientStart?: string;
+  gradientEnd?: string;
+  gradientAngle?: number;
+  wordHighlightEnabled?: boolean;
+  wordHighlightColor?: string;
+  wordActiveTextColor?: string;
+  align: 'left' | 'center' | 'right';
+  animation: TextAnimation;
+  positionY?: number;
+}
+
+export interface StyleTemplate {
+  id: string;
+  name: string;
+  isDefault?: boolean;
+  captionStyle: TemplateCaptionStyle;
+  canvas: {
+    aspectRatio: AspectRatio;
+    backgroundColor: string;
+    canvasBlur: number;
+    canvasResolution: ResolutionPreset;
+    fps: number;
+  };
+  ducking: {
+    enabled: boolean;
+    amount: number;
+  };
+  exportSettings: ProjectExportSettings;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ProjectDocument {
   id: string;
   name: string;
@@ -517,7 +580,11 @@ export interface ProjectDocument {
   fps: number;
   backgroundColor: string;
   canvasBlur?: number; // 0..40 background blur px
-  canvasResolution?: '720p' | '1080p' | '4k';
+  canvasResolution?: ResolutionPreset;
+  defaultCaptionStyle?: TemplateCaptionStyle;
+  defaultDucking?: { enabled: boolean; amount: number };
+  exportSettings?: ProjectExportSettings;
+  appliedTemplateId?: string;
   tracks: TimelineTrack[];
   clips: TimelineClip[];
   beatMarkers: number[];

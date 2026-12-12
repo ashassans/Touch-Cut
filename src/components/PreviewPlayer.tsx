@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   Scissors,
   SkipBack,
   SlidersHorizontal,
+  Smartphone,
   Trash2,
   Undo2,
   Volume2,
@@ -29,6 +31,8 @@ import {
 import type { AspectRatio, MediaAsset, ProjectDocument, TimelineClip } from '../types/editor';
 import {
   createDefaultPreviewGuides,
+  PLATFORM_SAFE_ZONES,
+  type PlatformSafeZone,
   type PreviewGuideSettings,
   snapCanvasPosition,
 } from '../utils/canvasGuides';
@@ -137,9 +141,17 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageFileInputRef = useRef<HTMLInputElement | null>(null);
   const guidesPopoverRef = useRef<HTMLDivElement | null>(null);
+  const guidesBtnRef = useRef<HTMLButtonElement | null>(null);
+  const guidesDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const [guides, setGuides] = useState<PreviewGuideSettings>(createDefaultPreviewGuides);
   const [guidesMenuOpen, setGuidesMenuOpen] = useState(false);
+  const [guidesMenuPos, setGuidesMenuPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  } | null>(null);
   const [snapHighlight, setSnapHighlight] = useState<{ x: boolean; y: boolean }>({
     x: false,
     y: false,
@@ -186,9 +198,31 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   const dims = getCanvasDimensions(project.aspectRatio);
   const frameStep = 1 / Math.max(1, project.fps || 30);
 
-  const toggleGuide = (key: keyof PreviewGuideSettings) => {
+  const toggleGuide = (key: Exclude<keyof PreviewGuideSettings, 'platformSafeZone'>) => {
     setGuides((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+
+  const computeGuidesMenuPos = useCallback(() => {
+    const btn = guidesBtnRef.current;
+    if (!btn) return null;
+    const rect = btn.getBoundingClientRect();
+    const menuW = 224;
+    const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.right - menuW));
+    const spaceAbove = rect.top - 8;
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    if (spaceAbove >= 260 || spaceAbove >= spaceBelow) {
+      return {
+        left,
+        bottom: Math.max(8, window.innerHeight - rect.top + 6),
+        maxHeight: Math.max(140, spaceAbove),
+      };
+    }
+    return {
+      left,
+      top: Math.max(8, rect.bottom + 6),
+      maxHeight: Math.max(140, spaceBelow),
+    };
+  }, []);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -197,9 +231,28 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!guidesMenuOpen) {
+      setGuidesMenuPos(null);
+      return;
+    }
+    const update = () => setGuidesMenuPos(computeGuidesMenuPos());
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [guidesMenuOpen, computeGuidesMenuPos]);
+
+  useEffect(() => {
     if (!guidesMenuOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (guidesPopoverRef.current && !guidesPopoverRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        !guidesPopoverRef.current?.contains(target) &&
+        !guidesDropdownRef.current?.contains(target)
+      ) {
         setGuidesMenuOpen(false);
       }
     };
@@ -541,7 +594,17 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     };
   }, [projectedBounds, stageViewport, fitBox]);
 
-  const activeGuidesCount = Object.values(guides).filter(Boolean).length;
+  const activeGuidesCount = [
+    guides.grid,
+    guides.centerGuide,
+    guides.safeArea,
+    guides.ruler,
+    guides.snapToCenter,
+    guides.platformSafeZone !== 'off',
+  ].filter(Boolean).length;
+
+  const activePlatformSpec =
+    guides.platformSafeZone !== 'off' ? PLATFORM_SAFE_ZONES[guides.platformSafeZone] : null;
 
   return (
     <section
@@ -878,6 +941,74 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             </div>
           )}
 
+          {/* Platform Social Safe-Zone Overlay (when timeline has clips) */}
+          {activePlatformSpec && project.clips.length > 0 && (
+            <div
+              data-testid="preview-platform-safezone"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4px] z-20"
+            >
+              <div
+                className="absolute top-0 left-0 right-0 bg-red-500/12 border-b border-dashed border-red-400/65 flex items-start justify-between px-2 pt-1"
+                style={{ height: `${activePlatformSpec.topBlockedPct}%` }}
+              >
+                <span className="text-[9px] font-semibold text-red-200 bg-zinc-950/75 px-1.5 py-0.5 rounded">
+                  {activePlatformSpec.label} · Top UI
+                </span>
+              </div>
+
+              <div
+                className="absolute border border-dashed rounded-[2px]"
+                style={{
+                  top: `${activePlatformSpec.topBlockedPct}%`,
+                  bottom: `${activePlatformSpec.bottomBlockedPct}%`,
+                  left: `${activePlatformSpec.leftSafePct}%`,
+                  right: `${activePlatformSpec.rightRailWidthPct + 2}%`,
+                  borderColor: `${activePlatformSpec.accentColor}B3`,
+                }}
+              >
+                <span
+                  className="absolute top-1 left-1.5 text-[9px] font-medium px-1 py-0.5 rounded bg-zinc-950/70"
+                  style={{ color: activePlatformSpec.accentColor }}
+                >
+                  Safe Action & Captions
+                </span>
+              </div>
+
+              <div
+                className="absolute right-[2%] flex flex-col items-center justify-around py-1.5 px-1 rounded-md bg-zinc-950/45 border border-dashed border-amber-400/65"
+                style={{
+                  top: `${activePlatformSpec.rightRailTopPct}%`,
+                  height: `${activePlatformSpec.rightRailBottomPct - activePlatformSpec.rightRailTopPct}%`,
+                  width: `${activePlatformSpec.rightRailWidthPct}%`,
+                }}
+              >
+                {activePlatformSpec.buttons.map((btnLabel) => (
+                  <div key={btnLabel} className="flex flex-col items-center gap-0.5">
+                    <span className="w-3.5 h-3.5 rounded-full border border-white/75 bg-white/20 block" />
+                    <span className="text-[7px] leading-none text-white/85 font-medium truncate max-w-full">
+                      {btnLabel}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div
+                className="absolute bottom-0 left-0 right-0 bg-red-500/14 border-t border-dashed border-red-400/70 flex flex-col justify-end p-2 gap-1"
+                style={{ height: `${activePlatformSpec.bottomBlockedPct}%` }}
+              >
+                <div
+                  className="bg-zinc-950/65 border border-white/15 rounded px-1.5 py-1"
+                  style={{ width: `${100 - activePlatformSpec.rightRailWidthPct - 6}%` }}
+                >
+                  <span className="block text-[9px] font-medium text-red-100 truncate">
+                    {activePlatformSpec.bottomCaptionHint}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Visual Clip Anchor Point Indicator */}
           {isSelectedClipVisible &&
             selectedClip &&
@@ -939,12 +1070,66 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               );
             })}
 
+          {/* Platform Social Safe-Zone Overlay preview even on empty stage */}
+          {activePlatformSpec && project.clips.length === 0 && (
+            <div
+              data-testid="preview-platform-safezone"
+              aria-hidden="true"
+              style={{ width: `${fitBox.w}px`, height: `${fitBox.h}px` }}
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-[4px] border border-zinc-700/70 overflow-hidden z-10"
+            >
+              <div
+                className="absolute top-0 left-0 right-0 bg-red-500/12 border-b border-dashed border-red-400/65 flex items-start justify-between px-2 pt-1"
+                style={{ height: `${activePlatformSpec.topBlockedPct}%` }}
+              >
+                <span className="text-[9px] font-semibold text-red-200 bg-zinc-950/75 px-1.5 py-0.5 rounded">
+                  {activePlatformSpec.label} · Top UI
+                </span>
+              </div>
+              <div
+                className="absolute border border-dashed rounded-[2px]"
+                style={{
+                  top: `${activePlatformSpec.topBlockedPct}%`,
+                  bottom: `${activePlatformSpec.bottomBlockedPct}%`,
+                  left: `${activePlatformSpec.leftSafePct}%`,
+                  right: `${activePlatformSpec.rightRailWidthPct + 2}%`,
+                  borderColor: `${activePlatformSpec.accentColor}B3`,
+                }}
+              />
+              <div
+                className="absolute right-[2%] flex flex-col items-center justify-around py-1.5 px-1 rounded-md bg-zinc-950/45 border border-dashed border-amber-400/65"
+                style={{
+                  top: `${activePlatformSpec.rightRailTopPct}%`,
+                  height: `${activePlatformSpec.rightRailBottomPct - activePlatformSpec.rightRailTopPct}%`,
+                  width: `${activePlatformSpec.rightRailWidthPct}%`,
+                }}
+              >
+                {activePlatformSpec.buttons.map((btnLabel) => (
+                  <div key={btnLabel} className="flex flex-col items-center gap-0.5">
+                    <span className="w-3.5 h-3.5 rounded-full border border-white/75 bg-white/20 block" />
+                    <span className="text-[7px] leading-none text-white/85 font-medium truncate max-w-full">
+                      {btnLabel}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div
+                className="absolute bottom-0 left-0 right-0 bg-red-500/14 border-t border-dashed border-red-400/70 flex flex-col justify-end p-2"
+                style={{ height: `${activePlatformSpec.bottomBlockedPct}%` }}
+              >
+                <span className="text-[9px] font-medium text-red-100 truncate">
+                  {activePlatformSpec.bottomCaptionHint}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Empty First-Launch Upload Prompt */}
           {project.clips.length === 0 && (
             <button
               type="button"
               onClick={() => stageFileInputRef.current?.click()}
-              className="flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-zinc-700 hover:border-blue-500/70 bg-zinc-950/75 hover:bg-zinc-950 transition-colors cursor-pointer group"
+              className="relative z-20 flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-zinc-700 hover:border-blue-500/70 bg-zinc-950/75 hover:bg-zinc-950 transition-colors cursor-pointer group"
             >
               <span className="w-12 h-12 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center transition-colors mb-3 shadow-md">
                 <Plus className="w-6 h-6 stroke-[2.2]" />
@@ -1089,6 +1274,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           <div className="hidden sm:block relative" ref={guidesPopoverRef}>
             <Tooltip label="Stage Guides & Snap">
               <button
+                ref={guidesBtnRef}
                 type="button"
                 onClick={() => setGuidesMenuOpen((o) => !o)}
                 aria-label="Toggle guides menu"
@@ -1104,40 +1290,90 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               </button>
             </Tooltip>
 
-            {guidesMenuOpen && (
-              <div
-                role="menu"
-                className="tc-pop-enter absolute right-0 bottom-9 w-48 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-50 space-y-0.5"
-              >
-                {[
-                  { key: 'snapToCenter' as const, label: 'Center Snap', icon: <Magnet className="w-3.5 h-3.5" /> },
-                  { key: 'grid' as const, label: '3×3 Grid', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
-                  { key: 'centerGuide' as const, label: 'Center Crosshair', icon: <Crosshair className="w-3.5 h-3.5" /> },
-                  { key: 'safeArea' as const, label: 'Safe Margins', icon: <Frame className="w-3.5 h-3.5" /> },
-                  { key: 'ruler' as const, label: 'Stage Rulers', icon: <Ruler className="w-3.5 h-3.5" /> },
-                ].map((item) => {
-                  const active = guides[item.key];
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={active}
-                      onClick={() => toggleGuide(item.key)}
-                      className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
-                        active ? 'bg-blue-500/15 text-blue-400' : 'text-zinc-200 hover:bg-zinc-800'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        {item.icon}
-                        <span>{item.label}</span>
-                      </span>
-                      <span className={`w-2 h-2 rounded-full ${active ? 'bg-blue-500' : 'bg-zinc-700'}`} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {guidesMenuOpen &&
+              guidesMenuPos &&
+              createPortal(
+                <div
+                  ref={guidesDropdownRef}
+                  data-testid="preview-guides-menu"
+                  role="menu"
+                  style={{
+                    position: 'fixed',
+                    left: `${guidesMenuPos.left}px`,
+                    ...(guidesMenuPos.bottom !== undefined
+                      ? { bottom: `${guidesMenuPos.bottom}px` }
+                      : { top: `${guidesMenuPos.top}px` }),
+                    maxHeight: `${guidesMenuPos.maxHeight}px`,
+                  }}
+                  className="tc-pop-enter w-56 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-[120] space-y-0.5 overflow-y-auto tc-scroll"
+                >
+                  {[
+                    { key: 'snapToCenter' as const, label: 'Center Snap', icon: <Magnet className="w-3.5 h-3.5" /> },
+                    { key: 'grid' as const, label: '3×3 Grid', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
+                    { key: 'centerGuide' as const, label: 'Center Crosshair', icon: <Crosshair className="w-3.5 h-3.5" /> },
+                    { key: 'safeArea' as const, label: 'Safe Margins', icon: <Frame className="w-3.5 h-3.5" /> },
+                    { key: 'ruler' as const, label: 'Stage Rulers', icon: <Ruler className="w-3.5 h-3.5" /> },
+                  ].map((item) => {
+                    const active = guides[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={active}
+                        onClick={() => toggleGuide(item.key)}
+                        className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                          active ? 'bg-blue-500/15 text-blue-400' : 'text-zinc-200 hover:bg-zinc-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          {item.icon}
+                          <span>{item.label}</span>
+                        </span>
+                        <span className={`w-2 h-2 rounded-full ${active ? 'bg-blue-500' : 'bg-zinc-700'}`} />
+                      </button>
+                    );
+                  })}
+
+                  <div className="my-1 border-t border-zinc-800 pt-1.5 px-1.5 pb-1 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <Smartphone className="w-3 h-3" />
+                      <span>Platform Safe Zone</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'off', label: 'Off' },
+                          { id: 'facebook-reels', label: 'Facebook Reels' },
+                          { id: 'youtube-shorts', label: 'YouTube Shorts' },
+                          { id: 'tiktok', label: 'TikTok' },
+                        ] as Array<{ id: PlatformSafeZone; label: string }>
+                      ).map((pz) => {
+                        const selected = guides.platformSafeZone === pz.id;
+                        return (
+                          <button
+                            key={pz.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() =>
+                              setGuides((prev) => ({ ...prev, platformSafeZone: pz.id }))
+                            }
+                            className={`px-2 py-1 rounded text-[11px] font-medium text-left truncate transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/50'
+                                : 'bg-zinc-950/70 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
+                            }`}
+                          >
+                            {pz.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>,
+                document.body
+              )}
           </div>
 
           <Tooltip label="Preview Zoom">

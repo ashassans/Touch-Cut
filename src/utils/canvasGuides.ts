@@ -1,10 +1,69 @@
+export type PlatformSafeZone = 'off' | 'facebook-reels' | 'youtube-shorts' | 'tiktok';
+
 export interface PreviewGuideSettings {
   grid: boolean;
   centerGuide: boolean;
   safeArea: boolean;
+  platformSafeZone: PlatformSafeZone;
   ruler: boolean;
   snapToCenter: boolean;
 }
+
+export interface PlatformSafeZoneSpec {
+  id: Exclude<PlatformSafeZone, 'off'>;
+  label: string;
+  accentColor: string;
+  topBlockedPct: number;
+  bottomBlockedPct: number;
+  rightRailWidthPct: number;
+  rightRailTopPct: number;
+  rightRailBottomPct: number;
+  leftSafePct: number;
+  buttons: string[];
+  bottomCaptionHint: string;
+}
+
+export const PLATFORM_SAFE_ZONES: Record<Exclude<PlatformSafeZone, 'off'>, PlatformSafeZoneSpec> = {
+  'facebook-reels': {
+    id: 'facebook-reels',
+    label: 'Facebook Reels',
+    accentColor: '#3B82F6',
+    topBlockedPct: 11,
+    bottomBlockedPct: 24,
+    rightRailWidthPct: 15,
+    rightRailTopPct: 48,
+    rightRailBottomPct: 81,
+    leftSafePct: 4,
+    buttons: ['Like', 'Comment', 'Share', 'More'],
+    bottomCaptionHint: 'Profile · Caption & Audio Bar',
+  },
+  'youtube-shorts': {
+    id: 'youtube-shorts',
+    label: 'YouTube Shorts',
+    accentColor: '#EF4444',
+    topBlockedPct: 10,
+    bottomBlockedPct: 20,
+    rightRailWidthPct: 14,
+    rightRailTopPct: 44,
+    rightRailBottomPct: 83,
+    leftSafePct: 4,
+    buttons: ['Like', 'Dislike', 'Comment', 'Share', 'Remix'],
+    bottomCaptionHint: '@Channel · Subscribe · Title',
+  },
+  tiktok: {
+    id: 'tiktok',
+    label: 'TikTok',
+    accentColor: '#00E5D1',
+    topBlockedPct: 11,
+    bottomBlockedPct: 22,
+    rightRailWidthPct: 16,
+    rightRailTopPct: 41,
+    rightRailBottomPct: 80,
+    leftSafePct: 4,
+    buttons: ['Avatar', 'Heart', 'Comment', 'Save', 'Share'],
+    bottomCaptionHint: '@creator · Caption · Original Sound',
+  },
+};
 
 export interface SnapResult {
   x: number;
@@ -18,6 +77,7 @@ export function createDefaultPreviewGuides(): PreviewGuideSettings {
     grid: false,
     centerGuide: false,
     safeArea: false,
+    platformSafeZone: 'off',
     ruler: false,
     snapToCenter: true,
   };

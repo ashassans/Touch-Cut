@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
   ChevronDown,
@@ -201,14 +202,30 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const scrubbingRef = useRef(false);
   const scrubRafRef = useRef<number>(0);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreDropdownRef = useRef<HTMLDivElement | null>(null);
   const addTrackMenuRef = useRef<HTMLDivElement | null>(null);
+  const addTrackBtnRef = useRef<HTMLButtonElement | null>(null);
+  const addTrackDropdownRef = useRef<HTMLDivElement | null>(null);
 
   const [viewportWidth, setViewportWidth] = useState(960);
   const [dragHoverTrackId, setDragHoverTrackId] = useState<string | null>(null);
   const [filesDragOver, setFilesDragOver] = useState(false);
   const [revealExtraTracks, setRevealExtraTracks] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [moreMenuPos, setMoreMenuPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  } | null>(null);
   const [addTrackOpen, setAddTrackOpen] = useState(false);
+  const [addTrackMenuPos, setAddTrackMenuPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  } | null>(null);
   const [scrubTooltipTime, setScrubTooltipTime] = useState<number | null>(null);
   const [snapGuideTime, setSnapGuideTime] = useState<number | null>(null);
   const [marqueeBox, setMarqueeBox] = useState<{
@@ -236,13 +253,72 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     return () => ro.disconnect();
   }, []);
 
+  const computePopupPosition = useCallback((btn: HTMLElement | null, menuWidth: number) => {
+    if (!btn) return null;
+    const rect = btn.getBoundingClientRect();
+    const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.left));
+    const spaceAbove = rect.top - 8;
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    if (spaceAbove >= 210 || spaceAbove >= spaceBelow) {
+      return {
+        left,
+        bottom: Math.max(8, window.innerHeight - rect.top + 6),
+        maxHeight: Math.max(120, spaceAbove),
+      };
+    }
+    return {
+      left,
+      top: Math.max(8, rect.bottom + 6),
+      maxHeight: Math.max(120, spaceBelow),
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) {
+      setMoreMenuPos(null);
+      return;
+    }
+    const update = () => setMoreMenuPos(computePopupPosition(moreBtnRef.current, 224));
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [moreMenuOpen, computePopupPosition]);
+
+  useEffect(() => {
+    if (!addTrackOpen) {
+      setAddTrackMenuPos(null);
+      return;
+    }
+    const update = () => setAddTrackMenuPos(computePopupPosition(addTrackBtnRef.current, 176));
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [addTrackOpen, computePopupPosition]);
+
   useEffect(() => {
     if (!moreMenuOpen && !addTrackOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        moreMenuOpen &&
+        !moreMenuRef.current?.contains(target) &&
+        !moreDropdownRef.current?.contains(target)
+      ) {
         setMoreMenuOpen(false);
       }
-      if (addTrackMenuRef.current && !addTrackMenuRef.current.contains(e.target as Node)) {
+      if (
+        addTrackOpen &&
+        !addTrackMenuRef.current?.contains(target) &&
+        !addTrackDropdownRef.current?.contains(target)
+      ) {
         setAddTrackOpen(false);
       }
     };
@@ -773,6 +849,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div className="relative" ref={moreMenuRef}>
             <Tooltip label="More Timeline Actions">
               <button
+                ref={moreBtnRef}
                 type="button"
                 onClick={() => setMoreMenuOpen((o) => !o)}
                 aria-label="More timeline tools"
@@ -780,138 +857,153 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 className={`tc-smooth-btn h-7 w-7 rounded-md flex items-center justify-center cursor-pointer ${
                   isRecordingVo
                     ? 'bg-red-500 text-white'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                    : moreMenuOpen
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
                 }`}
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
             </Tooltip>
 
-            {moreMenuOpen && (
-              <div
-                role="menu"
-                className="tc-pop-enter absolute left-0 bottom-9 w-56 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-50"
-              >
-                {hasSelection && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      onFlipSelected();
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
-                  >
-                    <FlipHorizontal2 className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Flip Horizontal</span>
-                  </button>
-                )}
-                {(canGroup || canUngroup) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      if (canUngroup) onUngroupSelected();
-                      else onGroupSelected();
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
-                  >
-                    {canUngroup ? (
-                      <Link2Off className="w-3.5 h-3.5 text-blue-400" />
-                    ) : (
-                      <Link2 className="w-3.5 h-3.5 text-blue-400" />
-                    )}
-                    <span>{canUngroup ? 'Unlink Grouped Clips' : 'Link Selected Clips'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={rippleMode}
-                  onClick={() => {
-                    onToggleRippleMode();
-                    setMoreMenuOpen(false);
+            {moreMenuOpen &&
+              moreMenuPos &&
+              createPortal(
+                <div
+                  ref={moreDropdownRef}
+                  data-testid="timeline-more-menu"
+                  role="menu"
+                  style={{
+                    position: 'fixed',
+                    left: `${moreMenuPos.left}px`,
+                    ...(moreMenuPos.bottom !== undefined
+                      ? { bottom: `${moreMenuPos.bottom}px` }
+                      : { top: `${moreMenuPos.top}px` }),
+                    maxHeight: `${moreMenuPos.maxHeight}px`,
                   }}
-                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center justify-between cursor-pointer"
+                  className="tc-pop-enter w-56 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-[120] overflow-y-auto tc-scroll"
                 >
-                  <span>Ripple Delete Mode</span>
-                  <span className={`w-2 h-2 rounded-full ${rippleMode ? 'bg-blue-500' : 'bg-zinc-700'}`} />
-                </button>
-                {onAddMarkerAtPlayhead && (
+                  {hasSelection && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onFlipSelected();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    >
+                      <FlipHorizontal2 className="w-3.5 h-3.5 text-blue-400" />
+                      <span>Flip Horizontal</span>
+                    </button>
+                  )}
+                  {(canGroup || canUngroup) && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        if (canUngroup) onUngroupSelected();
+                        else onGroupSelected();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    >
+                      {canUngroup ? (
+                        <Link2Off className="w-3.5 h-3.5 text-blue-400" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5 text-blue-400" />
+                      )}
+                      <span>{canUngroup ? 'Unlink Grouped Clips' : 'Link Selected Clips'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    role="menuitem"
+                    role="menuitemcheckbox"
+                    aria-checked={rippleMode}
                     onClick={() => {
+                      onToggleRippleMode();
                       setMoreMenuOpen(false);
-                      onAddMarkerAtPlayhead();
                     }}
                     className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center justify-between cursor-pointer"
                   >
-                    <span className="flex items-center gap-2">
-                      <Bookmark className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Add Marker</span>
-                    </span>
-                    <span className="text-[11px] text-zinc-400">M</span>
+                    <span>Ripple Delete Mode</span>
+                    <span className={`w-2 h-2 rounded-full ${rippleMode ? 'bg-blue-500' : 'bg-zinc-700'}`} />
                   </button>
-                )}
-                {onQuickToggleRecordVo && (
+                  {onAddMarkerAtPlayhead && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onAddMarkerAtPlayhead();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Add Marker</span>
+                      </span>
+                      <span className="text-[11px] text-zinc-400">M</span>
+                    </button>
+                  )}
+                  {onQuickToggleRecordVo && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onQuickToggleRecordVo();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    >
+                      {isRecordingVo ? (
+                        <Square className="w-3.5 h-3.5 text-red-500 fill-current" />
+                      ) : (
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-500 mx-0.5" />
+                      )}
+                      <span>{isRecordingVo ? 'Stop Voiceover' : 'Record Voiceover'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      onQuickToggleRecordVo();
+                      onCompactMain();
                     }}
                     className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
                   >
-                    {isRecordingVo ? (
-                      <Square className="w-3.5 h-3.5 text-red-500 fill-current" />
-                    ) : (
-                      <span className="w-2.5 h-2.5 rounded-full bg-red-500 mx-0.5" />
-                    )}
-                    <span>{isRecordingVo ? 'Stop Voiceover' : 'Record Voiceover'}</span>
+                    <Minimize2 className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Close Gaps on Main</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    onCompactMain();
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
-                >
-                  <Minimize2 className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Close Gaps on Main</span>
-                </button>
-                <div className="my-1 border-t border-zinc-800" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    onAddTrack('overlay');
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Add Video Track</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    onAddTrack('audio');
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Add Audio Track</span>
-                </button>
-              </div>
-            )}
+                  <div className="my-1 border-t border-zinc-800" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onAddTrack('overlay');
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Add Video Track</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onAddTrack('audio');
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Add Audio Track</span>
+                  </button>
+                </div>,
+                document.body
+              )}
           </div>
         </div>
 
@@ -1027,6 +1119,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Tracks</span>
               <Tooltip label="Add or Reveal Track">
                 <button
+                  ref={addTrackBtnRef}
                   type="button"
                   onClick={() => setAddTrackOpen((o) => !o)}
                   aria-label="Add track"
@@ -1036,48 +1129,61 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 </button>
               </Tooltip>
 
-              {addTrackOpen && (
-                <div
-                  role="menu"
-                  className="absolute left-1 top-6 w-44 rounded-lg bg-zinc-900 border border-zinc-800 p-1 shadow-2xl z-50"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddTrackOpen(false);
-                      onAddTrack('overlay');
+              {addTrackOpen &&
+                addTrackMenuPos &&
+                createPortal(
+                  <div
+                    ref={addTrackDropdownRef}
+                    data-testid="timeline-add-track-menu"
+                    role="menu"
+                    style={{
+                      position: 'fixed',
+                      left: `${addTrackMenuPos.left}px`,
+                      ...(addTrackMenuPos.bottom !== undefined
+                        ? { bottom: `${addTrackMenuPos.bottom}px` }
+                        : { top: `${addTrackMenuPos.top}px` }),
+                      maxHeight: `${addTrackMenuPos.maxHeight}px`,
                     }}
-                    className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    className="tc-pop-enter w-44 rounded-lg bg-zinc-900 border border-zinc-800 p-1 shadow-2xl z-[120] overflow-y-auto"
                   >
-                    <Plus className="w-3 h-3 text-blue-400" />
-                    <span>Add Video Track</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddTrackOpen(false);
-                      onAddTrack('audio');
-                    }}
-                    className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3 text-blue-400" />
-                    <span>Add Audio Track</span>
-                  </button>
-                  {hiddenExtraCount > 0 && (
                     <button
                       type="button"
                       onClick={() => {
                         setAddTrackOpen(false);
-                        setRevealExtraTracks(true);
+                        onAddTrack('overlay');
                       }}
-                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-blue-400 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
                     >
-                      <ChevronDown className="w-3 h-3" />
-                      <span>Show FX & Overlay</span>
+                      <Plus className="w-3 h-3 text-blue-400" />
+                      <span>Add Video Track</span>
                     </button>
-                  )}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddTrackOpen(false);
+                        onAddTrack('audio');
+                      }}
+                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3 text-blue-400" />
+                      <span>Add Audio Track</span>
+                    </button>
+                    {hiddenExtraCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddTrackOpen(false);
+                          setRevealExtraTracks(true);
+                        }}
+                        className="w-full px-2 py-1.5 rounded-md text-left text-xs text-blue-400 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" />
+                        <span>Show FX & Overlay</span>
+                      </button>
+                    )}
+                  </div>,
+                  document.body
+                )}
             </div>
 
             {visibleTracks.map((track) => {

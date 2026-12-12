@@ -32,7 +32,7 @@ import {
   upsertKeyframe,
 } from '../utils/keyframes';
 import { createDefaultAdjustments, createDefaultCustomTransition } from '../utils/timeline';
-import type { SilenceRemovalOptions } from '../utils/silenceRemoval';
+import type { SilenceCutSummary, SilenceRemovalOptions } from '../utils/silenceRemoval';
 import { AudioDspControls } from './AudioDspControls';
 import { ColorGradingControls } from './ColorGradingControls';
 import {
@@ -74,6 +74,10 @@ interface InspectorPanelProps {
   onApplyJCutLCut: (clipId: string, leadSec: number, trailSec: number) => void;
   onLoudnessMatchClip: (clipId: string) => void;
   onRemoveSilences?: (clipId: string, opts: SilenceRemovalOptions) => Promise<void> | void;
+  onPreviewSilences?: (
+    clipId: string,
+    opts: SilenceRemovalOptions
+  ) => Promise<SilenceCutSummary | null> | SilenceCutSummary | null;
   onSeek?: (timeSec: number) => void;
   compactMobile?: boolean;
 }
@@ -121,6 +125,10 @@ const TEXT_ANIMS: Array<{ id: TextAnimation; label: string }> = [
   { id: 'neon-flicker', label: 'Neon Flicker' },
   { id: 'glitch', label: 'Glitch' },
   { id: 'karaoke', label: 'Karaoke' },
+  { id: 'word-pop', label: 'Word Pop' },
+  { id: 'slam-shake', label: 'Slam Shake' },
+  { id: 'keyword-punch', label: 'Keyword Punch' },
+  { id: 'line-reveal', label: 'Line Reveal' },
 ];
 
 const EFFECT_ITEMS: Array<{ id: EffectPresetId; label: string }> = [
@@ -198,6 +206,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   onApplyJCutLCut,
   onLoudnessMatchClip,
   onRemoveSilences,
+  onPreviewSilences,
   onSeek,
   compactMobile = false,
 }) => {
@@ -888,6 +897,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                 onApplyJCutLCut={onApplyJCutLCut}
                 onLoudnessMatchClip={onLoudnessMatchClip}
                 onRemoveSilences={onRemoveSilences}
+                onPreviewSilences={onPreviewSilences}
               />
             )}
 
@@ -1198,6 +1208,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                   onAutoSyncAudio={onAutoSyncAudio}
                   onLoudnessMatchClip={onLoudnessMatchClip}
                   onRemoveSilences={onRemoveSilences}
+                  onPreviewSilences={onPreviewSilences}
                 />
                 <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
               </div>

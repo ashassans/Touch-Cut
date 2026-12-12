@@ -1,13 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, Film, X } from 'lucide-react';
-import type { MediaAsset, ProjectDocument } from '../types/editor';
+import type {
+  MediaAsset,
+  ProjectDocument,
+  ProjectExportSettings,
+  ResolutionPreset,
+} from '../types/editor';
 import {
   exportProjectToVideo,
   type ExportFormatOption,
   type ExportQualityOption,
 } from '../services/exporter';
 import type { MediaElementCache } from '../utils/compositor';
-import { formatTimecode, getCanvasDimensions } from '../utils/timecode';
+import { formatTimecode, getExportDimensions } from '../utils/timecode';
 import { getTimelineDuration } from '../utils/timeline';
 
 interface ExportModalProps {
@@ -16,6 +21,7 @@ interface ExportModalProps {
   mediaMap: Map<string, MediaAsset>;
   elementCache: MediaElementCache;
   blobUrlMap: Map<string, string>;
+  onSaveExportSettings?: (settings: ProjectExportSettings) => void;
   onClose: () => void;
 }
 
@@ -25,20 +31,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   mediaMap,
   elementCache,
   blobUrlMap,
+  onSaveExportSettings,
   onClose,
 }) => {
-  const defaultScale =
-    project.canvasResolution === '720p'
-      ? 0.6667
-      : project.canvasResolution === '4k'
-        ? 2
-        : 1;
-  const [resolutionScale, setResolutionScale] = useState<number>(defaultScale);
-  const [fps, setFps] = useState<24 | 30 | 60>(
-    project.fps === 24 || project.fps === 60 ? project.fps : 30
+  const initialRes: ResolutionPreset =
+    project.exportSettings?.resolution ?? project.canvasResolution ?? '1080p';
+  const initialFps: 24 | 30 | 60 =
+    project.exportSettings?.fps ??
+    (project.fps === 24 || project.fps === 60 ? project.fps : 30);
+
+  const [resolution, setResolution] = useState<ResolutionPreset>(initialRes);
+  const [fps, setFps] = useState<24 | 30 | 60>(initialFps);
+  const [format, setFormat] = useState<ExportFormatOption>(
+    project.exportSettings?.format ?? 'webm-vp8'
   );
-  const [format, setFormat] = useState<ExportFormatOption>('webm-vp8');
-  const [quality, setQuality] = useState<ExportQualityOption>('high');
+  const [quality, setQuality] = useState<ExportQualityOption>(
+    project.exportSettings?.quality ?? 'high'
+  );
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState('Ready to render in browser');
@@ -49,15 +58,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setResolutionScale(
-      project.canvasResolution === '720p'
-        ? 0.6667
-        : project.canvasResolution === '4k'
-          ? 2
-          : 1
+    setResolution(project.exportSettings?.resolution ?? project.canvasResolution ?? '1080p');
+    setFps(
+      project.exportSettings?.fps ??
+        (project.fps === 24 || project.fps === 60 ? project.fps : 30)
     );
-    setFps(project.fps === 24 || project.fps === 60 ? project.fps : 30);
-  }, [isOpen, project.canvasResolution, project.fps]);
+    setFormat(project.exportSettings?.format ?? 'webm-vp8');
+    setQuality(project.exportSettings?.quality ?? 'high');
+  }, [isOpen, project.canvasResolution, project.exportSettings, project.fps]);
 
   useEffect(() => {
     return () => {
@@ -84,9 +92,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   if (!isOpen) return null;
 
   const totalDur = getTimelineDuration(project.clips);
-  const baseDims = getCanvasDimensions(project.aspectRatio);
-  const outW = Math.max(2, Math.round((baseDims.width * resolutionScale) / 2) * 2);
-  const outH = Math.max(2, Math.round((baseDims.height * resolutionScale) / 2) * 2);
+  const { width: outW, height: outH } = getExportDimensions(project.aspectRatio, resolution);
+
+  const updateSettings = (patch: Partial<ProjectExportSettings>) => {
+    const next: ProjectExportSettings = {
+      resolution,
+      fps,
+      format,
+      quality,
+      ...patch,
+    };
+    if (patch.resolution !== undefined) setResolution(patch.resolution);
+    if (patch.fps !== undefined) setFps(patch.fps);
+    if (patch.format !== undefined) setFormat(patch.format);
+    if (patch.quality !== undefined) setQuality(patch.quality);
+    onSaveExportSettings?.(next);
+  };
 
   const startRender = async () => {
     if (project.clips.length === 0) {
@@ -111,7 +132,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         mediaMap,
         elementCache,
         blobUrlMap,
-        resolutionScale,
+        resolution,
         fpsOverride: fps,
         format,
         quality,
@@ -174,7 +195,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         <div className="p-4 space-y-4 overflow-y-auto tc-scroll">
           <div className="flex items-center justify-between text-xs text-zinc-200 bg-zinc-950 px-3 py-2.5 rounded-md border border-zinc-800">
             <span className="truncate font-medium">{project.name}</span>
-            <span className="font-mono-num tabular-nums text-zinc-400 shrink-0">
+            <span data-testid="export-resolution-summary" className="font-mono-num tabular-nums text-zinc-400 shrink-0">
               {outW}×{outH} · {fps}fps · {formatTimecode(totalDur)}
             </span>
           </div>
@@ -182,18 +203,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="space-y-1.5">
             <span className="text-[11px] font-medium text-zinc-400 block">Resolution</span>
             <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { scale: 0.6667, label: '720p HD' },
-                { scale: 1, label: '1080p Full' },
-                { scale: 2, label: '4K UHD' },
-              ].map((opt) => (
+              {(
+                [
+                  { id: '720p', label: '720p HD' },
+                  { id: '1080p', label: '1080p Full' },
+                  { id: '4k', label: '4K UHD' },
+                ] as const
+              ).map((opt) => (
                 <button
-                  key={opt.label}
+                  key={opt.id}
                   type="button"
                   disabled={rendering}
-                  onClick={() => setResolutionScale(opt.scale)}
+                  onClick={() => updateSettings({ resolution: opt.id })}
                   className={`h-8 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
-                    Math.abs(resolutionScale - opt.scale) < 0.05
+                    resolution === opt.id
                       ? 'bg-blue-500/15 border-blue-500/60 text-blue-400'
                       : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-zinc-200'
                   }`}
@@ -213,7 +236,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     key={rate}
                     type="button"
                     disabled={rendering}
-                    onClick={() => setFps(rate)}
+                    onClick={() => updateSettings({ fps: rate })}
                     className={`h-7 rounded text-[11px] font-mono-num tabular-nums transition-colors cursor-pointer ${
                       fps === rate
                         ? 'bg-zinc-800 text-blue-400 font-semibold'
@@ -240,7 +263,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     key={q.id}
                     type="button"
                     disabled={rendering}
-                    onClick={() => setQuality(q.id)}
+                    onClick={() => updateSettings({ quality: q.id })}
                     className={`h-7 rounded text-[11px] font-medium transition-colors cursor-pointer ${
                       quality === q.id
                         ? 'bg-zinc-800 text-blue-400 font-semibold'
@@ -268,7 +291,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   key={fmt.id}
                   type="button"
                   disabled={rendering}
-                  onClick={() => setFormat(fmt.id)}
+                  onClick={() => updateSettings({ format: fmt.id })}
                   className={`h-8 rounded-md text-[11px] font-medium border transition-colors cursor-pointer ${
                     format === fmt.id
                       ? 'bg-blue-500/15 border-blue-500/60 text-blue-400'

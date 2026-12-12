@@ -56,3 +56,29 @@ export function getCanvasDimensions(aspectRatio: '9:16' | '16:9' | '1:1' | '4:5'
       return { width: 864, height: 1080 };
   }
 }
+
+export function getExportDimensions(
+  aspectRatio: '9:16' | '16:9' | '1:1' | '4:5',
+  resolution: '720p' | '1080p' | '4k' = '1080p'
+): { width: number; height: number } {
+  const shortSide = resolution === '720p' ? 720 : resolution === '4k' ? 2160 : 1080;
+  let ratioW = 9;
+  let ratioH = 16;
+  if (aspectRatio === '16:9') {
+    ratioW = 16;
+    ratioH = 9;
+  } else if (aspectRatio === '1:1') {
+    ratioW = 1;
+    ratioH = 1;
+  } else if (aspectRatio === '4:5') {
+    ratioW = 4;
+    ratioH = 5;
+  }
+
+  const rawW = aspectRatio === '16:9' ? (shortSide * ratioW) / ratioH : shortSide;
+  const rawH = aspectRatio === '16:9' ? shortSide : (shortSide * ratioH) / ratioW;
+  return {
+    width: Math.max(2, Math.round(rawW / 2) * 2),
+    height: Math.max(2, Math.round(rawH / 2) * 2),
+  };
+}

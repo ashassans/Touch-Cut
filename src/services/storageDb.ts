@@ -1,11 +1,13 @@
-import type { MediaAsset, ProjectDocument } from '../types/editor';
+import type { MediaAsset, ProjectDocument, StyleTemplate } from '../types/editor';
 
 const DB_NAME = 'touch-cut-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PROJECTS = 'projects';
 const STORE_MEDIA = 'media';
 const STORE_BLOBS = 'blobs';
+const STORE_TEMPLATES = 'style_templates';
 const ACTIVE_PROJECT_KEY = 'touch_cut_active_project_id';
+const TEMPLATES_FALLBACK_KEY = 'touch_cut_style_templates_fallback_v1';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -27,6 +29,10 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_BLOBS)) {
         db.createObjectStore(STORE_BLOBS);
+      }
+      if (!db.objectStoreNames.contains(STORE_TEMPLATES)) {
+        const store = db.createObjectStore(STORE_TEMPLATES, { keyPath: 'id' });
+        store.createIndex('updatedAt', 'updatedAt', { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -124,6 +130,80 @@ export async function deleteMediaAssetFromDb(id: string): Promise<void> {
     tx.objectStore(STORE_BLOBS).delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function listStyleTemplatesFromDb(): Promise<StyleTemplate[]> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_TEMPLATES, 'readonly');
+      const req = tx.objectStore(STORE_TEMPLATES).getAll();
+      req.onsuccess = () => {
+        const items = (req.result as StyleTemplate[]) || [];
+        items.sort((a, b) => {
+          if (Boolean(a.isDefault) !== Boolean(b.isDefault)) return a.isDefault ? -1 : 1;
+          return b.updatedAt - a.updatedAt;
+        });
+        resolve(items);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    try {
+      const raw = localStorage.getItem(TEMPLATES_FALLBACK_KEY);
+      return raw ? (JSON.parse(raw) as StyleTemplate[]) : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
+export async function saveStyleTemplateToDb(template: StyleTemplate): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_TEMPLATES, 'readwrite');
+      tx.objectStore(STORE_TEMPLATES).put({ ...template, updatedAt: Date.now() });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    const list = await listStyleTemplatesFromDb();
+    const next = [template, ...list.filter((t) => t.id !== template.id)];
+    localStorage.setItem(TEMPLATES_FALLBACK_KEY, JSON.stringify(next));
+  }
+}
+
+export async function deleteStyleTemplateFromDb(id: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_TEMPLATES, 'readwrite');
+      tx.objectStore(STORE_TEMPLATES).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    const list = await listStyleTemplatesFromDb();
+    const next = list.filter((t) => t.id !== id);
+    localStorage.setItem(TEMPLATES_FALLBACK_KEY, JSON.stringify(next));
+  }
+}
+
+export async function setDefaultStyleTemplateInDb(templateId: string | null): Promise<StyleTemplate[]> {
+  const existing = await listStyleTemplatesFromDb();
+  const updated = existing.map((t) => ({
+    ...t,
+    isDefault: templateId ? t.id === templateId : false,
+    updatedAt: Date.now(),
+  }));
+  for (const tpl of updated) {
+    await saveStyleTemplateToDb(tpl);
+  }
+  return updated.sort((a, b) => {
+    if (Boolean(a.isDefault) !== Boolean(b.isDefault)) return a.isDefault ? -1 : 1;
+    return b.updatedAt - a.updatedAt;
   });
 }
 

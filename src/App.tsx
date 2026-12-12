@@ -18,13 +18,17 @@ import {
 import {
   deleteMediaAssetFromDb,
   deleteProjectFromDb,
+  deleteStyleTemplateFromDb,
   getActiveProjectId,
   getMediaBlobFromDb,
   listMediaAssetsFromDb,
   listProjectsFromDb,
+  listStyleTemplatesFromDb,
   saveMediaAssetToDb,
   saveProjectToDb,
+  saveStyleTemplateToDb,
   setActiveProjectId,
+  setDefaultStyleTemplateInDb,
 } from './services/storageDb';
 import {
   buildAudioDspChain,
@@ -47,8 +51,10 @@ import type {
   MarkerColor,
   MediaAsset,
   ProjectDocument,
+  ProjectExportSettings,
   StickerConfig,
   StockVideoHit,
+  StyleTemplate,
   TextStyle,
   TimelineClip,
   TimelineMarker,
@@ -57,10 +63,12 @@ import type {
   TtsVoiceName,
 } from './types/editor';
 import {
+  buildSrtImportBatch,
   buildSubtitleCuesFromScript,
   cuesToSingleSubtitleClip,
+  DEFAULT_SRT_IMPORT_OPTIONS,
   exportClipsToSrt,
-  parseSrtOrVtt,
+  type SrtImportOptions,
 } from './utils/subtitles';
 import { extractClipAudioWavBase64, requestAutoCaptions } from './services/captionsClient';
 import { analyzeAudioSamples, syncClipsToAudioBeats } from './utils/audioSync';
@@ -73,11 +81,19 @@ import {
 } from './utils/docFeatures';
 import { computeMediaSyncDecision } from './utils/playbackSync';
 import {
+  analyzeSilenceCutSummary,
   detectActiveSpeechSegmentsFromPcm,
   detectActiveSpeechSegmentsFromWaveform,
-  splitClipKeepActiveSegments,
+  rippleRemoveSilenceAcrossAllTracks,
+  shiftTimeAcrossRemovedIntervals,
+  type SilenceCutSummary,
   type SilenceRemovalOptions,
 } from './utils/silenceRemoval';
+import {
+  applyStyleTemplateToProject,
+  createProjectFromStyleTemplate,
+  extractStyleTemplateFromProject,
+} from './utils/styleTemplates';
 import { evaluateClipSpeedAtTime } from './utils/speedRamp';
 import { getCanvasDimensions } from './utils/timecode';
 import {
@@ -238,6 +254,11 @@ export default function App() {
   const [autoDuckOnVo, setAutoDuckOnVo] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [projectsModalTab, setProjectsModalTab] = useState<'projects' | 'templates'>('projects');
+  const [styleTemplates, setStyleTemplates] = useState<StyleTemplate[]>([]);
+  const styleTemplatesRef = useRef<StyleTemplate[]>([]);
+  styleTemplatesRef.current = styleTemplates;
+  const cachedPcmRef = useRef<Map<string, { samples: Float32Array; sampleRate: number }>>(new Map());
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [mobileSheet, setMobileSheet] = useState<MobileSheetMode>(null);
@@ -342,13 +363,13 @@ export default function App() {
 
   const hydrateMediaElement = useCallback(async (asset: MediaAsset) => {
     if (asset.source === 'procedural') return;
-    if (
-      elementCacheRef.current.videos.has(asset.id) ||
-      elementCacheRef.current.images.has(asset.id) ||
-      audioElMapRef.current.has(asset.id)
-    ) {
-      return;
-    }
+    const hasMainEl =
+      asset.mediaType === 'video'
+        ? elementCacheRef.current.videos.has(asset.id) && audioElMapRef.current.has(asset.id)
+        : asset.mediaType === 'image'
+          ? elementCacheRef.current.images.has(asset.id)
+          : audioElMapRef.current.has(asset.id);
+    if (hasMainEl) return;
 
     let url = blobUrlMapRef.current.get(asset.id);
     if (!url) {
@@ -360,22 +381,31 @@ export default function App() {
         url = asset.streamUrl;
       }
     }
-    if (!url) return;
+    if (!url || url.startsWith('procedural:')) return;
 
     const bumpFrame = () => setMediaFrameTick((n) => (n + 1) % 1_000_000);
 
     if (asset.mediaType === 'video') {
-      const vid = document.createElement('video');
-      vid.preload = 'auto';
-      vid.muted = true;
-      vid.playsInline = true;
-      vid.crossOrigin = 'anonymous';
-      vid.addEventListener('loadeddata', bumpFrame);
-      vid.addEventListener('canplay', bumpFrame);
-      vid.addEventListener('seeked', bumpFrame);
-      vid.src = url;
-      vid.load();
-      elementCacheRef.current.videos.set(asset.id, vid);
+      if (!elementCacheRef.current.videos.has(asset.id)) {
+        const vid = document.createElement('video');
+        vid.preload = 'auto';
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.crossOrigin = 'anonymous';
+        vid.addEventListener('loadeddata', bumpFrame);
+        vid.addEventListener('canplay', bumpFrame);
+        vid.addEventListener('seeked', bumpFrame);
+        vid.src = url;
+        vid.load();
+        elementCacheRef.current.videos.set(asset.id, vid);
+      }
+      if (!audioElMapRef.current.has(asset.id)) {
+        const aud = document.createElement('audio');
+        aud.crossOrigin = 'anonymous';
+        aud.src = url;
+        aud.preload = 'auto';
+        audioElMapRef.current.set(asset.id, aud);
+      }
     } else if (asset.mediaType === 'image') {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -384,21 +414,42 @@ export default function App() {
       elementCacheRef.current.images.set(asset.id, img);
     } else if (asset.mediaType === 'audio') {
       const aud = document.createElement('audio');
+      aud.crossOrigin = 'anonymous';
       aud.src = url;
       aud.preload = 'auto';
       audioElMapRef.current.set(asset.id, aud);
     }
   }, []);
 
+  const createProjectWithDefaults = useCallback((name: string): ProjectDocument => {
+    const defTpl = styleTemplatesRef.current.find((t) => t.isDefault);
+    return defTpl
+      ? createProjectFromStyleTemplate(name, defTpl, makeId('proj'))
+      : createEmptyProject(name);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        let dbProjects = await listProjectsFromDb();
-        let dbMedia = await listMediaAssetsFromDb();
+        const [loadedProjects, loadedMedia, dbTemplates] = await Promise.all([
+          listProjectsFromDb(),
+          listMediaAssetsFromDb(),
+          listStyleTemplatesFromDb(),
+        ]);
+        let dbProjects = loadedProjects;
+        let dbMedia = loadedMedia;
+
+        styleTemplatesRef.current = dbTemplates;
+        if (!cancelled) {
+          setStyleTemplates(dbTemplates);
+        }
 
         if (dbProjects.length === 0) {
-          const starter = createEmptyProject('Untitled Cut');
+          const defaultTpl = dbTemplates.find((t) => t.isDefault);
+          const starter = defaultTpl
+            ? createProjectFromStyleTemplate('Untitled Cut', defaultTpl, makeId('proj'))
+            : createEmptyProject('Untitled Cut');
           await saveProjectToDb(starter);
           setActiveProjectId(starter.id);
           dbProjects = [starter];
@@ -602,7 +653,16 @@ export default function App() {
               liveAudioCtxRef.current.resume().catch(() => {});
             }
             dspEntry.dsp.updateSettings(clip.audioDsp);
-            dspEntry.dsp.output.gain.value = aud.muted ? 0 : effGain;
+            const targetGain = aud.muted ? 0 : effGain;
+            if (liveAudioCtxRef.current) {
+              dspEntry.dsp.output.gain.setTargetAtTime(
+                targetGain,
+                liveAudioCtxRef.current.currentTime,
+                0.03
+              );
+            } else {
+              dspEntry.dsp.output.gain.value = targetGain;
+            }
             aud.volume = 1;
           } else {
             aud.volume = Math.max(0, Math.min(1, effGain));
@@ -715,6 +775,10 @@ export default function App() {
             ? getTrackAppendTime(activeProject.clips, track.id)
             : Math.max(0, playheadRef.current);
 
+      const isVoice = asset.source === 'voiceover';
+      const duckEnabled = activeProject.defaultDucking?.enabled ?? true;
+      const duckAmount = activeProject.defaultDucking?.amount ?? 0.55;
+
       const newClip: TimelineClip = {
         id: makeId('clip'),
         trackId: track.id,
@@ -738,6 +802,16 @@ export default function App() {
           targetType === 'overlay'
             ? { x: 0, y: 0, scale: 0.55, rotation: 0, opacity: 1 }
             : createDefaultTransform(),
+        ...(targetType === 'audio'
+          ? {
+              audioRole: isVoice ? ('voiceover' as const) : ('music' as const),
+              audioDsp: {
+                ...createDefaultAudioDsp(),
+                ducking: isVoice ? false : duckEnabled,
+                duckingAmount: duckAmount,
+              },
+            }
+          : {}),
       };
 
       commitProjectChange((p) => ({
@@ -869,6 +943,12 @@ export default function App() {
         filter: 'none',
         adjustments: createDefaultAdjustments(),
         transform: createDefaultTransform(),
+        audioRole: 'music',
+        audioDsp: {
+          ...createDefaultAudioDsp(),
+          ducking: activeProject.defaultDucking?.enabled ?? true,
+          duckingAmount: activeProject.defaultDucking?.amount ?? 0.55,
+        },
       };
 
       commitProjectChange((p) => {
@@ -905,8 +985,9 @@ export default function App() {
       if (!textTrack) return;
 
       const baseTransform = createDefaultTransform();
+      const capDefaults = stylePatch.isSubtitle ? activeProject.defaultCaptionStyle : undefined;
       if (stylePatch.isSubtitle) {
-        baseTransform.y = 0.34;
+        baseTransform.y = capDefaults?.positionY ?? 0.34;
       }
 
       const clip: TimelineClip = {
@@ -930,24 +1011,27 @@ export default function App() {
         transform: baseTransform,
         textStyle: {
           text: stylePatch.text || 'New Caption',
-          fontFamily: stylePatch.fontFamily || 'Plus Jakarta Sans',
-          fontSize: stylePatch.fontSize || 56,
-          color: stylePatch.color || '#FFFFFF',
-          backgroundColor: stylePatch.backgroundColor || 'transparent',
-          strokeColor: stylePatch.strokeColor || '#000000',
-          strokeWidth: stylePatch.strokeWidth ?? 3,
-          shadowEnabled: stylePatch.shadowEnabled ?? false,
-          shadowColor: stylePatch.shadowColor || 'rgba(0,0,0,0.85)',
-          shadowBlur: stylePatch.shadowBlur ?? 10,
-          shadowOffsetX: stylePatch.shadowOffsetX ?? 2,
-          shadowOffsetY: stylePatch.shadowOffsetY ?? 4,
-          gradientEnabled: stylePatch.gradientEnabled ?? false,
-          gradientStart: stylePatch.gradientStart || '#00E5D1',
-          gradientEnd: stylePatch.gradientEnd || '#FF3B7F',
-          gradientAngle: stylePatch.gradientAngle ?? 90,
+          fontFamily: stylePatch.fontFamily || capDefaults?.fontFamily || 'Plus Jakarta Sans',
+          fontSize: stylePatch.fontSize || capDefaults?.fontSize || 56,
+          color: stylePatch.color || capDefaults?.color || '#FFFFFF',
+          backgroundColor: stylePatch.backgroundColor || capDefaults?.backgroundColor || 'transparent',
+          strokeColor: stylePatch.strokeColor || capDefaults?.strokeColor || '#000000',
+          strokeWidth: stylePatch.strokeWidth ?? capDefaults?.strokeWidth ?? 3,
+          shadowEnabled: stylePatch.shadowEnabled ?? capDefaults?.shadowEnabled ?? false,
+          shadowColor: stylePatch.shadowColor || capDefaults?.shadowColor || 'rgba(0,0,0,0.85)',
+          shadowBlur: stylePatch.shadowBlur ?? capDefaults?.shadowBlur ?? 10,
+          shadowOffsetX: stylePatch.shadowOffsetX ?? capDefaults?.shadowOffsetX ?? 2,
+          shadowOffsetY: stylePatch.shadowOffsetY ?? capDefaults?.shadowOffsetY ?? 4,
+          gradientEnabled: stylePatch.gradientEnabled ?? capDefaults?.gradientEnabled ?? false,
+          gradientStart: stylePatch.gradientStart || capDefaults?.gradientStart || '#00E5D1',
+          gradientEnd: stylePatch.gradientEnd || capDefaults?.gradientEnd || '#FF3B7F',
+          gradientAngle: stylePatch.gradientAngle ?? capDefaults?.gradientAngle ?? 90,
+          wordHighlightEnabled: stylePatch.wordHighlightEnabled ?? capDefaults?.wordHighlightEnabled,
+          wordHighlightColor: stylePatch.wordHighlightColor || capDefaults?.wordHighlightColor,
+          wordActiveTextColor: stylePatch.wordActiveTextColor || capDefaults?.wordActiveTextColor,
           isSubtitle: stylePatch.isSubtitle ?? false,
-          align: stylePatch.align || 'center',
-          animation: stylePatch.animation || 'pop',
+          align: stylePatch.align || capDefaults?.align || 'center',
+          animation: stylePatch.animation || capDefaults?.animation || 'pop',
         },
       };
 
@@ -956,7 +1040,7 @@ export default function App() {
       setMobileSheet(null);
       showToast(`Added "${label}" overlay`);
     },
-    [activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+    [activeProject.tracks, activeProject.defaultCaptionStyle, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleAddSticker = useCallback(
@@ -1004,28 +1088,33 @@ export default function App() {
   );
 
   const handleImportSubtitles = useCallback(
-    (rawText: string) => {
-      const cues = parseSrtOrVtt(rawText);
-      if (cues.length === 0) {
-        showToast('No valid .srt or .vtt cues found in file');
+    (rawText: string, options: SrtImportOptions = DEFAULT_SRT_IMPORT_OPTIONS) => {
+      const batch = buildSrtImportBatch(
+        activeProject,
+        rawText,
+        {
+          ...options,
+          baseStyle: activeProject.defaultCaptionStyle,
+          positionY: activeProject.defaultCaptionStyle?.positionY,
+        },
+        makeId
+      );
+      if (batch.cueCount === 0) {
+        showToast('No valid .srt or .vtt cues found (or cues shifted before 0s)');
         return;
       }
-      const textTrack = activeProject.tracks.find((t) => t.type === 'text');
-      if (!textTrack) return;
-      const unifiedClip = cuesToSingleSubtitleClip(cues, textTrack.id, makeId('sub'));
-      if (!unifiedClip) return;
-      commitProjectChange((p) => ({
-        ...p,
-        clips: [
-          ...p.clips.filter((c) => !(c.trackType === 'text' && c.textStyle?.isSubtitle)),
-          unifiedClip,
-        ],
-      }));
-      setSelectedClipId(unifiedClip.id);
+      commitProjectChange(() => batch.nextProject);
+      if (batch.createdSubClipId) {
+        setSelectedClipId(batch.createdSubClipId);
+      }
       setMobileSheet(null);
-      showToast(`Imported ${cues.length} timed cues into 1 subtitle clip`);
+      const parts: string[] = [`${batch.cueCount} cues`];
+      if (batch.createdSubClipId) parts.push('captions');
+      if (batch.addedMarkersCount > 0) parts.push(`${batch.addedMarkersCount} markers`);
+      if (batch.splitClipsCount > 0) parts.push(`${batch.splitClipsCount} main video splits`);
+      showToast(`SRT batch imported (${parts.join(' · ')}) — Ctrl+Z undoes all`);
     },
-    [activeProject.tracks, commitProjectChange, showToast]
+    [activeProject, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleGenerateSubtitles = useCallback(
@@ -1039,9 +1128,26 @@ export default function App() {
       if (!textTrack) return;
       const unifiedClip = cuesToSingleSubtitleClip(cues, textTrack.id, makeId('sub'), {
         wordHighlight,
-        highlightColor: '#00E5D1',
+        highlightColor: activeProject.defaultCaptionStyle?.wordHighlightColor || '#00E5D1',
       });
       if (!unifiedClip) return;
+      if (activeProject.defaultCaptionStyle && unifiedClip.textStyle) {
+        unifiedClip.textStyle = {
+          ...unifiedClip.textStyle,
+          ...activeProject.defaultCaptionStyle,
+          text: unifiedClip.textStyle.text,
+          words: unifiedClip.textStyle.words,
+          subtitleCues: unifiedClip.textStyle.subtitleCues,
+          wordHighlightEnabled: wordHighlight || activeProject.defaultCaptionStyle.wordHighlightEnabled,
+          isSubtitle: true,
+        };
+        if (activeProject.defaultCaptionStyle.positionY !== undefined) {
+          unifiedClip.transform = {
+            ...unifiedClip.transform,
+            y: activeProject.defaultCaptionStyle.positionY,
+          };
+        }
+      }
       commitProjectChange((p) => ({
         ...p,
         clips: [
@@ -1053,7 +1159,7 @@ export default function App() {
       setMobileSheet(null);
       showToast(`Created 1 subtitle clip with ${cues.length} timed cues`);
     },
-    [activeProject.tracks, commitProjectChange, showToast]
+    [activeProject.tracks, activeProject.defaultCaptionStyle, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleExportSrt = useCallback(() => {
@@ -1464,7 +1570,7 @@ export default function App() {
 
   const handleCreateNewProject = useCallback(async () => {
     const name = `Project ${projects.length + 1}`;
-    const fresh = createEmptyProject(name);
+    const fresh = createProjectWithDefaults(name);
     await saveProjectToDb(fresh);
     setProjects((prev) => [fresh, ...prev]);
     setIsPlaying(false);
@@ -1475,7 +1581,7 @@ export default function App() {
     setActiveProject(fresh);
     setActiveProjectId(fresh.id);
     showToast(`Created "${name}"`);
-  }, [projects.length, showToast]);
+  }, [projects.length, createProjectWithDefaults, setSelectedClipId, showToast]);
 
   const handleDownloadFramePng = useCallback(() => {
     const dims = getCanvasDimensions(activeProject.aspectRatio);
@@ -2186,14 +2292,14 @@ export default function App() {
         showToast('No decodable audio track found on this clip');
         return;
       }
-      const nextVol = computeLoudnessMatchVolume(db, -16);
+      const nextVol = computeLoudnessMatchVolume(db, -14);
       commitProjectChange((p) => ({
         ...p,
         clips: p.clips.map((c) =>
           c.id === clipId ? { ...c, loudnessDb: db, volume: nextVol } : c
         ),
       }));
-      showToast(`Matched "${target.name}" (${db.toFixed(1)} dB → ${Math.round(nextVol * 100)}%)`);
+      showToast(`Normalized "${target.name}" (${db.toFixed(1)} dB → -14 LUFS)`);
     },
     [activeProject.clips, measureClipLoudnessDb, commitProjectChange, showToast]
   );
@@ -2210,14 +2316,14 @@ export default function App() {
             c.audioRole !== 'ambient'))
     );
     if (speechClips.length === 0) {
-      showToast('No speech or voiceover clips found to loudness-match');
+      showToast('No speech or voiceover clips found to normalize');
       return;
     }
     const updates = new Map<string, { db: number; vol: number }>();
     for (const c of speechClips) {
       const db = await measureClipLoudnessDb(c);
       if (db !== null) {
-        updates.set(c.id, { db, vol: computeLoudnessMatchVolume(db, -16) });
+        updates.set(c.id, { db, vol: computeLoudnessMatchVolume(db, -14) });
       }
     }
     if (updates.size === 0) {
@@ -2231,70 +2337,130 @@ export default function App() {
         return u ? { ...c, loudnessDb: u.db, volume: u.vol } : c;
       }),
     }));
-    showToast(`Loudness-matched ${updates.size} speech clip${updates.size === 1 ? '' : 's'} to -16 LUFS`);
+    showToast(`Normalized ${updates.size} speech clip${updates.size === 1 ? '' : 's'} to -14 LUFS`);
   }, [activeProject.clips, measureClipLoudnessDb, commitProjectChange, showToast]);
 
-  const handleRemoveClipSilences = useCallback(
-    async (clipId: string, opts: SilenceRemovalOptions) => {
-      const clip = activeProject.clips.find((c) => c.id === clipId);
-      if (!clip) return;
+  const resolveActiveSpeechSegmentsForClip = useCallback(
+    async (
+      clip: TimelineClip,
+      opts: SilenceRemovalOptions
+    ): Promise<Array<{ start: number; end: number }>> => {
       const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : undefined;
-
-      let activeSegments: Array<{ start: number; end: number }> = [];
-      const arrayBuffer = await loadClipAudioBuffer(clip);
-      if (arrayBuffer) {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          try {
-            const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
-            activeSegments = detectActiveSpeechSegmentsFromPcm(
-              decoded.getChannelData(0),
-              decoded.sampleRate,
-              opts
-            );
-          } catch {
-            // fallback to waveform below
-          } finally {
-            ctx.close().catch(() => {});
+      if (clip.mediaId) {
+        let cached = cachedPcmRef.current.get(clip.mediaId);
+        if (!cached) {
+          const arrayBuffer = await loadClipAudioBuffer(clip);
+          if (arrayBuffer) {
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            if (AudioCtx) {
+              const ctx = new AudioCtx();
+              try {
+                const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+                cached = {
+                  samples: new Float32Array(decoded.getChannelData(0)),
+                  sampleRate: decoded.sampleRate,
+                };
+                cachedPcmRef.current.set(clip.mediaId, cached);
+              } catch {
+                // fallback to waveform below
+              } finally {
+                ctx.close().catch(() => {});
+              }
+            }
           }
+        }
+        if (cached) {
+          return detectActiveSpeechSegmentsFromPcm(cached.samples, cached.sampleRate, opts);
         }
       }
 
-      if (activeSegments.length === 0 && asset?.waveform && asset.waveform.length > 0) {
-        activeSegments = detectActiveSpeechSegmentsFromWaveform(
+      if (asset?.waveform && asset.waveform.length > 0) {
+        return detectActiveSpeechSegmentsFromWaveform(
           asset.waveform,
           asset.duration || clip.sourceDuration || clip.duration,
           opts
         );
       }
+      return [];
+    },
+    [mediaMap, loadClipAudioBuffer]
+  );
 
+  const handlePreviewClipSilences = useCallback(
+    async (clipId: string, opts: SilenceRemovalOptions): Promise<SilenceCutSummary | null> => {
+      const clip = activeProject.clips.find((c) => c.id === clipId);
+      if (!clip) return null;
+      const segs = await resolveActiveSpeechSegmentsForClip(clip, opts);
+      if (segs.length === 0) {
+        return {
+          pauseCount: 0,
+          keptSec: clip.duration,
+          cutSec: 0,
+          cutPct: 0,
+        };
+      }
+      return analyzeSilenceCutSummary(clip, segs);
+    },
+    [activeProject.clips, resolveActiveSpeechSegmentsForClip]
+  );
+
+  const handleRemoveClipSilences = useCallback(
+    async (clipId: string, opts: SilenceRemovalOptions) => {
+      const clip = activeProject.clips.find((c) => c.id === clipId);
+      if (!clip) return;
+
+      const activeSegments = await resolveActiveSpeechSegmentsForClip(clip, opts);
       if (activeSegments.length === 0) {
         showToast('No decodable audio stream or silent gaps detected in this clip');
         return;
       }
 
-      const newClips = splitClipKeepActiveSegments(clip, activeSegments, opts.rippleClose, (idx) =>
-        makeId(`sil${idx}`)
+      const res = rippleRemoveSilenceAcrossAllTracks(
+        activeProject.clips,
+        clipId,
+        activeSegments,
+        opts.rippleClose,
+        makeId
       );
 
-      if (newClips.length <= 1 && Math.abs((newClips[0]?.duration || clip.duration) - clip.duration) < 0.15) {
-        showToast('No long silent gaps detected with current threshold');
+      if (res.removedIntervals.length === 0) {
+        showToast('No silent gaps detected with current threshold & padding');
         return;
       }
 
-      commitProjectChange((p) => ({
-        ...p,
-        clips: p.clips
-          .flatMap((c) => (c.id === clipId ? newClips : [c]))
-          .sort((a, b) => a.startTime - b.startTime),
-      }));
-      setSelectedClipId(newClips[0].id);
-      showToast(`Removed silences → ${newClips.length} active segments`);
+      const totalCutSec = res.removedIntervals.reduce((acc, g) => acc + (g.end - g.start), 0);
+
+      commitProjectChange((p) => {
+        const nextMarkers =
+          opts.rippleClose && res.removedIntervals.length > 0
+            ? (p.markers || []).map((m) => ({
+                ...m,
+                time: shiftTimeAcrossRemovedIntervals(m.time, res.removedIntervals),
+              }))
+            : p.markers;
+        const nextBeats =
+          opts.rippleClose && res.removedIntervals.length > 0
+            ? p.beatMarkers.map((b) => shiftTimeAcrossRemovedIntervals(b, res.removedIntervals))
+            : p.beatMarkers;
+
+        return {
+          ...p,
+          clips: res.clips,
+          markers: nextMarkers,
+          beatMarkers: nextBeats,
+        };
+      });
+
+      setSelectedClipId(res.clips.find((c) => c.id === clipId)?.id || res.clips[0]?.id || null);
+      showToast(
+        opts.rippleClose
+          ? `Cut ${res.removedIntervals.length} pauses (-${totalCutSec.toFixed(1)}s) · synced across all tracks`
+          : `Split into ${res.sourceReplacementCount} active speech segments`
+      );
     },
-    [activeProject.clips, mediaMap, loadClipAudioBuffer, commitProjectChange, setSelectedClipId, showToast]
+    [activeProject.clips, resolveActiveSpeechSegmentsForClip, commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleAutoTranscribeCaptions = useCallback(
@@ -2369,8 +2535,29 @@ export default function App() {
           cues,
           textTrack.id,
           makeId('aicap'),
-          { wordHighlight, highlightColor: '#00E5D1' }
+          {
+            wordHighlight,
+            highlightColor: p.defaultCaptionStyle?.wordHighlightColor || '#00E5D1',
+          }
         );
+        if (unifiedClip && p.defaultCaptionStyle && unifiedClip.textStyle) {
+          unifiedClip.textStyle = {
+            ...unifiedClip.textStyle,
+            ...p.defaultCaptionStyle,
+            text: unifiedClip.textStyle.text,
+            words: unifiedClip.textStyle.words,
+            subtitleCues: unifiedClip.textStyle.subtitleCues,
+            wordHighlightEnabled:
+              wordHighlight || p.defaultCaptionStyle.wordHighlightEnabled,
+            isSubtitle: true,
+          };
+          if (p.defaultCaptionStyle.positionY !== undefined) {
+            unifiedClip.transform = {
+              ...unifiedClip.transform,
+              y: p.defaultCaptionStyle.positionY,
+            };
+          }
+        }
         createdClipId = unifiedClip?.id || null;
         return {
           ...p,
@@ -2778,7 +2965,94 @@ export default function App() {
     (name: string) => commitProjectChange((p) => ({ ...p, name })),
     [commitProjectChange]
   );
-  const handleOpenProjects = useCallback(() => setProjectsOpen(true), []);
+  const handleOpenProjects = useCallback(() => {
+    setProjectsModalTab('projects');
+    setProjectsOpen(true);
+  }, []);
+  const handleOpenTemplates = useCallback(() => {
+    setProjectsModalTab('templates');
+    setProjectsOpen(true);
+  }, []);
+
+  const handleSaveStyleTemplate = useCallback(
+    async (name: string) => {
+      const tpl = extractStyleTemplateFromProject(activeProject, name, {
+        id: makeId('tpl'),
+        selectedClipId,
+        exportSettings: activeProject.exportSettings,
+        isDefault: styleTemplatesRef.current.length === 0,
+      });
+      await saveStyleTemplateToDb(tpl);
+      setStyleTemplates((prev) => [tpl, ...prev]);
+      showToast(`Saved style template "${tpl.name}"`);
+    },
+    [activeProject, selectedClipId, showToast]
+  );
+
+  const handleApplyStyleTemplate = useCallback(
+    (templateId: string) => {
+      const tpl = styleTemplatesRef.current.find((t) => t.id === templateId);
+      if (!tpl) return;
+      commitProjectChange((p) => applyStyleTemplateToProject(p, tpl));
+      showToast(`Applied "${tpl.name}" (all media preserved)`);
+    },
+    [commitProjectChange, showToast]
+  );
+
+  const handleRenameStyleTemplate = useCallback(
+    async (templateId: string, nextName: string) => {
+      const clean = nextName.trim();
+      if (!clean) return;
+      const target = styleTemplatesRef.current.find((t) => t.id === templateId);
+      if (!target) return;
+      const updated = { ...target, name: clean, updatedAt: Date.now() };
+      await saveStyleTemplateToDb(updated);
+      setStyleTemplates((prev) => prev.map((t) => (t.id === templateId ? updated : t)));
+      showToast(`Renamed template to "${clean}"`);
+    },
+    [showToast]
+  );
+
+  const handleDeleteStyleTemplate = useCallback(
+    async (templateId: string) => {
+      await deleteStyleTemplateFromDb(templateId);
+      setStyleTemplates((prev) => prev.filter((t) => t.id !== templateId));
+      showToast('Deleted style template');
+    },
+    [showToast]
+  );
+
+  const handleSetDefaultStyleTemplate = useCallback(
+    async (templateId: string | null) => {
+      const next = await setDefaultStyleTemplateInDb(templateId);
+      setStyleTemplates(next);
+      showToast(
+        templateId
+          ? `Set "${next.find((t) => t.id === templateId)?.name || 'template'}" as default for new projects`
+          : 'Cleared default template'
+      );
+    },
+    [showToast]
+  );
+
+  const handleCreateProjectFromTemplate = useCallback(
+    async (templateId: string, projectName: string) => {
+      const tpl = styleTemplatesRef.current.find((t) => t.id === templateId);
+      const fresh = createProjectFromStyleTemplate(projectName, tpl, makeId('proj'));
+      await saveProjectToDb(fresh);
+      setProjects((prev) => [fresh, ...prev]);
+      setIsPlaying(false);
+      setPlayheadTime(0);
+      setSelectedClipId(null);
+      setPast([]);
+      setFuture([]);
+      setActiveProject(fresh);
+      setActiveProjectId(fresh.id);
+      showToast(`Created "${projectName}" from template`);
+    },
+    [setSelectedClipId, showToast]
+  );
+
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
   const handleOpenExport = useCallback(() => {
     setIsPlaying(false);
@@ -3079,6 +3353,7 @@ export default function App() {
         lastSavedAt={activeProject.updatedAt}
         onRenameProject={handleRenameProject}
         onOpenProjects={handleOpenProjects}
+        onOpenTemplates={handleOpenTemplates}
         onCreateNewProject={handleCreateNewProject}
         onImportMedia={() => hiddenImportInputRef.current?.click()}
         onOpenShortcuts={handleOpenShortcuts}
@@ -3303,6 +3578,7 @@ export default function App() {
                   onApplyJCutLCut={handleApplyJCutLCut}
                   onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
                   onRemoveSilences={handleRemoveClipSilences}
+                  onPreviewSilences={handlePreviewClipSilences}
                   onSeek={handleSeek}
                 />
               </div>
@@ -3331,6 +3607,7 @@ export default function App() {
                   onApplyJCutLCut={handleApplyJCutLCut}
                   onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
                   onRemoveSilences={handleRemoveClipSilences}
+                  onPreviewSilences={handlePreviewClipSilences}
                   onSeek={handleSeek}
                 />
               </div>
@@ -3559,6 +3836,7 @@ export default function App() {
                   onApplyJCutLCut={handleApplyJCutLCut}
                   onLoudnessMatchClip={(id) => void handleLoudnessMatchClip(id)}
                   onRemoveSilences={handleRemoveClipSilences}
+                  onPreviewSilences={handlePreviewClipSilences}
                   onSeek={handleSeek}
                   compactMobile
                 />
@@ -3595,11 +3873,14 @@ export default function App() {
         onToggleReverse={handleToggleClipReverse}
       />
 
-      {/* Projects Switcher Modal */}
+      {/* Projects & Style Templates Modal */}
       <ProjectsModal
         isOpen={projectsOpen}
+        initialTab={projectsModalTab}
         projects={projects}
         activeProjectId={activeProject.id}
+        activeProject={activeProject}
+        templates={styleTemplates}
         onClose={() => setProjectsOpen(false)}
         onSelectProject={(id) => {
           const target = projects.find((p) => p.id === id);
@@ -3614,7 +3895,7 @@ export default function App() {
           }
         }}
         onCreateProject={async (name) => {
-          const fresh = createEmptyProject(name);
+          const fresh = createProjectWithDefaults(name);
           await saveProjectToDb(fresh);
           setProjects((prev) => [fresh, ...prev]);
           setIsPlaying(false);
@@ -3649,6 +3930,14 @@ export default function App() {
             setActiveProjectId(remaining[0].id);
           }
         }}
+        onSaveTemplate={(name) => void handleSaveStyleTemplate(name)}
+        onApplyTemplate={handleApplyStyleTemplate}
+        onRenameTemplate={(id, name) => void handleRenameStyleTemplate(id, name)}
+        onDeleteTemplate={(id) => void handleDeleteStyleTemplate(id)}
+        onSetDefaultTemplate={(id) => void handleSetDefaultStyleTemplate(id)}
+        onCreateProjectFromTemplate={(tplId, projName) =>
+          void handleCreateProjectFromTemplate(tplId, projName)
+        }
       />
 
       {/* Browser Video Export Modal */}
@@ -3658,6 +3947,17 @@ export default function App() {
         mediaMap={mediaMap}
         elementCache={elementCacheRef.current}
         blobUrlMap={blobUrlMapRef.current}
+        onSaveExportSettings={(settings: ProjectExportSettings) =>
+          commitProjectChange(
+            (p) => ({
+              ...p,
+              exportSettings: settings,
+              canvasResolution: settings.resolution,
+              fps: settings.fps,
+            }),
+            false
+          )
+        }
         onClose={() => setExportOpen(false)}
       />
 

@@ -4,7 +4,7 @@ import { buildAudioDspChain, computeEffectiveClipAudioGain } from './audioDsp';
 import { type MediaElementCache, renderProjectFrame } from '../utils/compositor';
 import { computeMediaSyncDecision } from '../utils/playbackSync';
 import { evaluateClipSpeedAtTime, integrateSpeedRampSourceTime } from '../utils/speedRamp';
-import { getCanvasDimensions } from '../utils/timecode';
+import { getCanvasDimensions, getExportDimensions } from '../utils/timecode';
 import { getSourceTimeForClip, getTimelineDuration } from '../utils/timeline';
 
 export type ExportFormatOption = 'webm-vp8' | 'webm-vp9' | 'mp4-auto';
@@ -15,6 +15,7 @@ export interface ExportOptions {
   mediaMap: Map<string, MediaAsset>;
   elementCache: MediaElementCache;
   blobUrlMap: Map<string, string>;
+  resolution?: '720p' | '1080p' | '4k';
   resolutionScale?: number;
   fpsOverride?: 24 | 30 | 60;
   format?: ExportFormatOption;
@@ -413,7 +414,8 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
     mediaMap,
     elementCache,
     blobUrlMap,
-    resolutionScale = 0.75,
+    resolution,
+    resolutionScale = 1,
     fpsOverride,
     format = 'webm-vp8',
     quality = 'high',
@@ -422,9 +424,16 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
   } = opts;
 
   const totalDuration = Math.max(0.5, getTimelineDuration(project.clips));
-  const baseDims = getCanvasDimensions(project.aspectRatio);
-  const width = Math.max(2, Math.round((baseDims.width * resolutionScale) / 2) * 2);
-  const height = Math.max(2, Math.round((baseDims.height * resolutionScale) / 2) * 2);
+  const resolvedDims = resolution
+    ? getExportDimensions(project.aspectRatio, resolution)
+    : (() => {
+        const baseDims = getCanvasDimensions(project.aspectRatio);
+        return {
+          width: Math.max(2, Math.round((baseDims.width * resolutionScale) / 2) * 2),
+          height: Math.max(2, Math.round((baseDims.height * resolutionScale) / 2) * 2),
+        };
+      })();
+  const { width, height } = resolvedDims;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -503,7 +512,12 @@ export async function exportProjectToVideo(opts: ExportOptions): Promise<{ blob:
   try {
     const mutedTrackIds = new Set(project.tracks.filter((t) => t.muted).map((t) => t.id));
     const audioClips = project.clips.filter(
-      (c) => c.trackType === 'audio' && !c.muted && !mutedTrackIds.has(c.trackId) && c.mediaId
+      (c) =>
+        (c.trackType === 'audio' || c.trackType === 'main' || c.trackType === 'overlay') &&
+        !c.muted &&
+        !mutedTrackIds.has(c.trackId) &&
+        c.mediaId &&
+        c.volume > 0.001
     );
     if (audioClips.length > 0 && AudioCtx) {
       audioCtx = new AudioCtx();

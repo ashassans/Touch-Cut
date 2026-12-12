@@ -61,7 +61,7 @@ export function computeEffectiveClipAudioGain(
   const localT = Math.max(0, timelineTime - clip.startTime);
   const keyframedVol = evaluateClipVolumeAtTime(clip, localT);
   const duckMul = computeDuckedMultiplier(clip, allClips, tracks, timelineTime);
-  return Math.max(0, Math.min(2, keyframedVol * duckMul));
+  return Math.max(0, Math.min(3, keyframedVol * duckMul));
 }
 
 export interface DspChainNodes {

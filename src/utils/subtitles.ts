@@ -1,5 +1,12 @@
-import type { CaptionWordTiming, TextStyle, TimedSubtitleCue, TimelineClip } from '../types/editor';
-import { createDefaultAdjustments } from './timeline';
+import type {
+  CaptionWordTiming,
+  ProjectDocument,
+  TextStyle,
+  TimedSubtitleCue,
+  TimelineClip,
+  TimelineMarker,
+} from '../types/editor';
+import { createDefaultAdjustments, splitClipAtTime } from './timeline';
 
 export interface SubtitleCue {
   startTime: number;
@@ -12,6 +19,22 @@ export interface SubtitleClipBuildOptions {
   wordHighlight?: boolean;
   highlightColor?: string;
 }
+
+export interface SrtImportOptions {
+  createCaptions: boolean;
+  addMarkers: boolean;
+  splitMainVideoClips: boolean;
+  offsetSec: number;
+  baseStyle?: Partial<TextStyle>;
+  positionY?: number;
+}
+
+export const DEFAULT_SRT_IMPORT_OPTIONS: SrtImportOptions = {
+  createCaptions: true,
+  addMarkers: false,
+  splitMainVideoClips: false,
+  offsetSec: 0,
+};
 
 function parseTimestampToken(raw: string): number | null {
   const cleaned = raw.trim().replace(',', '.');
@@ -362,3 +385,190 @@ export function exportClipsToSrt(clips: TimelineClip[]): string {
     })
     .join('\n\n');
 }
+
+/**
+ * Shifts all subtitle cues by `offsetSec` seconds, clamping negative starts to 0
+ * and dropping cues that end completely before 0s.
+ */
+export function shiftSubtitleCues(cues: SubtitleCue[], offsetSec: number): SubtitleCue[] {
+  if (!Number.isFinite(offsetSec) || Math.abs(offsetSec) < 0.0005) {
+    return cues.map((c) => ({ ...c }));
+  }
+  return cues
+    .map((cue) => {
+      const rawEnd = Number((cue.endTime + offsetSec).toFixed(3));
+      const startTime = Math.max(0, Number((cue.startTime + offsetSec).toFixed(3)));
+      const endTime = Math.max(startTime + 0.1, rawEnd);
+      return rawEnd > 0.05
+        ? {
+            ...cue,
+            startTime,
+            endTime,
+          }
+        : null;
+    })
+    .filter((c): c is SubtitleCue => Boolean(c));
+}
+
+/**
+ * Splits ONLY main-track video/photo clips at the given cue boundary timestamps.
+ * Never splits audio/voiceover, overlay, text, or effect clips so voiceover stays continuous.
+ */
+export function splitMainTrackClipsAtBoundaries(
+  clips: TimelineClip[],
+  boundaryTimes: number[],
+  idFactory: (prefix: string, idx: number) => string = (prefix, idx) =>
+    `${prefix}-${Date.now()}-${idx}`
+): { clips: TimelineClip[]; splitCount: number } {
+  const uniqueTimes = Array.from(
+    new Set(
+      boundaryTimes
+        .filter((t) => Number.isFinite(t) && t > 0.05)
+        .map((t) => Number(t.toFixed(3)))
+    )
+  ).sort((a, b) => a - b);
+
+  if (uniqueTimes.length === 0) {
+    return { clips, splitCount: 0 };
+  }
+
+  let currentClips = [...clips];
+  let splitCount = 0;
+
+  for (let bIdx = 0; bIdx < uniqueTimes.length; bIdx++) {
+    const splitTime = uniqueTimes[bIdx];
+    const targetIds = currentClips
+      .filter(
+        (clip) =>
+          clip.trackType === 'main' &&
+          splitTime >= clip.startTime + 0.25 &&
+          splitTime <= clip.startTime + clip.duration - 0.25
+      )
+      .map((c) => c.id);
+
+    for (const targetId of targetIds) {
+      const prevLen = currentClips.length;
+      const updated = splitClipAtTime(
+        currentClips,
+        targetId,
+        splitTime,
+        () => idFactory('main-srt', splitCount)
+      );
+      if (updated.length > prevLen) {
+        currentClips = updated;
+        splitCount++;
+      }
+    }
+  }
+
+  return { clips: currentClips, splitCount };
+}
+
+/**
+ * Builds an atomic project snapshot for importing SRT/VTT subtitles with options
+ * so a single Undo reverts captions, markers, and main-track video splits together.
+ */
+export function buildSrtImportBatch(
+  project: ProjectDocument,
+  rawText: string,
+  opts: SrtImportOptions,
+  idFactory: (prefix: string) => string = (prefix) =>
+    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+): {
+  nextProject: ProjectDocument;
+  cueCount: number;
+  addedMarkersCount: number;
+  splitClipsCount: number;
+  createdSubClipId: string | null;
+} {
+  const parsed = parseSrtOrVtt(rawText);
+  const cues = shiftSubtitleCues(parsed, opts.offsetSec || 0);
+  if (cues.length === 0) {
+    return {
+      nextProject: project,
+      cueCount: 0,
+      addedMarkersCount: 0,
+      splitClipsCount: 0,
+      createdSubClipId: null,
+    };
+  }
+
+  let nextClips = [...project.clips];
+  let createdSubClipId: string | null = null;
+  let splitClipsCount = 0;
+  let addedMarkersCount = 0;
+  let nextMarkers: TimelineMarker[] = [...(project.markers || [])];
+
+  if (opts.splitMainVideoClips) {
+    const boundaries: number[] = [];
+    for (const cue of cues) {
+      boundaries.push(cue.startTime, cue.endTime);
+    }
+    const splitRes = splitMainTrackClipsAtBoundaries(nextClips, boundaries, (prefix, idx) =>
+      idFactory(`${prefix}${idx}`)
+    );
+    nextClips = splitRes.clips;
+    splitClipsCount = splitRes.splitCount;
+  }
+
+  if (opts.createCaptions) {
+    const textTrack = project.tracks.find((t) => t.type === 'text');
+    if (textTrack) {
+      const subId = idFactory('sub');
+      const unifiedClip = cuesToSingleSubtitleClip(cues, textTrack.id, subId);
+      if (unifiedClip && unifiedClip.textStyle) {
+        if (opts.baseStyle) {
+          unifiedClip.textStyle = {
+            ...unifiedClip.textStyle,
+            ...opts.baseStyle,
+            text: unifiedClip.textStyle.text,
+            words: unifiedClip.textStyle.words,
+            subtitleCues: unifiedClip.textStyle.subtitleCues,
+            isSubtitle: true,
+          };
+        }
+        if (opts.positionY !== undefined) {
+          unifiedClip.transform = {
+            ...unifiedClip.transform,
+            y: opts.positionY,
+          };
+        }
+        nextClips = [
+          ...nextClips.filter((c) => !(c.trackType === 'text' && c.textStyle?.isSubtitle)),
+          unifiedClip,
+        ];
+        createdSubClipId = unifiedClip.id;
+      }
+    }
+  }
+
+  if (opts.addMarkers) {
+    for (let i = 0; i < cues.length; i++) {
+      const cue = cues[i];
+      const cleanLine = cue.text.replace(/\s+/g, ' ').trim();
+      nextMarkers.push({
+        id: idFactory(`m${i}`),
+        time: cue.startTime,
+        label: cleanLine.slice(0, 28) || `Cue ${i + 1}`,
+        note: cleanLine,
+        color: '#38BDF8',
+      });
+      addedMarkersCount++;
+    }
+    nextMarkers = nextMarkers.sort((a, b) => a.time - b.time);
+  }
+
+  return {
+    nextProject: {
+      ...project,
+      clips: nextClips,
+      markers: nextMarkers,
+      updatedAt: Date.now(),
+    },
+    cueCount: cues.length,
+    addedMarkersCount,
+    splitClipsCount,
+    createdSubClipId,
+  };
+}
+
