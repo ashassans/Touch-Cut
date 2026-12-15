@@ -10,21 +10,29 @@ import {
   Compass,
   Copy,
   FileUp,
-  Film,
   Keyboard,
   LayoutGrid,
   List,
   Mic,
   MoreHorizontal,
-  Pause,
   Pencil,
   Play,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  WandSparkles,
   X,
 } from 'lucide-react';
+import {
+  HOME_SLIDE_CAPTIONS_IMAGE,
+  HOME_SLIDE_MAPS_IMAGE,
+  HOME_SLIDE_TIMELINE_IMAGE,
+  HOME_SLIDE_VOICE_IMAGE,
+} from '../assets/homeSlideImages';
+import touchCutLogo from '../assets/images/touch_cut_logo_1796908904299.jpg';
+import cosmosImage from '../assets/images/space_cosmos_nebula_1797319040798.jpg';
 import type { WorkspaceStorageUsage } from '../services/storageDb';
 import type { AspectRatio, MediaAsset, ProjectDocument, StyleTemplate } from '../types/editor';
 import {
@@ -35,15 +43,7 @@ import {
   pickFallbackThumbnailForProject,
   type ProjectSortMode,
 } from '../utils/projectHome';
-import {
-  isShowcaseProject,
-  SHOWCASE_PROJECT_ID,
-  SHOWCASE_SLIDE_SPECS,
-} from '../utils/showcaseProject';
-import {
-  loadShowcaseSceneImages,
-  renderShowcaseSlideScreenshots,
-} from '../utils/showcaseScreenshots';
+import { isShowcaseProject } from '../utils/showcaseProject';
 import { formatTimecode } from '../utils/timecode';
 import { getTimelineDuration } from '../utils/timeline';
 import { getUiCopy, type UiLocale } from '../utils/uiLocale';
@@ -69,13 +69,84 @@ interface HomePageProps {
   onOpenShortcuts: () => void;
 }
 
-const SLIDE_ICONS = {
-  hero: Film,
-  captions: Captions,
-  timeline: LayoutGrid,
-  'doc-map': Compass,
-  shorts: Sparkles,
-} as const;
+type ProjectFilter = 'all' | 'recent' | 'drafts' | 'showcase';
+
+interface FeatureSlide {
+  id: string;
+  num: string;
+  image: string;
+  tab: SidebarTab;
+  title: { en: string; bn: string };
+  footer: { en: string; bn: string };
+  overlay?: { en: string; bn: string };
+}
+
+/**
+ * Homepage feature slides. Every slide maps to a tool that actually exists
+ * in the editor (captions, voiceover/silence cut, Doc Studio, timeline +
+ * local export, masks/chroma/color) — no AI-voice or voice-cloning claims,
+ * since those were removed from the app. Artwork is AI-generated for
+ * Touch Cut (see src/assets/homeSlideImages.ts); the masks slide reuses
+ * the existing AI-generated cosmos artwork already in the repo.
+ */
+const FEATURE_SLIDES: FeatureSlide[] = [
+  {
+    id: 'captions',
+    num: '01',
+    image: HOME_SLIDE_CAPTIONS_IMAGE,
+    tab: 'captions',
+    title: { en: 'Bangla Captions & Subtitles', bn: 'বাংলা ক্যাপশন ও সাবটাইটেল' },
+    footer: {
+      en: 'Timed subtitle clips · keyword highlights · SRT import/export',
+      bn: 'টাইমড সাবটাইটেল · কীওয়ার্ড হাইলাইট · SRT ইমপোর্ট/এক্সপোর্ট',
+    },
+    overlay: { en: 'মহাকাশ অভিযান শুরু হলো', bn: 'মহাকাশ অভিযান শুরু হলো' },
+  },
+  {
+    id: 'voice',
+    num: '02',
+    image: HOME_SLIDE_VOICE_IMAGE,
+    tab: 'audio',
+    title: { en: 'Voiceover & Silence Cut', bn: 'ভয়েসওভার ও সাইলেন্স কাট' },
+    footer: {
+      en: 'Record voiceover · auto-duck music · trim silent pauses',
+      bn: 'ভয়েসওভার রেকর্ড · মিউজিক অটো-ডাক · নীরব অংশ কাটুন',
+    },
+  },
+  {
+    id: 'maps',
+    num: '03',
+    image: HOME_SLIDE_MAPS_IMAGE,
+    tab: 'doc',
+    title: { en: 'Maps, Charts & Ken Burns', bn: 'ম্যাপ, চার্ট ও কেন বার্নস' },
+    footer: {
+      en: 'Animated route paths · counters & bars · photo motion',
+      bn: 'অ্যানিমেটেড রুট · কাউন্টার ও বার চার্ট · ছবিতে মোশন',
+    },
+  },
+  {
+    id: 'timeline',
+    num: '04',
+    image: HOME_SLIDE_TIMELINE_IMAGE,
+    tab: 'media',
+    title: { en: 'Multi-Track Timeline & Local Export', bn: 'মাল্টি-ট্র্যাক টাইমলাইন ও লোকাল এক্সপোর্ট' },
+    footer: {
+      en: 'Layers, keyframes & speed ramps · private MP4/WebM export up to 4K',
+      bn: 'লেয়ার, কিফ্রেম ও স্পিড র‍্যাম্প · প্রাইভেট MP4/WebM এক্সপোর্ট, সর্বোচ্চ 4K',
+    },
+  },
+  {
+    id: 'masks',
+    num: '05',
+    image: cosmosImage,
+    tab: 'effects',
+    title: { en: 'Masks, Chroma Key & Color', bn: 'মাস্ক, ক্রোমা কী ও কালার' },
+    footer: {
+      en: 'Blend modes, masks & chroma key · filters and LUT grading',
+      bn: 'ব্লেন্ড মোড, মাস্ক ও ক্রোমা কী · ফিল্টার ও LUT গ্রেডিং',
+    },
+  },
+];
 
 const RATIO_PREVIEW_BOX: Record<AspectRatio, string> = {
   '16:9': 'w-9 h-5',
@@ -104,12 +175,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenShortcuts,
 }) => {
   const copy = getUiCopy(uiLocale);
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [autoSlide, setAutoSlide] = useState(true);
+  const [slideStart, setSlideStart] = useState(0);
   const [sliderHovered, setSliderHovered] = useState(false);
-  const [loadedSceneImages, setLoadedSceneImages] = useState<Map<string, HTMLImageElement>>(
-    () => new Map()
-  );
+  const [visibleSlides, setVisibleSlides] = useState(3);
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<ProjectSortMode>('updated-desc');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -123,31 +192,33 @@ export const HomePage: React.FC<HomePageProps> = ({
   const projectsSectionRef = useRef<HTMLElement | null>(null);
   const capabilitiesSectionRef = useRef<HTMLElement | null>(null);
 
-  const showcaseProject = useMemo(
-    () => projects.find((p) => p.id === SHOWCASE_PROJECT_ID) || null,
-    [projects]
-  );
-
-  const showcaseSlides = useMemo(
-    () =>
-      renderShowcaseSlideScreenshots(
-        showcaseProject,
-        Array.from(mediaMap.values()),
-        loadedSceneImages
-      ),
-    [showcaseProject, mediaMap, loadedSceneImages]
-  );
+  const maxSlideStart = Math.max(0, FEATURE_SLIDES.length - visibleSlides);
 
   useEffect(() => {
-    return loadShowcaseSceneImages((nextMap) => {
-      setLoadedSceneImages(nextMap);
-    });
+    const update = () => {
+      setVisibleSlides(window.innerWidth >= 1024 ? 3 : window.innerWidth >= 640 ? 2 : 1);
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, []);
 
-  const filteredProjects = useMemo(
-    () => filterAndSortProjects(projects, searchQuery, sortMode),
-    [projects, searchQuery, sortMode]
-  );
+  useEffect(() => {
+    setSlideStart((prev) => Math.min(prev, maxSlideStart));
+  }, [maxSlideStart]);
+
+  const filteredProjects = useMemo(() => {
+    const byFilter = projects.filter((proj) => {
+      if (projectFilter === 'drafts') return proj.clips.length === 0;
+      if (projectFilter === 'showcase') return isShowcaseProject(proj);
+      return true;
+    });
+    return filterAndSortProjects(
+      byFilter,
+      searchQuery,
+      projectFilter === 'recent' ? 'updated-desc' : sortMode
+    );
+  }, [projects, projectFilter, searchQuery, sortMode]);
 
   const latestProject = projects[0] ?? null;
 
@@ -183,12 +254,21 @@ export const HomePage: React.FC<HomePageProps> = ({
   }, [confirmDeleteProject]);
 
   useEffect(() => {
-    if (!autoSlide || sliderHovered) return;
+    if (sliderHovered || maxSlideStart === 0) return;
     const timer = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % SHOWCASE_SLIDE_SPECS.length);
+      setSlideStart((prev) => (prev >= maxSlideStart ? 0 : prev + 1));
     }, 5500);
     return () => window.clearInterval(timer);
-  }, [autoSlide, sliderHovered]);
+  }, [sliderHovered, maxSlideStart]);
+
+  const stepSlides = (dir: 1 | -1) => {
+    setSlideStart((prev) => {
+      const next = prev + dir;
+      if (next > maxSlideStart) return 0;
+      if (next < 0) return maxSlideStart;
+      return next;
+    });
+  };
 
   const startRename = (proj: ProjectDocument) => {
     setOpenMenuProjectId(null);
@@ -238,7 +318,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           >
             <div className="w-7 h-7 rounded-lg overflow-hidden bg-[#17191D] ring-1 ring-white/15 shrink-0 flex items-center justify-center">
               <img
-                src="/src/assets/images/touch_cut_logo_1796908904299.jpg"
+                src={touchCutLogo}
                 alt="Touch Cut"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover scale-[1.06]"
@@ -401,223 +481,132 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
-          {/* Quick-Start Aspect Ratio Strip */}
-          <div className="max-w-5xl mx-auto">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2.5">
-              <h2 className="text-xs font-semibold text-zinc-200 uppercase tracking-wider">
-                {copy.home.quickStartTitle}
-              </h2>
-              <span className="text-[11px] text-zinc-400">
-                Choose a canvas preset to jump straight into the editor
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {ASPECT_RATIO_STARTERS.map((preset) => (
-                <button
-                  key={preset.ratio}
-                  type="button"
-                  onClick={() => onCreateNewProject(preset.ratio)}
-                  data-testid={`home-ratio-${preset.ratio.replace(':', 'x')}`}
-                  className="tc-card-smooth group p-3 rounded-xl bg-[#17191D] hover:bg-[#22252B] border border-[#2E3138] hover:border-[#00E5D1]/60 flex items-center gap-3 text-left cursor-pointer"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-[#0F1114] border border-[#2E3138] flex items-center justify-center shrink-0">
-                    <div
-                      className={`${RATIO_PREVIEW_BOX[preset.ratio]} rounded-[3px] border border-[#00E5D1]/75 bg-[#00E5D1]/10 group-hover:bg-[#00E5D1]/20 transition-colors`}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-white font-mono-num leading-snug">
-                      {preset.label}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 leading-snug whitespace-normal break-words mt-0.5">
-                      {preset.platformHint}
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
+          {/* Compact quick-start ratio pills */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 -mt-3">
+            <span className="text-[11px] text-zinc-500 mr-1">{copy.home.quickStartTitle}:</span>
+            {ASPECT_RATIO_STARTERS.map((preset) => (
+              <button
+                key={preset.ratio}
+                type="button"
+                onClick={() => onCreateNewProject(preset.ratio)}
+                data-testid={`home-ratio-${preset.ratio.replace(':', 'x')}`}
+                title={preset.platformHint}
+                className="h-6 px-2.5 rounded-full bg-[#17191D] hover:bg-[#22252B] border border-[#2E3138] hover:border-[#00E5D1]/60 text-[11px] font-mono-num text-zinc-300 hover:text-white cursor-pointer transition-colors"
+              >
+                {preset.ratio}
+              </button>
+            ))}
           </div>
 
-          {/* Interactive Showcase Screenshot Carousel (Real Frames from Space Documentary) */}
+          {/* Feature slide carousel — three cards, centre card emphasised */}
           <div
             data-testid="home-feature-slider"
             onMouseEnter={() => setSliderHovered(true)}
             onMouseLeave={() => setSliderHovered(false)}
-            className="max-w-4xl mx-auto rounded-2xl bg-[#17191D] border border-[#2E3138] overflow-hidden shadow-2xl"
+            className="relative max-w-6xl mx-auto"
           >
-            {/* Top Slide Selector Tabs + Playback Controls */}
-            <div className="px-3 sm:px-4 py-2.5 bg-[#0F1114]/90 border-b border-[#2E3138] flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => stepSlides(-1)}
+              aria-label="Previous feature slide"
+              data-testid="home-slide-prev"
+              className="hidden md:flex absolute -left-5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#17191D]/90 hover:bg-[#22252B] border border-[#2E3138] hover:border-[#00E5D1]/60 items-center justify-center text-zinc-300 hover:text-white cursor-pointer shadow-lg transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stepSlides(1)}
+              aria-label="Next feature slide"
+              data-testid="home-slide-next"
+              className="hidden md:flex absolute -right-5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#17191D]/90 hover:bg-[#22252B] border border-[#2E3138] hover:border-[#00E5D1]/60 items-center justify-center text-zinc-300 hover:text-white cursor-pointer shadow-lg transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+
+            <div className="overflow-hidden">
               <div
-                role="tablist"
-                aria-label="Touch Cut showcase slides"
-                className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+                className="flex gap-4 transition-transform duration-500 ease-out"
+                style={{
+                  transform: `translateX(calc(-${slideStart} * ((100% + 1rem) / ${visibleSlides})))`,
+                }}
               >
-                {showcaseSlides.map((slide, index) => {
-                  const Icon = SLIDE_ICONS[slide.id];
-                  const isActive = activeSlide === index;
+                {FEATURE_SLIDES.map((slide, index) => {
+                  const isCentre = visibleSlides === 3 && index === slideStart + 1;
+                  const isActive = visibleSlides < 3 && index === slideStart;
+                  const emphasised = isCentre || isActive;
                   return (
                     <button
                       key={slide.id}
                       type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      data-testid={`home-slide-tab-${slide.id}`}
-                      onClick={() => setActiveSlide(index)}
-                      className={`h-8 px-2.5 sm:px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
-                        isActive
-                          ? 'bg-[#22252B] text-white border border-[#2E3138]'
-                          : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+                      data-testid={`home-slide-${slide.id}`}
+                      onClick={() => onCreateNewProject('16:9', slide.tab)}
+                      aria-label={`${slide.title.en} — start a project with this tool`}
+                      className={`group shrink-0 text-left rounded-2xl border p-3.5 cursor-pointer transition-all duration-300 ${
+                        emphasised
+                          ? 'bg-[#171B21] border-[#00E5D1]/50 shadow-[0_0_36px_rgba(0,229,209,0.10)]'
+                          : 'bg-[#121419] border-[#262A31] hover:border-[#3A3F49] opacity-90 hover:opacity-100'
                       }`}
+                      style={{
+                        width: `calc((100% - ${(visibleSlides - 1) * 1}rem) / ${visibleSlides})`,
+                      }}
                     >
-                      <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#00E5D1]' : 'text-zinc-500'}`} />
-                      <span className="font-mono-num text-[10px] text-zinc-500">{slide.num}</span>
-                      <span>{slide.shortLabel}</span>
+                      <p className="text-[13px] font-medium text-zinc-100 truncate">
+                        <span className="font-mono-num text-[#00E5D1]">{slide.num}</span>
+                        <span className="text-zinc-500"> / </span>
+                        {slide.title[uiLocale]}
+                      </p>
+                      <span className="relative block mt-3 rounded-xl overflow-hidden border border-white/5 bg-[#090B0E]">
+                        <img
+                          src={slide.image}
+                          alt=""
+                          loading={index < 3 ? 'eager' : 'lazy'}
+                          className="block w-full aspect-[16/8.2] object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                        />
+                        {slide.overlay && (
+                          <span className="absolute inset-x-3 bottom-3 px-2.5 py-1.5 rounded-md bg-black/70 backdrop-blur-sm text-center text-[12px] font-medium text-white">
+                            {slide.overlay[uiLocale]}
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-3 flex items-center justify-between gap-2">
+                        <span className="text-[11px] leading-snug text-zinc-400">
+                          {slide.footer[uiLocale]}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0 text-[#00E5D1] opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </span>
                     </button>
                   );
                 })}
               </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="hidden sm:inline font-mono-num tabular-nums text-[11px] text-zinc-400 mr-1">
-                  0{activeSlide + 1} / 0{showcaseSlides.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAutoSlide((v) => !v)}
-                  aria-label={autoSlide ? 'Pause slide rotation' : 'Resume slide rotation'}
-                  title={autoSlide ? 'Pause slides' : 'Auto-play slides'}
-                  className="w-7 h-7 rounded-lg bg-[#17191D] hover:bg-[#22252B] border border-[#2E3138] flex items-center justify-center text-zinc-300 cursor-pointer"
-                >
-                  {autoSlide ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveSlide((prev) => (prev - 1 + showcaseSlides.length) % showcaseSlides.length)
-                  }
-                  aria-label="Previous showcase slide"
-                  data-testid="home-slide-prev"
-                  className="w-7 h-7 rounded-lg bg-[#17191D] hover:bg-[#22252B] border border-[#2E3138] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveSlide((prev) => (prev + 1) % showcaseSlides.length)}
-                  aria-label="Next showcase slide"
-                  data-testid="home-slide-next"
-                  className="w-7 h-7 rounded-lg bg-[#17191D] hover:bg-[#22252B] border border-[#2E3138] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
             </div>
 
-            {/* Sliding Screenshot Viewport */}
-            <div className="relative overflow-hidden bg-[#090B0E]">
-              <button
-                type="button"
-                onClick={() =>
-                  setActiveSlide((prev) => (prev - 1 + showcaseSlides.length) % showcaseSlides.length)
-                }
-                aria-label="Previous slide"
-                className="hidden sm:flex absolute left-3 top-[38%] -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#0F1114]/80 hover:bg-[#17191D] border border-white/15 hover:border-[#00E5D1]/60 items-center justify-center text-zinc-200 hover:text-white cursor-pointer backdrop-blur-xs shadow-lg transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSlide((prev) => (prev + 1) % showcaseSlides.length)}
-                aria-label="Next slide"
-                className="hidden sm:flex absolute right-3 top-[38%] -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#0F1114]/80 hover:bg-[#17191D] border border-white/15 hover:border-[#00E5D1]/60 items-center justify-center text-zinc-200 hover:text-white cursor-pointer backdrop-blur-xs shadow-lg transition-colors"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-              <div
-                className="flex transition-transform duration-300 ease-out"
-                style={{ transform: `translateX(-${activeSlide * 100}%)` }}
-              >
-                {showcaseSlides.map((slide) => (
-                  <div
-                    key={slide.id}
-                    data-testid={`home-slide-${slide.id}`}
-                    className="w-full shrink-0 flex flex-col"
-                  >
-                    {/* 16:9 Real Screenshot Image (click opens Showcase Project in Editor) */}
+            <div className="mt-4 flex flex-col items-center gap-2">
+              <div className="flex items-center gap-1.5" role="group" aria-label="Feature slide indicators">
+                {FEATURE_SLIDES.map((slide, index) => {
+                  const dotStart = Math.min(index, maxSlideStart);
+                  const isCurrent =
+                    visibleSlides === 3 ? index === slideStart + 1 : index === slideStart;
+                  return (
                     <button
+                      key={slide.id}
                       type="button"
-                      onClick={() => onOpenShowcaseProject(slide.seekTime, slide.toolTab)}
-                      aria-label={`Open showcase project at ${slide.title}`}
-                      className="group relative aspect-video w-full bg-[#090B0E] overflow-hidden cursor-pointer block focus-visible:outline-none"
-                    >
-                      <img
-                        src={slide.imageUrl}
-                        alt={slide.title}
-                        className="w-full h-full object-cover block"
-                      />
-                      <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#0F1114]/85 border border-[#2E3138] backdrop-blur-xs text-[10px] font-mono-num text-[#00E5D1] pointer-events-none">
-                        SHOWCASE · SPACE DOCUMENTARY
-                      </div>
-                      <div className="absolute bottom-3 right-3 px-3 py-1.5 rounded-lg bg-[#0F1114]/90 border border-[#00E5D1]/50 text-[11px] font-semibold text-white opacity-90 group-hover:opacity-100 group-hover:border-[#00E5D1] flex items-center gap-1.5 transition-all pointer-events-none shadow-lg">
-                        <Play className="w-3 h-3 text-[#00E5D1] fill-current" />
-                        <span>Open in Editor</span>
-                      </div>
-                    </button>
-
-                    {/* Clean Non-Truncated Caption & Direct Launch Strip */}
-                    <div className="px-4 py-3.5 bg-[#17191D] border-t border-[#2E3138] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center gap-2 text-[11px] font-mono-num text-[#00E5D1]">
-                          <span>SLIDE {slide.num}</span>
-                          <span className="text-zinc-600">·</span>
-                          <span className="text-zinc-300">{slide.shortLabel}</span>
-                        </div>
-                        <h3 className="text-sm sm:text-[15px] font-semibold text-white whitespace-normal break-words">
-                          {slide.title}
-                        </h3>
-                        <p className="text-xs text-zinc-400 leading-relaxed whitespace-normal break-words">
-                          {slide.caption}
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenShowcaseProject(slide.seekTime, slide.toolTab)}
-                        data-testid={`home-slide-open-${slide.id}`}
-                        className="tc-smooth-btn h-9 px-4 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[#090B0E] font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer self-start sm:self-center"
-                      >
-                        <Film className="w-3.5 h-3.5" />
-                        <span>Open Showcase</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                      aria-label={`Go to slide ${index + 1}: ${slide.title.en}`}
+                      aria-pressed={isCurrent}
+                      data-testid={`home-slide-dot-${index}`}
+                      onClick={() => setSlideStart(dotStart)}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        isCurrent ? 'w-6 bg-[#00E5D1]' : 'w-1.5 bg-zinc-700 hover:bg-zinc-500'
+                      }`}
+                    />
+                  );
+                })}
               </div>
-            </div>
-
-            {/* Bottom Dot Indicators */}
-            <div className="px-4 py-2.5 bg-[#0F1114]/70 border-t border-[#2E3138] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5" role="group" aria-label="Slide indicators">
-                {showcaseSlides.map((slide, index) => (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    aria-label={`Go to slide ${index + 1}: ${slide.shortLabel}`}
-                    aria-pressed={activeSlide === index}
-                    data-testid={`home-slide-dot-${index}`}
-                    onClick={() => setActiveSlide(index)}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      activeSlide === index
-                        ? 'w-7 bg-[#00E5D1]'
-                        : 'w-2 bg-zinc-700 hover:bg-zinc-500'
-                    }`}
-                  />
-                ))}
-              </div>
-              <span className="text-[11px] text-zinc-400">
-                Click any screenshot to open the Space Documentary showcase in the editor
-              </span>
+              <p className="text-[11px] text-zinc-500">
+                {uiLocale === 'bn'
+                  ? 'ফিচার দেখতে স্লাইড করুন — কার্ডে ক্লিক করলেই ওই টুল দিয়ে প্রজেক্ট শুরু হবে'
+                  : 'Slide to explore capabilities — click a card to start with that tool'}
+              </p>
             </div>
           </div>
         </section>
@@ -630,7 +619,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-semibold text-white">{copy.home.projectsTitle}</h2>
+                <h2 className="text-base font-semibold text-white">
+                  {uiLocale === 'bn' ? 'আপনার প্রজেক্ট' : 'Your Projects'}
+                </h2>
                 <span className="text-xs font-mono-num tabular-nums text-zinc-400">
                   ({projects.length})
                 </span>
@@ -642,7 +633,38 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 sm:w-56">
+              <div
+                role="group"
+                aria-label="Filter projects"
+                className="flex items-center gap-0.5 text-xs"
+              >
+                {(
+                  [
+                    ['all', uiLocale === 'bn' ? 'সব' : 'All'],
+                    ['recent', uiLocale === 'bn' ? 'সাম্প্রতিক' : 'Recent'],
+                    ['drafts', uiLocale === 'bn' ? 'ড্রাফট' : 'Drafts'],
+                    ['showcase', 'Showcase'],
+                  ] as Array<[ProjectFilter, string]>
+                ).map(([value, label], i) => (
+                  <span key={value} className="flex items-center">
+                    {i > 0 && <span className="text-zinc-700 mx-0.5">·</span>}
+                    <button
+                      type="button"
+                      onClick={() => setProjectFilter(value)}
+                      aria-pressed={projectFilter === value}
+                      data-testid={`home-project-filter-${value}`}
+                      className={`px-1.5 py-1 rounded-md cursor-pointer transition-colors ${
+                        projectFilter === value
+                          ? 'text-[#00E5D1] font-semibold'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="relative flex-1 min-w-[160px] sm:flex-none sm:w-48">
                 <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
@@ -760,14 +782,24 @@ export const HomePage: React.FC<HomePageProps> = ({
           ) : filteredProjects.length === 0 ? (
             <div className="rounded-xl bg-[#17191D] border border-[#2E3138] px-6 py-10 text-center space-y-2">
               <p className="text-xs text-zinc-300">
-                No projects match <span className="text-white font-semibold">"{searchQuery}"</span>
+                {searchQuery ? (
+                  <>
+                    No projects match{' '}
+                    <span className="text-white font-semibold">"{searchQuery}"</span>
+                  </>
+                ) : (
+                  'No projects in this filter yet'
+                )}
               </p>
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setProjectFilter('all');
+                }}
                 className="h-8 px-3 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs text-[#00E5D1] cursor-pointer"
               >
-                Clear search
+                Show all projects
               </button>
             </div>
           ) : viewMode === 'grid' ? (
@@ -1091,95 +1123,92 @@ export const HomePage: React.FC<HomePageProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-            <button
-              type="button"
-              onClick={() => onCreateNewProject('16:9', 'captions')}
-              className="tc-card-smooth md:col-span-2 min-w-0 p-5 rounded-xl bg-[#17191D] border border-[#2E3138] hover:border-[#00E5D1]/60 text-left cursor-pointer flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <span className="font-mono-num text-[11px] text-[#00E5D1]">01</span>
-                  <h3 className="text-sm font-semibold text-white">
-                    Bangla Captions & Subtitles
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed whitespace-normal break-words">
-                    Format timed subtitle clips, style keyword highlights in Bangla or English scripts, and import or export standard SRT tracks.
-                  </p>
-                </div>
-                <Captions className="w-5 h-5 text-[#00E5D1] shrink-0 mt-0.5" />
-              </div>
-              <span className="text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1">
-                <span>Launch Captions Panel</span>
-                <ArrowRight className="w-3 h-3 text-[#00E5D1]" />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onCreateNewProject('16:9', 'doc')}
-              className="tc-card-smooth md:col-span-1 min-w-0 p-5 rounded-xl bg-[#17191D] border border-[#2E3138] hover:border-[#00E5D1]/60 text-left cursor-pointer flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <span className="font-mono-num text-[11px] text-[#00E5D1]">02</span>
-                  <h3 className="text-sm font-semibold text-white">Voiceover & Silence Cut</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed whitespace-normal break-words">
-                    Record mic voiceover, auto-duck background music, and trim silent pauses cleanly.
-                  </p>
-                </div>
-                <Mic className="w-5 h-5 text-[#00E5D1] shrink-0 mt-0.5" />
-              </div>
-              <span className="text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1">
-                <span>Open Voice Tools</span>
-                <ArrowRight className="w-3 h-3 text-[#00E5D1]" />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onCreateNewProject('16:9', 'doc')}
-              className="tc-card-smooth md:col-span-1 min-w-0 p-5 rounded-xl bg-[#17191D] border border-[#2E3138] hover:border-[#00E5D1]/60 text-left cursor-pointer flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <span className="font-mono-num text-[11px] text-[#00E5D1]">03</span>
-                  <h3 className="text-sm font-semibold text-white">Maps, Charts & Ken Burns</h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed whitespace-normal break-words">
-                    Animated route paths, counter & bar graphics, newspaper highlights, and privacy blur.
-                  </p>
-                </div>
-                <Compass className="w-5 h-5 text-[#00E5D1] shrink-0 mt-0.5" />
-              </div>
-              <span className="text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1">
-                <span>Open Doc Studio</span>
-                <ArrowRight className="w-3 h-3 text-[#00E5D1]" />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={triggerImportPicker}
-              className="tc-card-smooth md:col-span-2 min-w-0 p-5 rounded-xl bg-[#17191D] border border-[#2E3138] hover:border-[#00E5D1]/60 text-left cursor-pointer flex flex-col justify-between gap-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <span className="font-mono-num text-[11px] text-[#00E5D1]">04</span>
-                  <h3 className="text-sm font-semibold text-white">
-                    Private Browser Timeline & Local 4K Export
-                  </h3>
-                  <p className="text-xs text-zinc-400 leading-relaxed whitespace-normal break-words">
-                    Import video, photos, and audio straight onto multi-track layers, apply speed ramps, LUT grading, and transitions, and export to MP4 or WebM locally without uploading footage.
-                  </p>
-                </div>
-                <FileUp className="w-5 h-5 text-[#00E5D1] shrink-0 mt-0.5" />
-              </div>
-              <span className="text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1">
-                <span>Import Media to Timeline</span>
-                <ArrowRight className="w-3 h-3 text-[#00E5D1]" />
-              </span>
-            </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {(
+              [
+                {
+                  icon: Captions,
+                  badge: 'SRT',
+                  title: uiLocale === 'bn' ? 'বাংলা ক্যাপশন' : 'Bangla Captions',
+                  desc:
+                    uiLocale === 'bn'
+                      ? 'টাইমড সাবটাইটেল ক্লিপ, কীওয়ার্ড হাইলাইট, SRT ইমপোর্ট ও এক্সপোর্ট।'
+                      : 'Timed subtitle clips, keyword highlights, and SRT import/export.',
+                  cta: uiLocale === 'bn' ? 'ক্যাপশন প্যানেল খুলুন' : 'Launch Captions Panel',
+                  action: () => onCreateNewProject('16:9', 'captions'),
+                },
+                {
+                  icon: Mic,
+                  badge: 'Auto-duck',
+                  title: uiLocale === 'bn' ? 'ভয়েসওভার ও সাইলেন্স কাট' : 'Voiceover & Silence Cut',
+                  desc:
+                    uiLocale === 'bn'
+                      ? 'মাইকে ভয়েসওভার রেকর্ড, মিউজিক অটো-ডাক, নীরব অংশ অটো-ট্রিম।'
+                      : 'Record mic voiceover, auto-duck background music, and trim silent pauses.',
+                  cta: uiLocale === 'bn' ? 'অডিও টুল খুলুন' : 'Open Audio Tools',
+                  action: () => onCreateNewProject('16:9', 'audio'),
+                },
+                {
+                  icon: Compass,
+                  badge: 'Animated',
+                  title: uiLocale === 'bn' ? 'ম্যাপ, চার্ট ও কেন বার্নস' : 'Maps, Charts & Ken Burns',
+                  desc:
+                    uiLocale === 'bn'
+                      ? 'অ্যানিমেটেড রুট, কাউন্টার ও বার গ্রাফিক্স, নিউজপেপার হাইলাইট, প্রাইভেসি ব্লার।'
+                      : 'Animated route paths, counter & bar graphics, newspaper highlights, and privacy blur.',
+                  cta: uiLocale === 'bn' ? 'ডক স্টুডিও খুলুন' : 'Open Doc Studio',
+                  action: () => onCreateNewProject('16:9', 'doc'),
+                },
+                {
+                  icon: ShieldCheck,
+                  badge: 'Local 4K',
+                  title: uiLocale === 'bn' ? 'প্রাইভেট লোকাল এক্সপোর্ট' : 'Private Local Export',
+                  desc:
+                    uiLocale === 'bn'
+                      ? 'মাল্টি-ট্র্যাক টাইমলাইন থেকে MP4/WebM এক্সপোর্ট — ফুটেজ আপলোড হয় না।'
+                      : 'Multi-track timeline to MP4 or WebM export, up to 4K — footage never uploads.',
+                  cta: uiLocale === 'bn' ? 'মিডিয়া ইমপোর্ট করুন' : 'Import Media to Timeline',
+                  action: triggerImportPicker,
+                },
+              ] as const
+            ).map((card) => (
+              <button
+                key={card.title}
+                type="button"
+                onClick={card.action}
+                className="tc-card-smooth min-w-0 p-4 rounded-2xl bg-[#14171C] border border-[#262A31] hover:border-[#00E5D1]/50 text-left cursor-pointer flex flex-col gap-3"
+              >
+                <span className="flex items-center justify-between">
+                  <card.icon className="w-5 h-5 text-[#00E5D1]" />
+                  <span className="px-2 py-0.5 rounded-full bg-[#00E5D1]/10 border border-[#00E5D1]/30 text-[10px] font-medium text-[#00E5D1]">
+                    {card.badge}
+                  </span>
+                </span>
+                <span className="space-y-1.5">
+                  <span className="block text-sm font-semibold text-white">{card.title}</span>
+                  <span className="block text-xs text-zinc-400 leading-relaxed">{card.desc}</span>
+                </span>
+                <span className="mt-auto text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1">
+                  <span>{card.cta}</span>
+                  <ArrowRight className="w-3 h-3 text-[#00E5D1]" />
+                </span>
+              </button>
+            ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => onCreateNewProject('16:9', 'effects')}
+            className="text-xs font-medium text-zinc-400 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <WandSparkles className="w-3.5 h-3.5 text-[#00E5D1]" />
+            <span>
+              {uiLocale === 'bn'
+                ? 'আরও আছে: মাস্ক, ক্রোমা কী, কালার গ্রেডিং, স্পিড র‍্যাম্প ও স্টাইল টেমপ্লেট'
+                : 'Plus masks, chroma key, color grading, speed ramps, and style templates'}
+            </span>
+            <ArrowRight className="w-3 h-3 text-[#00E5D1]" />
+          </button>
         </section>
 
         {/* Quiet Editorial Footer */}
