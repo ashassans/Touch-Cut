@@ -222,3 +222,82 @@ export function setActiveProjectId(id: string): void {
     // ignore storage quota errors
   }
 }
+
+export function clearActiveProjectId(): void {
+  try {
+    localStorage.removeItem(ACTIVE_PROJECT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface WorkspaceStorageUsage {
+  projectsCount: number;
+  projectsBytes: number;
+  mediaCount: number;
+  mediaBytes: number;
+  totalBytes: number;
+}
+
+export async function measureLocalWorkspaceUsage(): Promise<WorkspaceStorageUsage> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction([STORE_PROJECTS, STORE_BLOBS], 'readonly');
+      const projReq = tx.objectStore(STORE_PROJECTS).getAll();
+      let projectsCount = 0;
+      let projectsBytes = 0;
+      let mediaCount = 0;
+      let mediaBytes = 0;
+
+      projReq.onsuccess = () => {
+        const list = (projReq.result as ProjectDocument[]) || [];
+        projectsCount = list.length;
+        try {
+          const json = JSON.stringify(list);
+          projectsBytes = typeof Blob !== 'undefined' ? new Blob([json]).size : json.length;
+        } catch {
+          projectsBytes = 0;
+        }
+      };
+
+      const blobReq = tx.objectStore(STORE_BLOBS).openCursor();
+      blobReq.onsuccess = () => {
+        const cursor = blobReq.result;
+        if (cursor) {
+          const val = cursor.value as Blob | undefined;
+          if (val && typeof val.size === 'number') {
+            mediaCount += 1;
+            mediaBytes += val.size;
+          }
+          cursor.continue();
+        }
+      };
+
+      tx.oncomplete = () =>
+        resolve({
+          projectsCount,
+          projectsBytes,
+          mediaCount,
+          mediaBytes,
+          totalBytes: projectsBytes + mediaBytes,
+        });
+      tx.onerror = () =>
+        resolve({
+          projectsCount,
+          projectsBytes,
+          mediaCount,
+          mediaBytes,
+          totalBytes: projectsBytes + mediaBytes,
+        });
+    });
+  } catch {
+    return {
+      projectsCount: 0,
+      projectsBytes: 0,
+      mediaCount: 0,
+      mediaBytes: 0,
+      totalBytes: 0,
+    };
+  }
+}

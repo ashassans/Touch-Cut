@@ -22,14 +22,17 @@ import type {
 } from '../types/editor';
 import { FILTER_PRESETS } from '../utils/compositor';
 import {
+  applyEasing,
   evaluateClipTransformAtTime,
   evaluateKeyframeProperty,
+  getAllClipKeyframeTimes,
   hasKeyframeNear,
   removeKeyframeAt,
   upsertKeyframe,
 } from '../utils/keyframes';
 import { createDefaultAdjustments, createDefaultCustomTransition } from '../utils/timeline';
 import type { SilenceCutSummary, SilenceRemovalOptions } from '../utils/silenceRemoval';
+import { getUiCopy, type UiLocale } from '../utils/uiLocale';
 import { AudioDspControls } from './AudioDspControls';
 import { ColorGradingControls } from './ColorGradingControls';
 import {
@@ -77,6 +80,8 @@ interface InspectorPanelProps {
   ) => Promise<SilenceCutSummary | null> | SilenceCutSummary | null;
   onSeek?: (timeSec: number) => void;
   compactMobile?: boolean;
+  overlayDrawer?: boolean;
+  uiLocale?: UiLocale;
 }
 
 const TRANSITIONS: Array<{ id: TransitionType; label: string }> = [
@@ -169,7 +174,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   onPreviewSilences,
   onSeek,
   compactMobile = false,
+  overlayDrawer = false,
+  uiLocale = 'en',
 }) => {
+  const copy = getUiCopy(uiLocale);
   const [activeTab, setActiveTab] = useState<InspectorTabId>('basic');
   const [videoSubTab, setVideoSubTab] = useState<'basic' | 'mask'>('basic');
   const [kfEasing, setKfEasing] = useState<KeyframeEasing>('ease-in-out');
@@ -395,7 +403,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
           className="text-[11px] font-medium text-zinc-400 tracking-wide"
           style={{ writingMode: 'vertical-rl' }}
         >
-          Details
+          {copy.details}
         </span>
       </aside>
     );
@@ -406,7 +414,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
       aria-label="Details inspector"
       style={compactMobile ? undefined : { width: panelWidth }}
       className={`flex flex-col h-full min-h-0 shrink-0 select-none bg-[#17191D] overflow-hidden ${
-        compactMobile ? 'w-full flex-1' : 'border-l border-[#2E3138]'
+        compactMobile
+          ? 'w-full flex-1'
+          : overlayDrawer
+            ? 'absolute right-0 top-0 bottom-0 z-40 border-l border-[#2E3138] shadow-2xl'
+            : 'border-l border-[#2E3138]'
       }`}
     >
       {/* CapCut Details Header */}
@@ -414,7 +426,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[13px] font-semibold text-white leading-snug break-words">
-              {selectedClip ? selectedClip.name : 'Details'}
+              {selectedClip ? selectedClip.name : copy.details}
             </span>
             <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-[#00E5D1] leading-none">
               {trackBadgeLabel}
@@ -438,7 +450,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                 className="h-7 px-2 rounded-lg text-xs text-zinc-400 hover:text-[#00E5D1] hover:bg-[#22252B] flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
+                <span>{copy.reset}</span>
               </button>
               <button
                 type="button"
@@ -705,12 +717,82 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                   </div>
                 )}
 
-                {/* Easing & Keyframe bar */}
+                {/* Easing & Keyframe bar with Prev/Next Navigation & Easing Curve SVG */}
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#2E3138]">
-                  <span className="text-xs text-zinc-400">
-                    Keyframes {totalKeyframes > 0 ? `(${totalKeyframes})` : ''}
-                  </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs text-zinc-400">
+                      Keyframes {totalKeyframes > 0 ? `(${totalKeyframes})` : ''}
+                    </span>
+                    {totalKeyframes > 0 && onSeek && (() => {
+                      const kfTimes = getAllClipKeyframeTimes(selectedClip.keyframes);
+                      const prevKf = [...kfTimes].reverse().find((t) => t < clipLocalTime - 0.04);
+                      const nextKf = kfTimes.find((t) => t > clipLocalTime + 0.04);
+                      const onKf = kfTimes.some((t) => Math.abs(t - clipLocalTime) <= 0.06);
+                      return (
+                        <div className="flex items-center gap-0.5 bg-[#0F1114] border border-[#2E3138] rounded-md px-0.5 h-6">
+                          <button
+                            type="button"
+                            disabled={prevKf === undefined}
+                            onClick={() => {
+                              if (prevKf !== undefined) onSeek(selectedClip.startTime + prevKf);
+                            }}
+                            title={prevKf !== undefined ? `Previous keyframe (${prevKf.toFixed(2)}s)` : 'No previous keyframe'}
+                            aria-label="Previous keyframe"
+                            className="w-4 h-5 flex items-center justify-center text-zinc-300 hover:text-[#00E5D1] disabled:opacity-30 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3 h-3" />
+                          </button>
+                          <span
+                            title={`Current local time ${clipLocalTime.toFixed(2)}s`}
+                            className={`text-[10px] leading-none px-0.5 ${
+                              onKf ? 'text-[#00E5D1]' : 'text-zinc-500'
+                            }`}
+                          >
+                            {onKf ? '◆' : '◇'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={nextKf === undefined}
+                            onClick={() => {
+                              if (nextKf !== undefined) onSeek(selectedClip.startTime + nextKf);
+                            }}
+                            title={nextKf !== undefined ? `Next keyframe (${nextKf.toFixed(2)}s)` : 'No next keyframe'}
+                            aria-label="Next keyframe"
+                            className="w-4 h-5 flex items-center justify-center text-zinc-300 hover:text-[#00E5D1] disabled:opacity-30 cursor-pointer"
+                          >
+                            <ChevronRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div
+                      data-testid="keyframe-easing-curve"
+                      title={`Easing curve: ${kfEasing}`}
+                      className="w-[26px] h-7 rounded-md bg-[#0F1114] border border-[#2E3138] flex items-center justify-center px-0.5"
+                    >
+                      <svg viewBox="0 0 22 16" className="w-[22px] h-[16px] overflow-visible">
+                        <path
+                          d={(() => {
+                            const pts: string[] = [];
+                            for (let i = 0; i <= 12; i++) {
+                              const t = i / 12;
+                              const val = applyEasing(t, kfEasing);
+                              const x = (2 + t * 18).toFixed(1);
+                              const y = (14 - val * 12).toFixed(1);
+                              pts.push(`${i === 0 ? 'M' : 'L'}${x} ${y}`);
+                            }
+                            return pts.join(' ');
+                          })()}
+                          fill="none"
+                          stroke="#00E5D1"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
                     <select
                       aria-label="Keyframe easing curve"
                       value={kfEasing}

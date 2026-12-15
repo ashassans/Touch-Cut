@@ -1,8 +1,6 @@
 import {
-  cfHandleNarrateTts,
   cfHandlePixabayStream,
   cfHandlePixabayVideos,
-  cfHandleTranscribeCaptions,
   type CfEnv,
 } from './server/cfHandlers';
 
@@ -34,14 +32,6 @@ export default {
 
     if (pathname === '/api/pixabay/stream') {
       return cfHandlePixabayStream(request);
-    }
-
-    if (pathname === '/api/captions/transcribe') {
-      return cfHandleTranscribeCaptions(request, env);
-    }
-
-    if (pathname === '/api/tts/narrate') {
-      return cfHandleNarrateTts(request, env);
     }
 
     if (pathname.startsWith('/api/')) {

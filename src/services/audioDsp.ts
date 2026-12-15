@@ -1,6 +1,15 @@
 import type { AudioDspSettings, TimelineClip, TimelineTrack } from '../types/editor';
 import { evaluateClipVolumeAtTime } from '../utils/keyframes';
 
+function isTrackAudioMuted(tracks: TimelineTrack[], trackId: string): boolean {
+  const anySolo = tracks.some((t) => Boolean(t.solo));
+  const track = tracks.find((t) => t.id === trackId);
+  if (!track) return anySolo;
+  if (track.muted) return true;
+  if (anySolo && !track.solo) return true;
+  return false;
+}
+
 export function computeDuckedMultiplier(
   clip: TimelineClip,
   allClips: TimelineClip[],
@@ -10,14 +19,13 @@ export function computeDuckedMultiplier(
   const dsp = clip.audioDsp;
   if (!dsp?.ducking) return 1;
 
-  const mutedTrackIds = new Set(tracks.filter((t) => t.muted).map((t) => t.id));
   const amount = Math.max(0, Math.min(0.85, dsp.duckingAmount ?? 0.55));
   const rampSec = 0.18;
 
   let maxDuckFactor = 0;
   for (const other of allClips) {
     if (other.id === clip.id) continue;
-    if (other.muted || mutedTrackIds.has(other.trackId)) continue;
+    if (other.muted || isTrackAudioMuted(tracks, other.trackId)) continue;
     if (other.trackType !== 'audio' && other.trackType !== 'main' && other.trackType !== 'overlay') {
       continue;
     }
@@ -55,8 +63,7 @@ export function computeEffectiveClipAudioGain(
   globalMuted = false
 ): number {
   if (globalMuted || clip.muted) return 0;
-  const track = tracks.find((t) => t.id === clip.trackId);
-  if (track?.muted) return 0;
+  if (isTrackAudioMuted(tracks, clip.trackId)) return 0;
 
   const localT = Math.max(0, timelineTime - clip.startTime);
   const keyframedVol = evaluateClipVolumeAtTime(clip, localT);

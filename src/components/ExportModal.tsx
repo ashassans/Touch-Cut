@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Film, X } from 'lucide-react';
+import { CheckCircle2, Download, Film, Sparkles, X } from 'lucide-react';
 import type {
+  AspectRatio,
   MediaAsset,
   ProjectDocument,
   ProjectExportSettings,
@@ -14,6 +15,7 @@ import {
 import type { MediaElementCache } from '../utils/compositor';
 import { formatTimecode, getExportDimensions } from '../utils/timecode';
 import { getTimelineDuration } from '../utils/timeline';
+import type { UiLocale } from '../utils/uiLocale';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -21,9 +23,46 @@ interface ExportModalProps {
   mediaMap: Map<string, MediaAsset>;
   elementCache: MediaElementCache;
   blobUrlMap: Map<string, string>;
+  uiLocale?: UiLocale;
+  onChangeAspectRatio?: (ratio: AspectRatio) => void;
   onSaveExportSettings?: (settings: ProjectExportSettings) => void;
   onClose: () => void;
 }
+
+const EXPORT_PRESETS: Array<{
+  id: string;
+  label: string;
+  sub: string;
+  aspectRatio?: AspectRatio;
+  settings: ProjectExportSettings;
+}> = [
+  {
+    id: 'reels-shorts',
+    label: 'Reels / Shorts',
+    sub: '9:16 · 1080p',
+    aspectRatio: '9:16',
+    settings: { resolution: '1080p', fps: 30, format: 'mp4-auto', quality: 'high' },
+  },
+  {
+    id: 'youtube-doc',
+    label: 'YouTube / Doc',
+    sub: '16:9 · 1080p',
+    aspectRatio: '16:9',
+    settings: { resolution: '1080p', fps: 30, format: 'mp4-auto', quality: 'high' },
+  },
+  {
+    id: '4k-master',
+    label: '4K Master',
+    sub: '60fps · Ultra',
+    settings: { resolution: '4k', fps: 60, format: 'webm-vp9', quality: 'ultra' },
+  },
+  {
+    id: 'fast-draft',
+    label: 'Fast Draft',
+    sub: '720p · 24fps',
+    settings: { resolution: '720p', fps: 24, format: 'webm-vp8', quality: 'standard' },
+  },
+];
 
 export const ExportModal: React.FC<ExportModalProps> = ({
   isOpen,
@@ -31,6 +70,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   mediaMap,
   elementCache,
   blobUrlMap,
+  uiLocale = 'en',
+  onChangeAspectRatio,
   onSaveExportSettings,
   onClose,
 }) => {
@@ -198,6 +239,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <span data-testid="export-resolution-summary" className="font-mono-num tabular-nums text-zinc-400 shrink-0">
               {outW}×{outH} · {fps}fps · {formatTimecode(totalDur)}
             </span>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-medium text-zinc-400 flex items-center gap-1.5">
+              <Sparkles className="w-3 h-3 text-[#00E5D1]" />
+              <span>{uiLocale === 'bn' ? 'দ্রুত প্রিসেট' : 'Quick Presets'}</span>
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {EXPORT_PRESETS.map((preset) => {
+                const isSelected =
+                  resolution === preset.settings.resolution &&
+                  fps === preset.settings.fps &&
+                  quality === preset.settings.quality &&
+                  format === preset.settings.format &&
+                  (!preset.aspectRatio || project.aspectRatio === preset.aspectRatio);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`export-preset-${preset.id}`}
+                    disabled={rendering}
+                    onClick={() => {
+                      if (preset.aspectRatio && preset.aspectRatio !== project.aspectRatio) {
+                        onChangeAspectRatio?.(preset.aspectRatio);
+                      }
+                      updateSettings(preset.settings);
+                    }}
+                    className={`p-2 rounded-lg text-left border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#00E5D1]/15 border-[#00E5D1] text-[#00E5D1]'
+                        : 'bg-[#22252B] border-[#2E3138] text-zinc-300 hover:text-white hover:border-zinc-600'
+                    }`}
+                  >
+                    <p className="text-[11px] font-semibold truncate">{preset.label}</p>
+                    <p className="text-[10px] text-zinc-400 truncate font-mono-num">{preset.sub}</p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-1.5">

@@ -86,7 +86,7 @@ test('cuesToSingleSubtitleClip packs multiple timed cues into one continuous tim
 });
 
 test('distributeWordTimingsForText spans full duration monotonically', () => {
-  const timings = distributeWordTimingsForText('Touch Cut AI captions', 2.4);
+  const timings = distributeWordTimingsForText('Touch Cut timed captions', 2.4);
   assert.equal(timings.length, 4);
   assert.equal(timings[0].start, 0);
   assert.equal(timings[3].end, 2.4);

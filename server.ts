@@ -4,9 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  handleNarrateTts,
   handleSearchPixabayVideos,
-  handleTranscribeCaptions,
   isAllowedMediaHost,
 } from './src/server/apiHandlers';
 
@@ -22,16 +20,6 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'touch-cut' });
-  });
-
-  app.post('/api/captions/transcribe', async (req, res) => {
-    const result = await handleTranscribeCaptions(req.body);
-    return res.status(result.status).json(result.body);
-  });
-
-  app.post('/api/tts/narrate', async (req, res) => {
-    const result = await handleNarrateTts(req.body);
-    return res.status(result.status).json(result.body);
   });
 
   app.get('/api/pixabay/videos', async (req, res) => {

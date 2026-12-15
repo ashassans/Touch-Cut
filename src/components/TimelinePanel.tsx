@@ -41,11 +41,28 @@ import type {
   TimelineMarker,
   TimelineTrack,
   TrackType,
+  TransitionType,
 } from '../types/editor';
 import { getAllClipKeyframeTimes } from '../utils/keyframes';
 import { formatTimecode, generateRulerTicks } from '../utils/timecode';
 import { canClipMoveToTrack, collectSnapTargets, snapTime } from '../utils/timeline';
 import { Tooltip } from './ui/Tooltip';
+
+const INLINE_TRANSITION_PRESETS: Array<{ id: TransitionType; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'cross-dissolve', label: 'Dissolve' },
+  { id: 'fade-gold', label: 'Gold' },
+  { id: 'slide-left', label: 'Slide L' },
+  { id: 'slide-right', label: 'Slide R' },
+  { id: 'wipe-right', label: 'Wipe' },
+  { id: 'iris-in', label: 'Iris' },
+  { id: 'zoom-in', label: 'Zoom In' },
+  { id: 'zoom-out', label: 'Zoom Out' },
+  { id: 'blur', label: 'Blur' },
+  { id: 'glitch', label: 'Glitch' },
+  { id: 'flash', label: 'Flash' },
+];
 
 interface TimelinePanelProps {
   project: ProjectDocument;
@@ -76,9 +93,15 @@ interface TimelinePanelProps {
   onCompactMain: () => void;
   onAutoSync: () => void;
   onCycleClipTransition: (clipId: string) => void;
+  onUpdateClipTransition?: (
+    clipId: string,
+    transition: TransitionType,
+    duration: number,
+    applyAll?: boolean
+  ) => void;
   onAddTrack: (type: TrackType) => void;
   onRemoveTrack: (trackId: string) => void;
-  onToggleTrackFlag: (trackId: string, flag: 'muted' | 'hidden' | 'locked') => void;
+  onToggleTrackFlag: (trackId: string, flag: 'muted' | 'hidden' | 'locked' | 'solo') => void;
   onBeginClipGesture?: () => void;
   onCommitClipGesture?: () => void;
   onMoveClip: (
@@ -173,6 +196,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onCompactMain,
   onAutoSync,
   onCycleClipTransition,
+  onUpdateClipTransition,
   onAddTrack,
   onRemoveTrack,
   onToggleTrackFlag,
@@ -207,6 +231,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const addTrackMenuRef = useRef<HTMLDivElement | null>(null);
   const addTrackBtnRef = useRef<HTMLButtonElement | null>(null);
   const addTrackDropdownRef = useRef<HTMLDivElement | null>(null);
+  const transitionPopoverRef = useRef<HTMLDivElement | null>(null);
 
   const [viewportWidth, setViewportWidth] = useState(960);
   const [dragHoverTrackId, setDragHoverTrackId] = useState<string | null>(null);
@@ -225,6 +250,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     top?: number;
     bottom?: number;
     maxHeight: number;
+  } | null>(null);
+  const [transitionPopover, setTransitionPopover] = useState<{
+    clipId: string;
+    anchorEl: HTMLElement;
+    pos: { left: number; top?: number; bottom?: number; maxHeight: number };
   } | null>(null);
   const [scrubTooltipTime, setScrubTooltipTime] = useState<number | null>(null);
   const [snapGuideTime, setSnapGuideTime] = useState<number | null>(null);
@@ -304,7 +334,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   }, [addTrackOpen, computePopupPosition]);
 
   useEffect(() => {
-    if (!moreMenuOpen && !addTrackOpen) return;
+    if (!moreMenuOpen && !addTrackOpen && !transitionPopover) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (
@@ -321,11 +351,19 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       ) {
         setAddTrackOpen(false);
       }
+      if (
+        transitionPopover &&
+        !transitionPopoverRef.current?.contains(target) &&
+        !transitionPopover.anchorEl.contains(target)
+      ) {
+        setTransitionPopover(null);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMoreMenuOpen(false);
         setAddTrackOpen(false);
+        setTransitionPopover(null);
       }
     };
     window.addEventListener('pointerdown', onDown);
@@ -334,7 +372,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [moreMenuOpen, addTrackOpen]);
+  }, [moreMenuOpen, addTrackOpen, transitionPopover]);
 
   // Smooth rAF-driven playhead translateX positioning
   useEffect(() => {
@@ -1248,6 +1286,27 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         {track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                       </button>
                     </Tooltip>
+                    {(track.type === 'audio' || track.type === 'main' || track.type === 'overlay') && (
+                      <Tooltip label={track.solo ? `Unsolo ${track.label}` : `Solo ${track.label} audio`}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleTrackFlag(track.id, 'solo');
+                          }}
+                          aria-label={`${track.solo ? 'Unsolo' : 'Solo'} ${track.label} track`}
+                          aria-pressed={Boolean(track.solo)}
+                          data-testid={`track-solo-${track.id}`}
+                          className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold transition-colors cursor-pointer ${
+                            track.solo
+                              ? 'bg-[#00E5D1]/20 text-[#00E5D1] ring-1 ring-[#00E5D1]/60'
+                              : 'text-zinc-400 hover:text-white hover:bg-[#2E3138]/70'
+                          }`}
+                        >
+                          S
+                        </button>
+                      </Tooltip>
+                    )}
                     <Tooltip label={track.muted ? `Unmute ${track.label}` : `Mute ${track.label}`}>
                       <button
                         type="button"
@@ -1526,18 +1585,52 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             </div>
                           )}
 
-                          {/* Waveform bars for audio clips */}
-                          {clip.trackType === 'audio' && asset?.waveform && (
-                            <div className="absolute inset-x-1.5 bottom-0.5 top-3 flex items-end gap-[1px] opacity-85 pointer-events-none">
-                              {asset.waveform.slice(0, 64).map((amp, i) => (
-                                <div
-                                  key={i}
-                                  className="flex-1 bg-[#00E5D1] rounded-t-[1px]"
-                                  style={{ height: `${Math.max(12, Math.round(amp * 100))}%` }}
-                                />
-                              ))}
-                            </div>
-                          )}
+                          {/* Dynamic trimmed & volume-scaled waveform bars for audio clips */}
+                          {clip.trackType === 'audio' && asset?.waveform && asset.waveform.length > 0 && (() => {
+                            const wf = asset.waveform;
+                            const srcDur = Math.max(0.1, asset.duration || clip.sourceDuration || clip.duration);
+                            const startRatio = Math.max(0, Math.min(0.99, clip.trimStart / srcDur));
+                            const endRatio = Math.max(
+                              startRatio + 0.01,
+                              Math.min(1, (clip.trimStart + clip.duration * (clip.speed || 1)) / srcDur)
+                            );
+                            const iStart = Math.floor(startRatio * wf.length);
+                            const iEnd = Math.max(iStart + 1, Math.ceil(endRatio * wf.length));
+                            const slice = wf.slice(iStart, iEnd);
+                            const targetBars = Math.max(12, Math.min(110, Math.floor(widthPx / 4)));
+                            const volScale = Math.max(0.2, Math.min(1.4, clip.volume ?? 1));
+                            const anyTrackSolo = project.tracks.some((t) => Boolean(t.solo));
+                            const trackMutedOrUnsoloed =
+                              Boolean(track.muted) || (anyTrackSolo && !track.solo);
+                            const dimmed = Boolean(clip.muted) || trackMutedOrUnsoloed;
+
+                            const bars: number[] = [];
+                            for (let bi = 0; bi < targetBars; bi++) {
+                              const sIdx = Math.min(
+                                slice.length - 1,
+                                Math.floor((bi / targetBars) * slice.length)
+                              );
+                              bars.push(slice[sIdx] ?? 0.2);
+                            }
+
+                            return (
+                              <div
+                                className={`absolute inset-x-1.5 bottom-0.5 top-3 flex items-end gap-[1px] pointer-events-none transition-opacity ${
+                                  dimmed ? 'opacity-30' : 'opacity-85'
+                                }`}
+                              >
+                                {bars.map((amp, i) => (
+                                  <div
+                                    key={i}
+                                    className="flex-1 bg-[#00E5D1] rounded-t-[1px]"
+                                    style={{
+                                      height: `${Math.max(10, Math.min(100, Math.round(amp * 100 * volScale)))}%`,
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            );
+                          })()}
 
                           {/* Internal Timed Cue Segments for Unified Subtitle Clip */}
                           {clip.textStyle?.subtitleCues && clip.textStyle.subtitleCues.length > 0 && (
@@ -1677,16 +1770,35 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           </button>
                         </div>
 
-                        {/* Adjacent-Clip Transition Connector */}
+                        {/* Adjacent-Clip Transition Connector with Inline Popover Picker */}
                         {isAdjacentMain && (
                           <button
                             type="button"
+                            data-testid={`transition-connector-${clip.id}`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              onCycleClipTransition(clip.id);
+                              if (!onUpdateClipTransition) {
+                                onCycleClipTransition(clip.id);
+                                return;
+                              }
+                              const anchor = e.currentTarget;
+                              const isSame = transitionPopover?.clipId === clip.id;
+                              if (isSame) {
+                                setTransitionPopover(null);
+                                return;
+                              }
+                              const pos = computePopupPosition(anchor, 256);
+                              if (pos) {
+                                setTransitionPopover({
+                                  clipId: clip.id,
+                                  anchorEl: anchor,
+                                  pos,
+                                });
+                              }
                             }}
-                            title={`Transition: ${clip.transitionIn} (click to cycle)`}
-                            aria-label={`Cycle transition for ${clip.name}`}
+                            title={`Transition: ${clip.transitionIn} (click to pick)`}
+                            aria-label={`Choose transition for ${clip.name}`}
+                            aria-expanded={transitionPopover?.clipId === clip.id}
                             style={{ left: `${leftPx}px` }}
                             className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-[12] w-4 h-4 rounded border flex items-center justify-center text-[9px] font-bold cursor-pointer transition-opacity ${
                               clip.transitionIn !== 'none'
@@ -1703,6 +1815,112 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 </div>
               );
             })}
+
+            {transitionPopover &&
+              onUpdateClipTransition &&
+              (() => {
+                const targetClip = project.clips.find((c) => c.id === transitionPopover.clipId);
+                if (!targetClip) return null;
+                const dur = Number((targetClip.transitionDuration || 0.6).toFixed(2));
+                return createPortal(
+                  <div
+                    ref={transitionPopoverRef}
+                    data-testid="timeline-transition-popover"
+                    role="dialog"
+                    aria-label="Cut transition picker"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    style={{
+                      position: 'fixed',
+                      left: `${transitionPopover.pos.left}px`,
+                      ...(transitionPopover.pos.bottom !== undefined
+                        ? { bottom: `${transitionPopover.pos.bottom}px` }
+                        : { top: `${transitionPopover.pos.top}px` }),
+                      maxHeight: `${transitionPopover.pos.maxHeight}px`,
+                    }}
+                    className="tc-pop-enter w-64 rounded-lg bg-[#17191D] border border-[#2E3138] p-2.5 shadow-2xl z-[130] space-y-2.5 overflow-y-auto tc-scroll"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-white">Cut Transition</span>
+                      <span className="text-[10px] font-mono-num tabular-nums text-[#00E5D1]">
+                        {dur.toFixed(1)}s
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1">
+                      {INLINE_TRANSITION_PRESETS.map((tr) => {
+                        const active = targetClip.transitionIn === tr.id;
+                        return (
+                          <button
+                            key={tr.id}
+                            type="button"
+                            onClick={() => onUpdateClipTransition(targetClip.id, tr.id, dur, false)}
+                            className={`h-7 px-1.5 rounded-md text-[11px] font-medium truncate border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#00E5D1]/15 border-[#00E5D1] text-[#00E5D1]'
+                                : 'bg-[#22252B] border-[#2E3138] text-zinc-300 hover:text-white'
+                            }`}
+                          >
+                            {tr.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                        <span>Duration</span>
+                        <span className="font-mono-num tabular-nums text-zinc-200">{dur.toFixed(1)}s</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Transition duration"
+                        min={0.2}
+                        max={1.5}
+                        step={0.1}
+                        value={dur}
+                        onChange={(e) =>
+                          onUpdateClipTransition(
+                            targetClip.id,
+                            targetClip.transitionIn === 'none' ? 'cross-dissolve' : targetClip.transitionIn,
+                            Number(e.target.value),
+                            false
+                          )
+                        }
+                        className="w-full tc-range"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-1 border-t border-[#2E3138]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateClipTransition(
+                            targetClip.id,
+                            targetClip.transitionIn === 'none' ? 'cross-dissolve' : targetClip.transitionIn,
+                            dur,
+                            true
+                          );
+                          setTransitionPopover(null);
+                        }}
+                        className="flex-1 h-7 rounded-md bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-[11px] font-medium text-zinc-200 cursor-pointer"
+                      >
+                        Apply to All Cuts
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateClipTransition(targetClip.id, 'none', dur, false);
+                          setTransitionPopover(null);
+                        }}
+                        className="h-7 px-2.5 rounded-md bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-[11px] font-medium text-red-300 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>,
+                  document.body
+                );
+              })()}
 
             {/* Marquee Selection Box */}
             {marqueeBox && (

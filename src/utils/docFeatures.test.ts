@@ -7,7 +7,6 @@ import type {
   DocSplitCompareConfig,
   TimelineClip,
 } from '../types/editor';
-import { base64ToAudioBlob } from '../services/ttsClient';
 import {
   applyJCutLCut,
   computeLoudnessMatchVolume,
@@ -206,12 +205,5 @@ test('evaluateSplitComparePosition supports static and animated wipe reveals', (
   const endPos = evaluateSplitComparePosition(animCfg, 5, 6, false);
   assert.ok(startPos < 0.3);
   assert.equal(Number(endPos.toFixed(2)), 0.8);
-});
-
-test('base64ToAudioBlob decodes WAV base64 payload accurately', async () => {
-  const raw = btoa('RIFFtestWAVE');
-  const blob = base64ToAudioBlob(raw, 'audio/wav');
-  assert.equal(blob.type, 'audio/wav');
-  assert.equal(await blob.text(), 'RIFFtestWAVE');
 });
 

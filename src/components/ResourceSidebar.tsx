@@ -15,7 +15,6 @@ import {
   Trash2,
   Upload,
   Video,
-  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -40,7 +39,6 @@ import type {
   TimelineMarker,
   TrackType,
   TransitionType,
-  TtsVoiceName,
 } from '../types/editor';
 import { SYNTH_AUDIO_PRESETS, type SynthAudioPreset } from '../services/mediaEngine';
 import { stripKeywordMarkers } from '../utils/banglaText';
@@ -59,6 +57,7 @@ import {
   type SrtImportOptions,
 } from '../utils/subtitles';
 import { formatTimecode } from '../utils/timecode';
+import { getUiCopy, type UiLocale } from '../utils/uiLocale';
 import { DocStudioPanel, VoiceNarrationSection } from './DocStudioPanel';
 import { SliderNumberInput } from './ui/SliderNumberInput';
 import { Tooltip } from './ui/Tooltip';
@@ -110,11 +109,6 @@ interface ResourceSidebarProps {
   onAddSticker?: (sticker: StickerConfig) => void;
   onImportSubtitles: (rawText: string, options?: SrtImportOptions) => void;
   onGenerateSubtitles: (scriptText: string, secPerCue: number, wordHighlight?: boolean) => void;
-  onAutoTranscribeCaptions: (opts: {
-    clipId: string;
-    languageHint: 'auto' | 'en' | 'bn';
-    wordHighlight: boolean;
-  }) => Promise<void>;
   onExportSrt: () => void;
   hasTextClips: boolean;
   onApplyFilter: (filterId: FilterPresetId) => void;
@@ -139,12 +133,6 @@ interface ResourceSidebarProps {
   onToggleAutoDuckOnVo: () => void;
   onStartVoiceoverRecording: () => void;
   onStopVoiceoverRecording: () => void;
-  onGenerateTtsVoiceover: (params: {
-    text: string;
-    voiceName: TtsVoiceName;
-    style: string;
-    audioBlob: Blob;
-  }) => Promise<void>;
   onApplyKenBurns: (preset: KenBurnsPreset) => void;
   onAddDocCard: (card: DocCardConfig, label: string) => void;
   onAddDocChart: (cfg: DocChartConfig, label: string) => void;
@@ -165,6 +153,8 @@ interface ResourceSidebarProps {
   ) => Promise<SilenceCutSummary | null> | SilenceCutSummary | null;
   onRemoveSilences?: (clipId: string, opts: SilenceRemovalOptions) => Promise<void> | void;
   compactMobile?: boolean;
+  overlayDrawer?: boolean;
+  uiLocale?: UiLocale;
 }
 
 const TEXT_PRESETS: Array<{ label: string; subtitle: string; style: Partial<TextStyle> }> = [
@@ -989,7 +979,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onAddSticker,
   onImportSubtitles,
   onGenerateSubtitles,
-  onAutoTranscribeCaptions,
   onExportSrt,
   hasTextClips,
   onApplyFilter,
@@ -1013,7 +1002,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onToggleAutoDuckOnVo,
   onStartVoiceoverRecording,
   onStopVoiceoverRecording,
-  onGenerateTtsVoiceover,
   onApplyKenBurns,
   onAddDocCard,
   onAddDocChart,
@@ -1031,21 +1019,20 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   onPreviewSilences,
   onRemoveSilences,
   compactMobile = false,
+  overlayDrawer = false,
+  uiLocale = 'en',
 }) => {
+  const copy = getUiCopy(uiLocale);
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const drawerCollapsed = controlledCollapsed ?? internalCollapsed;
 
   const [transitionDur, setTransitionDur] = useState(0.5);
   const [textSubTab, setTextSubTab] = useState<'templates' | 'subtitles'>('templates');
-  const [audioSubTab, setAudioSubTab] = useState<'sound' | 'tts'>('sound');
+  const [audioSubTab, setAudioSubTab] = useState<'sound' | 'voiceover'>('sound');
   const [stickerColor, setStickerColor] = useState('#00E5D1');
   const [subScript, setSubScript] = useState('');
   const [subCueSec, setSubCueSec] = useState(2);
   const [wordHighlightSubs, setWordHighlightSubs] = useState(true);
-  const [captionLang, setCaptionLang] = useState<'auto' | 'en' | 'bn'>('auto');
-  const [captionClipId, setCaptionClipId] = useState('');
-  const [captionBusy, setCaptionBusy] = useState(false);
-  const [captionError, setCaptionError] = useState<string | null>(null);
   const [pendingSrt, setPendingSrt] = useState<{
     fileName: string;
     rawText: string;
@@ -1154,12 +1141,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       Boolean(c.mediaId) &&
       (c.trackType === 'audio' || c.trackType === 'main' || c.trackType === 'overlay')
   );
-  const effectiveCaptionClipId =
-    speechCandidateClips.some((c) => c.id === captionClipId)
-      ? captionClipId
-      : (selectedClip && speechCandidateClips.some((c) => c.id === selectedClip.id)
-          ? selectedClip.id
-          : speechCandidateClips[0]?.id || '');
 
   const orderedSilenceCandidates = useMemo(() => {
     const score = (c: TimelineClip) =>
@@ -1276,16 +1257,16 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
   };
 
   const navItems: Array<{ id: SidebarTab; label: string; icon: React.ReactNode }> = [
-    { id: 'media', label: 'Media', icon: <RailCloudMediaIcon /> },
-    { id: 'audio', label: 'Audio', icon: <Music className="w-[13px] h-[13px] stroke-[1.75]" /> },
-    { id: 'text', label: 'Text', icon: <RailTextIcon /> },
-    { id: 'stickers', label: 'Stickers', icon: <RailElementsIcon /> },
-    { id: 'effects', label: 'Effects', icon: <RailEffectsIcon /> },
-    { id: 'transitions', label: 'Transitions', icon: <RailTransitionsIcon /> },
-    { id: 'captions', label: 'Captions', icon: <RailCaptionsIcon /> },
-    { id: 'filters', label: 'Filters', icon: <RailFiltersIcon /> },
-    { id: 'adjustment', label: 'Adjustment', icon: <SlidersHorizontal className="w-[13px] h-[13px] stroke-[1.75]" /> },
-    { id: 'doc', label: 'Doc', icon: <RailTranscriptIcon /> },
+    { id: 'media', label: copy.nav.media, icon: <RailCloudMediaIcon /> },
+    { id: 'audio', label: copy.nav.audio, icon: <Music className="w-[13px] h-[13px] stroke-[1.75]" /> },
+    { id: 'text', label: copy.nav.text, icon: <RailTextIcon /> },
+    { id: 'stickers', label: copy.nav.stickers, icon: <RailElementsIcon /> },
+    { id: 'effects', label: copy.nav.effects, icon: <RailEffectsIcon /> },
+    { id: 'transitions', label: copy.nav.transitions, icon: <RailTransitionsIcon /> },
+    { id: 'captions', label: copy.nav.captions, icon: <RailCaptionsIcon /> },
+    { id: 'filters', label: copy.nav.filters, icon: <RailFiltersIcon /> },
+    { id: 'adjustment', label: copy.nav.adjustment, icon: <SlidersHorizontal className="w-[13px] h-[13px] stroke-[1.75]" /> },
+    { id: 'doc', label: copy.nav.doc, icon: <RailTranscriptIcon /> },
   ];
 
   const visualLocalAssets = localAssets.filter(
@@ -1394,32 +1375,18 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
         <div
           style={compactMobile ? undefined : { width: `${drawerWidth}px` }}
           className={`min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#17191D] ${
-            compactMobile ? 'flex-1' : 'shrink-0'
+            compactMobile
+              ? 'flex-1'
+              : overlayDrawer
+                ? 'absolute left-[76px] top-0 bottom-0 z-40 border-r border-[#2E3138] shadow-2xl'
+                : 'shrink-0'
           }`}
         >
           {/* Clean Drawer Header with Collapse Toggle */}
           {!compactMobile && (
             <div className="h-10 shrink-0 px-3.5 flex items-center justify-between border-b border-[#2E3138]">
               <h2 className="text-[13px] font-semibold text-white">
-                {activeTab === 'media'
-                  ? 'Media'
-                  : activeTab === 'audio'
-                    ? 'Audio'
-                    : activeTab === 'text'
-                      ? 'Text'
-                      : activeTab === 'captions'
-                        ? 'Captions'
-                        : activeTab === 'effects'
-                          ? 'Effects'
-                          : activeTab === 'filters'
-                            ? 'Filters'
-                            : activeTab === 'stickers'
-                              ? 'Stickers'
-                              : activeTab === 'transitions'
-                                ? 'Transitions'
-                                : activeTab === 'adjustment'
-                                  ? 'Adjustment'
-                                  : 'Doc Studio'}
+                {copy.drawerTitle[activeTab]}
               </h2>
               <Tooltip label="Collapse panel">
                 <button
@@ -1840,7 +1807,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
 
           {activeTab === 'audio' && (
             <div key="audio-panel" className="tc-panel-enter flex-1 min-h-0 flex flex-col overflow-hidden">
-              {/* CapCut-style Audio sub-tabs: Sound & Beats vs Text to speech */}
+              {/* CapCut-style Audio sub-tabs: Sound & Beats vs Voiceover */}
               <div className="px-3 pt-2.5 pb-2 shrink-0 border-b border-[#2E3138]">
                 <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
                   <button
@@ -1856,19 +1823,19 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAudioSubTab('tts')}
+                    onClick={() => setAudioSubTab('voiceover')}
                     className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-                      audioSubTab === 'tts'
+                      audioSubTab === 'voiceover'
                         ? 'bg-[#22252B] text-white'
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    Text to speech
+                    Voiceover
                   </button>
                 </div>
               </div>
 
-              {audioSubTab === 'tts' ? (
+              {audioSubTab === 'voiceover' ? (
                 <div className="flex-1 overflow-y-auto p-3.5 space-y-4 tc-scroll">
                   <VoiceNarrationSection
                     playheadTime={playheadTime}
@@ -1881,7 +1848,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     onToggleAutoDuckOnVo={onToggleAutoDuckOnVo}
                     onStartVoiceoverRecording={onStartVoiceoverRecording}
                     onStopVoiceoverRecording={onStopVoiceoverRecording}
-                    onGenerateTtsVoiceover={onGenerateTtsVoiceover}
                     onLoudnessMatchAll={onLoudnessMatchAll}
                   />
                 </div>
@@ -1923,7 +1889,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     Import music, sound effects, or audio
                   </span>
                   <span className="text-xs text-zinc-400">
-                    MP3, WAV, AAC or record under Text to speech
+                    MP3, WAV, AAC or record under Voiceover
                   </span>
                 </button>
               ) : (
@@ -2296,41 +2262,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                         <Captions className="w-3.5 h-3.5 text-[#00E5D1]" />
-                        <span>AI Auto Captions</span>
+                        <span>Subtitles & Captions</span>
                       </span>
-                      <select
-                        aria-label="Caption spoken language"
-                        value={captionLang}
-                        onChange={(e) => setCaptionLang(e.target.value as 'auto' | 'en' | 'bn')}
-                        className="h-6 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none cursor-pointer"
-                      >
-                        <option value="auto">Auto Lang</option>
-                        <option value="en">English</option>
-                        <option value="bn">বাংলা</option>
-                      </select>
+                      <span className="text-[10px] font-mono-num text-zinc-400">SRT / VTT</span>
                     </div>
 
-                    {speechCandidateClips.length > 0 ? (
-                      <select
-                        aria-label="Source clip for AI captions"
-                        value={effectiveCaptionClipId}
-                        onChange={(e) => setCaptionClipId(e.target.value)}
-                        className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none cursor-pointer"
-                      >
-                        {speechCandidateClips.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.duration.toFixed(1)}s)
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <p className="text-xs text-zinc-400">
-                        Add a video, audio, or voiceover clip first.
-                      </p>
-                    )}
-
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-zinc-400">Word-by-Word Highlight</span>
+                      <span className="text-xs text-zinc-300">Word-by-Word Highlight</span>
                       <button
                         type="button"
                         role="switch"
@@ -2344,46 +2282,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         <span className="w-3.5 h-3.5 rounded-full bg-white block" />
                       </button>
                     </div>
-
-                    {captionError && (
-                      <p className="text-xs text-red-400 leading-snug">{captionError}</p>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={captionBusy || !effectiveCaptionClipId}
-                      onClick={async () => {
-                        if (!effectiveCaptionClipId) return;
-                        setCaptionBusy(true);
-                        setCaptionError(null);
-                        try {
-                          await onAutoTranscribeCaptions({
-                            clipId: effectiveCaptionClipId,
-                            languageHint: captionLang,
-                            wordHighlight: wordHighlightSubs,
-                          });
-                        } catch (err) {
-                          setCaptionError(
-                            err instanceof Error ? err.message : 'Auto caption generation failed'
-                          );
-                        } finally {
-                          setCaptionBusy(false);
-                        }
-                      }}
-                      className="w-full h-8 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-40 text-[#090B0E] font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      {captionBusy ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Transcribing...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Wand2 className="w-3.5 h-3.5" />
-                          <span>Generate Auto Captions</span>
-                        </>
-                      )}
-                    </button>
                   </div>
 
                   <input
@@ -2804,7 +2702,6 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               onToggleAutoDuckOnVo={onToggleAutoDuckOnVo}
               onStartVoiceoverRecording={onStartVoiceoverRecording}
               onStopVoiceoverRecording={onStopVoiceoverRecording}
-              onGenerateTtsVoiceover={onGenerateTtsVoiceover}
               onApplyKenBurns={onApplyKenBurns}
               onAddDocCard={onAddDocCard}
               onAddDocChart={onAddDocChart}

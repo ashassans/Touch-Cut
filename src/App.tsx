@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { CommandPalette, type CommandPaletteItem } from './components/CommandPalette';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { ExportModal } from './components/ExportModal';
+import { HomePage } from './components/HomePage';
 import { InspectorPanel } from './components/InspectorPanel';
 import { MobileBottomBar, type MobileSheetMode } from './components/MobileBottomBar';
 import { PreviewPlayer } from './components/PreviewPlayer';
@@ -16,6 +18,7 @@ import {
   type SynthAudioPreset,
 } from './services/mediaEngine';
 import {
+  clearActiveProjectId,
   deleteMediaAssetFromDb,
   deleteProjectFromDb,
   deleteStyleTemplateFromDb,
@@ -24,11 +27,13 @@ import {
   listMediaAssetsFromDb,
   listProjectsFromDb,
   listStyleTemplatesFromDb,
+  measureLocalWorkspaceUsage,
   saveMediaAssetToDb,
   saveProjectToDb,
   saveStyleTemplateToDb,
   setActiveProjectId,
   setDefaultStyleTemplateInDb,
+  type WorkspaceStorageUsage,
 } from './services/storageDb';
 import {
   buildAudioDspChain,
@@ -37,6 +42,7 @@ import {
 } from './services/audioDsp';
 import type {
   AnnotationKind,
+  AspectRatio,
   ClipAdjustments,
   ClipAnnotation,
   DocCardConfig,
@@ -60,7 +66,6 @@ import type {
   TimelineMarker,
   TrackType,
   TransitionType,
-  TtsVoiceName,
 } from './types/editor';
 import {
   buildSrtImportBatch,
@@ -70,7 +75,6 @@ import {
   exportClipsToSrt,
   type SrtImportOptions,
 } from './utils/subtitles';
-import { extractClipAudioWavBase64, requestAutoCaptions } from './services/captionsClient';
 import { analyzeAudioSamples, syncClipsToAudioBeats } from './utils/audioSync';
 import { type MediaElementCache, renderProjectFrame } from './utils/compositor';
 import {
@@ -95,6 +99,15 @@ import {
   extractStyleTemplateFromProject,
 } from './utils/styleTemplates';
 import { evaluateClipSpeedAtTime } from './utils/speedRamp';
+import { captureProjectFrameThumbnail } from './utils/projectHome';
+import {
+  clearShowcaseDismissed,
+  createShowcaseSeedBundle,
+  hasShowcaseBeenDismissed,
+  markShowcaseDismissed,
+  mergeShowcaseIntoProjects,
+  SHOWCASE_PROJECT_ID,
+} from './utils/showcaseProject';
 import { getCanvasDimensions } from './utils/timecode';
 import {
   addTimelineTrack,
@@ -118,6 +131,7 @@ import {
   trimClipEdge,
   ungroupClips,
 } from './utils/timeline';
+import { loadUiLocale, saveUiLocale, type UiLocale } from './utils/uiLocale';
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -178,12 +192,26 @@ function createEmptyProject(name: string): ProjectDocument {
 }
 
 export default function App() {
+  const [activeView, setActiveView] = useState<'home' | 'editor'>('home');
   const [projects, setProjects] = useState<ProjectDocument[]>([]);
   const [activeProject, setActiveProject] = useState<ProjectDocument>(() =>
     createEmptyProject('Untitled Cut')
   );
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const persistedProjectIdsRef = useRef<Set<string>>(new Set());
+  const [storageUsage, setStorageUsage] = useState<WorkspaceStorageUsage>({
+    projectsCount: 0,
+    projectsBytes: 0,
+    mediaCount: 0,
+    mediaBytes: 0,
+    totalBytes: 0,
+  });
+  const refreshStorageUsage = useCallback(() => {
+    measureLocalWorkspaceUsage()
+      .then((usage) => setStorageUsage(usage))
+      .catch(() => {});
+  }, []);
 
   const [past, setPast] = useState<ProjectDocument[]>([]);
   const [future, setFuture] = useState<ProjectDocument[]>([]);
@@ -198,6 +226,12 @@ export default function App() {
   const [rippleMode, setRippleMode] = useState(false);
 
   const [layoutPrefs, setLayoutPrefs] = useState<StudioLayoutPrefs>(loadLayoutPrefs);
+  const [uiLocale, setUiLocale] = useState<UiLocale>(loadUiLocale);
+  const handleChangeUiLocale = useCallback((next: UiLocale) => {
+    setUiLocale(next);
+    saveUiLocale(next);
+  }, []);
+
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
@@ -205,14 +239,13 @@ export default function App() {
     typeof window !== 'undefined' ? window.innerHeight : 900
   );
   const isMobileViewport = viewportWidth < 700;
-  const effectiveLeftDrawerWidth =
-    viewportWidth < 1080
-      ? Math.min(layoutPrefs.leftDrawerWidth, Math.max(210, Math.round(viewportWidth * 0.25)))
-      : layoutPrefs.leftDrawerWidth;
-  const effectiveInspectorWidth =
-    viewportWidth < 1080
-      ? Math.min(layoutPrefs.inspectorWidth, Math.max(230, Math.round(viewportWidth * 0.27)))
-      : layoutPrefs.inspectorWidth;
+  const isTabletViewport = viewportWidth >= 700 && viewportWidth < 1100;
+  const effectiveLeftDrawerWidth = isTabletViewport
+    ? Math.min(320, Math.max(260, Math.round(viewportWidth * 0.36)))
+    : layoutPrefs.leftDrawerWidth;
+  const effectiveInspectorWidth = isTabletViewport
+    ? Math.min(320, Math.max(270, Math.round(viewportWidth * 0.36)))
+    : layoutPrefs.inspectorWidth;
   const effectiveTimelineHeight =
     viewportHeight <= 680
       ? Math.min(layoutPrefs.timelineHeight, Math.max(196, Math.round(viewportHeight * 0.32)))
@@ -226,6 +259,12 @@ export default function App() {
       // ignore storage errors
     }
   }, [layoutPrefs]);
+
+  useEffect(() => {
+    if (isTabletViewport && !layoutPrefs.leftCollapsed && !layoutPrefs.inspectorCollapsed) {
+      setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: true }));
+    }
+  }, [isTabletViewport, layoutPrefs.leftCollapsed, layoutPrefs.inspectorCollapsed]);
 
   useEffect(() => {
     const onResize = () => {
@@ -276,6 +315,7 @@ export default function App() {
   const cachedPcmRef = useRef<Map<string, { samples: Float32Array; sampleRate: number }>>(new Map());
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [mobileSheet, setMobileSheet] = useState<MobileSheetMode>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [mediaFrameTick, setMediaFrameTick] = useState(0);
@@ -455,45 +495,48 @@ export default function App() {
         let dbProjects = loadedProjects;
         let dbMedia = loadedMedia;
 
+        const hasShowcaseInDb = dbProjects.some((p) => p.id === SHOWCASE_PROJECT_ID);
+        if (!hasShowcaseInDb && !hasShowcaseBeenDismissed()) {
+          const seed = createShowcaseSeedBundle();
+          const existingMediaIds = new Set(dbMedia.map((m) => m.id));
+          const blobMap = new Map(seed.blobs.map((b) => [b.assetId, b.blob]));
+
+          for (const asset of seed.mediaAssets) {
+            if (!existingMediaIds.has(asset.id)) {
+              await saveMediaAssetToDb(asset, blobMap.get(asset.id)).catch(() => {});
+              dbMedia = [asset, ...dbMedia];
+            }
+          }
+          await saveProjectToDb(seed.project).catch(() => {});
+          dbProjects = mergeShowcaseIntoProjects(dbProjects, seed.project);
+        }
+
         styleTemplatesRef.current = dbTemplates;
         if (!cancelled) {
           setStyleTemplates(dbTemplates);
         }
 
-        if (dbProjects.length === 0) {
-          const defaultTpl = dbTemplates.find((t) => t.isDefault);
-          const starter = defaultTpl
-            ? createProjectFromStyleTemplate('Untitled Cut', defaultTpl, makeId('proj'))
-            : createEmptyProject('Untitled Cut');
-          await saveProjectToDb(starter);
-          setActiveProjectId(starter.id);
-          dbProjects = [starter];
-        }
-
-        const referencedIds = new Set(
-          dbProjects.flatMap((p) => p.clips.map((c) => c.mediaId).filter((id): id is string => Boolean(id)))
-        );
-        const staleDemoAssets = dbMedia.filter(
-          (a) =>
-            !referencedIds.has(a.id) &&
-            (a.source === 'procedural' || a.source === 'synth-audio' || a.source === 'pixabay')
-        );
-        if (staleDemoAssets.length > 0) {
-          for (const stale of staleDemoAssets) {
-            await deleteMediaAssetFromDb(stale.id).catch(() => {});
-          }
-          const staleSet = new Set(staleDemoAssets.map((a) => a.id));
-          dbMedia = dbMedia.filter((a) => !staleSet.has(a.id));
-        }
-
         if (cancelled) return;
-        const storedActiveId = getActiveProjectId();
-        const chosen = dbProjects.find((p) => p.id === storedActiveId) || dbProjects[0];
+        if (dbProjects.length === 0) {
+          persistedProjectIdsRef.current = new Set();
+          clearActiveProjectId();
+          setProjects([]);
+        } else {
+          persistedProjectIdsRef.current = new Set(dbProjects.map((p) => p.id));
+          const storedActiveId = getActiveProjectId();
+          const nonShowcaseFallback =
+            loadedProjects.find((p) => p.id === storedActiveId) ||
+            loadedProjects[0] ||
+            dbProjects[0];
+          const chosen =
+            dbProjects.find((p) => p.id === storedActiveId) || nonShowcaseFallback;
 
-        setProjects(dbProjects);
-        setActiveProject(chosen);
-        setActiveProjectId(chosen.id);
+          setProjects(dbProjects);
+          setActiveProject(chosen);
+          setActiveProjectId(chosen.id);
+        }
         setMediaAssets(dbMedia);
+        refreshStorageUsage();
 
         for (const asset of dbMedia) {
           await hydrateMediaElement(asset);
@@ -508,11 +551,19 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [hydrateMediaElement]);
+  }, [hydrateMediaElement, refreshStorageUsage]);
 
   useEffect(() => {
     if (!hydrated || gestureSnapshotRef.current) return;
+    const isPersisted = persistedProjectIdsRef.current.has(activeProject.id);
+    const hasMeaningfulEdits =
+      activeView === 'editor' &&
+      (activeProject.clips.length > 0 || activeProject.name !== 'Untitled Cut');
+    if (!isPersisted && !hasMeaningfulEdits) return;
+
     const timer = setTimeout(() => {
+      persistedProjectIdsRef.current.add(activeProject.id);
+      setActiveProjectId(activeProject.id);
       saveProjectToDb(activeProject).catch(() => {});
       setProjects((prev) => {
         const exists = prev.some((p) => p.id === activeProject.id);
@@ -523,7 +574,7 @@ export default function App() {
       });
     }, 180);
     return () => clearTimeout(timer);
-  }, [activeProject, hydrated]);
+  }, [activeProject, activeView, hydrated]);
 
   const commitProjectChange = useCallback(
     (updater: (prev: ProjectDocument) => ProjectDocument, recordHistory = true) => {
@@ -603,8 +654,9 @@ export default function App() {
 
   const syncMediaPlayback = useCallback(
     (time: number, playing: boolean) => {
+      const anySolo = activeProject.tracks.some((t) => Boolean(t.solo));
       const mutedTrackIds = new Set(
-        activeProject.tracks.filter((t) => t.muted).map((t) => t.id)
+        activeProject.tracks.filter((t) => t.muted || (anySolo && !t.solo)).map((t) => t.id)
       );
 
       for (const clip of activeProject.clips) {
@@ -779,74 +831,84 @@ export default function App() {
 
   const handleAddAssetToTimeline = useCallback(
     (asset: MediaAsset, targetType: TrackType, startTimeOverride?: number) => {
-      const track =
-        activeProject.tracks.find((t) => t.type === targetType) || activeProject.tracks[0];
-      if (!track) return;
+      const clipId = makeId('clip');
+      let addedTrackLabel = 'Main Video';
+      let jumpToTime: number | null = null;
 
-      const startTime =
-        startTimeOverride !== undefined
-          ? Math.max(0, Number(startTimeOverride.toFixed(3)))
-          : targetType === 'main'
-            ? getTrackAppendTime(activeProject.clips, track.id)
-            : Math.max(0, playheadRef.current);
+      commitProjectChange((p) => {
+        const track = p.tracks.find((t) => t.type === targetType) || p.tracks[0];
+        if (!track) return p;
+        addedTrackLabel = track.label;
 
-      const isVoice = asset.source === 'voiceover';
-      const duckEnabled = activeProject.defaultDucking?.enabled ?? true;
-      const duckAmount = activeProject.defaultDucking?.amount ?? 0.55;
+        const startTime =
+          startTimeOverride !== undefined
+            ? Math.max(0, Number(startTimeOverride.toFixed(3)))
+            : targetType === 'main'
+              ? getTrackAppendTime(p.clips, track.id)
+              : Math.max(0, playheadRef.current);
 
-      const newClip: TimelineClip = {
-        id: makeId('clip'),
-        trackId: track.id,
-        trackType: targetType,
-        mediaId: asset.id,
-        name: asset.name,
-        startTime,
-        duration: Math.min(asset.duration || 5, targetType === 'audio' ? asset.duration : 6),
-        trimStart: 0,
-        sourceDuration: asset.duration || 6,
-        speed: 1,
-        volume: 1,
-        muted: false,
-        fadeIn: 0,
-        fadeOut: 0,
-        transitionIn: 'none',
-        transitionDuration: 0.4,
-        filter: 'none',
-        adjustments: createDefaultAdjustments(),
-        transform:
-          targetType === 'overlay'
-            ? { x: 0, y: 0, scale: 0.55, rotation: 0, opacity: 1 }
-            : createDefaultTransform(),
-        ...(targetType === 'audio'
-          ? {
-              audioRole: isVoice ? ('voiceover' as const) : ('music' as const),
-              audioDsp: {
-                ...createDefaultAudioDsp(),
-                ducking: isVoice ? false : duckEnabled,
-                duckingAmount: duckAmount,
-              },
-            }
-          : {}),
-      };
+        const isVoice = asset.source === 'voiceover';
+        const duckEnabled = p.defaultDucking?.enabled ?? true;
+        const duckAmount = p.defaultDucking?.amount ?? 0.55;
 
-      commitProjectChange((p) => ({
-        ...p,
-        clips: [...p.clips, newClip],
-        beatMarkers:
-          targetType === 'audio' && asset.beats
-            ? asset.beats.map((b) => Number((b + startTime).toFixed(3)))
-            : p.beatMarkers,
-      }));
-      setSelectedClipId(newClip.id);
-      if (targetType === 'main' || targetType === 'overlay') {
-        const jumpTime = Number((startTime + 0.05).toFixed(3));
-        setPlayheadTime(jumpTime);
+        const newClip: TimelineClip = {
+          id: clipId,
+          trackId: track.id,
+          trackType: targetType,
+          mediaId: asset.id,
+          name: asset.name,
+          startTime,
+          duration: Math.min(asset.duration || 5, targetType === 'audio' ? asset.duration : 6),
+          trimStart: 0,
+          sourceDuration: asset.duration || 6,
+          speed: 1,
+          volume: 1,
+          muted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+          transitionIn: 'none',
+          transitionDuration: 0.4,
+          filter: 'none',
+          adjustments: createDefaultAdjustments(),
+          transform:
+            targetType === 'overlay'
+              ? { x: 0, y: 0, scale: 0.55, rotation: 0, opacity: 1 }
+              : createDefaultTransform(),
+          ...(targetType === 'audio'
+            ? {
+                audioRole: isVoice ? ('voiceover' as const) : ('music' as const),
+                audioDsp: {
+                  ...createDefaultAudioDsp(),
+                  ducking: isVoice ? false : duckEnabled,
+                  duckingAmount: duckAmount,
+                },
+              }
+            : {}),
+        };
+
+        if (targetType === 'main' || targetType === 'overlay') {
+          jumpToTime = Number((startTime + 0.05).toFixed(3));
+        }
+
+        return {
+          ...p,
+          clips: [...p.clips, newClip],
+          beatMarkers:
+            targetType === 'audio' && asset.beats
+              ? asset.beats.map((b) => Number((b + startTime).toFixed(3)))
+              : p.beatMarkers,
+        };
+      });
+
+      setSelectedClipId(clipId);
+      if (jumpToTime !== null) {
+        setPlayheadTime(jumpToTime);
         setMediaFrameTick((n) => (n + 1) % 1_000_000);
       }
       setMobileSheet(null);
-      showToast(`Added "${asset.name}" to ${track.label}`);
+      showToast(`Added "${asset.name}" to ${addedTrackLabel}`);
     },
-    [activeProject.clips, activeProject.tracks, commitProjectChange, setSelectedClipId, showToast]
+    [commitProjectChange, setSelectedClipId, showToast]
   );
 
   const handleAddStockHit = useCallback(
@@ -1515,6 +1577,59 @@ export default function App() {
     [commitProjectChange, setSelectedClipId, showToast]
   );
 
+  const handleUpdateClipTransition = useCallback(
+    (clipId: string, transition: TransitionType, duration: number, applyAll = false) => {
+      if (applyAll) {
+        const mainClips = activeProject.clips
+          .filter((c) => c.trackType === 'main')
+          .sort((a, b) => a.startTime - b.startTime);
+        const targets = mainClips.length > 1 ? mainClips.slice(1) : mainClips;
+        const ids = new Set(targets.map((c) => c.id));
+        commitProjectChange((p) => ({
+          ...p,
+          clips: p.clips.map((c) =>
+            ids.has(c.id)
+              ? {
+                  ...c,
+                  transitionIn: transition,
+                  transitionDuration: duration,
+                  customTransition:
+                    transition === 'custom' && !c.customTransition
+                      ? createDefaultCustomTransition()
+                      : c.customTransition,
+                }
+              : c
+          ),
+        }));
+        showToast(
+          transition === 'none'
+            ? 'Removed transitions from cuts'
+            : `Applied ${transition} (${duration.toFixed(1)}s) to ${targets.length} cut(s)`
+        );
+        return;
+      }
+
+      commitProjectChange((p) => ({
+        ...p,
+        clips: p.clips.map((c) =>
+          c.id === clipId
+            ? {
+                ...c,
+                transitionIn: transition,
+                transitionDuration: duration,
+                customTransition:
+                  transition === 'custom' && !c.customTransition
+                    ? createDefaultCustomTransition()
+                    : c.customTransition,
+              }
+            : c
+        ),
+      }));
+      setSelectedClipId(clipId);
+    },
+    [activeProject.clips, commitProjectChange, setSelectedClipId, showToast]
+  );
+
   const handleApplyTransition = useCallback(
     (transitionId: TransitionType, duration: number, applyAll = false) => {
       const mainClips = activeProject.clips
@@ -1587,6 +1702,8 @@ export default function App() {
   const handleCreateNewProject = useCallback(async () => {
     const name = `Project ${projects.length + 1}`;
     const fresh = createProjectWithDefaults(name);
+    persistedProjectIdsRef.current.add(fresh.id);
+    activeProjectRef.current = fresh;
     await saveProjectToDb(fresh);
     setProjects((prev) => [fresh, ...prev]);
     setIsPlaying(false);
@@ -1596,8 +1713,10 @@ export default function App() {
     setFuture([]);
     setActiveProject(fresh);
     setActiveProjectId(fresh.id);
+    setActiveView('editor');
+    refreshStorageUsage();
     showToast(`Created "${name}"`);
-  }, [projects.length, createProjectWithDefaults, setSelectedClipId, showToast]);
+  }, [projects.length, createProjectWithDefaults, setSelectedClipId, refreshStorageUsage, showToast]);
 
   const handleDownloadFramePng = useCallback(() => {
     const dims = getCanvasDimensions(activeProject.aspectRatio);
@@ -2481,121 +2600,6 @@ export default function App() {
     [activeProject.clips, resolveActiveSpeechSegmentsForClip, commitProjectChange, setSelectedClipId, showToast]
   );
 
-  const handleAutoTranscribeCaptions = useCallback(
-    async ({
-      clipId,
-      languageHint,
-      wordHighlight,
-    }: {
-      clipId: string;
-      languageHint: 'auto' | 'en' | 'bn';
-      wordHighlight: boolean;
-    }) => {
-      const clip = activeProject.clips.find((c) => c.id === clipId);
-      if (!clip) {
-        throw new Error('Select a video or audio clip first.');
-      }
-      const arrayBuffer = await loadClipAudioBuffer(clip);
-      if (!arrayBuffer) {
-        throw new Error(
-          'Procedural clips have no audio track — import a video/audio file or record a voiceover first.'
-        );
-      }
-
-      const speed = Math.max(0.25, clip.speed || 1);
-      const { audioBase64, mimeType, durationSec } = await extractClipAudioWavBase64(
-        arrayBuffer,
-        clip.trimStart,
-        clip.duration * speed
-      );
-
-      const res = await requestAutoCaptions({
-        audioBase64,
-        mimeType,
-        durationSec,
-        languageHint,
-      });
-
-      if (!res.segments || res.segments.length === 0) {
-        showToast('No speech detected in this clip');
-        return;
-      }
-
-      const cues = res.segments.map((seg) => {
-        const startTime = Number((clip.startTime + seg.startTime / speed).toFixed(3));
-        const endTime = Number(
-          Math.max(startTime + 0.4, clip.startTime + seg.endTime / speed).toFixed(3)
-        );
-        const cueDur = endTime - startTime;
-        const words = (seg.words || []).map((w) => ({
-          word: w.word,
-          start: Math.max(0, Number(((w.start - seg.startTime) / speed).toFixed(3))),
-          end: Math.min(cueDur, Math.max(0.05, Number(((w.end - seg.startTime) / speed).toFixed(3)))),
-        }));
-        return {
-          startTime,
-          endTime,
-          text: seg.text,
-          words,
-        };
-      });
-
-      let createdClipId: string | null = null;
-      commitProjectChange((p) => {
-        let nextTracks = p.tracks;
-        let textTrack = nextTracks.find((t) => t.type === 'text');
-        if (!textTrack) {
-          const added = addTimelineTrack(nextTracks, 'text', () => makeId('trk'));
-          nextTracks = added.tracks;
-          textTrack = added.createdTrack;
-        }
-        const unifiedClip = cuesToSingleSubtitleClip(
-          cues,
-          textTrack.id,
-          makeId('aicap'),
-          {
-            wordHighlight,
-            highlightColor: p.defaultCaptionStyle?.wordHighlightColor || '#00E5D1',
-          }
-        );
-        if (unifiedClip && p.defaultCaptionStyle && unifiedClip.textStyle) {
-          unifiedClip.textStyle = {
-            ...unifiedClip.textStyle,
-            ...p.defaultCaptionStyle,
-            text: unifiedClip.textStyle.text,
-            words: unifiedClip.textStyle.words,
-            subtitleCues: unifiedClip.textStyle.subtitleCues,
-            wordHighlightEnabled:
-              wordHighlight || p.defaultCaptionStyle.wordHighlightEnabled,
-            isSubtitle: true,
-          };
-          if (p.defaultCaptionStyle.positionY !== undefined) {
-            unifiedClip.transform = {
-              ...unifiedClip.transform,
-              y: p.defaultCaptionStyle.positionY,
-            };
-          }
-        }
-        createdClipId = unifiedClip?.id || null;
-        return {
-          ...p,
-          tracks: nextTracks,
-          clips: unifiedClip
-            ? [
-                ...p.clips.filter((c) => !(c.trackType === 'text' && c.textStyle?.isSubtitle)),
-                unifiedClip,
-              ]
-            : p.clips,
-        };
-      });
-
-      if (createdClipId) setSelectedClipId(createdClipId);
-      setMobileSheet(null);
-      showToast(`Generated 1 subtitle clip with ${cues.length} AI caption cues`);
-    },
-    [activeProject.clips, loadClipAudioBuffer, commitProjectChange, setSelectedClipId, showToast]
-  );
-
   const handleStartVoiceoverRecording = useCallback(async () => {
     if (isRecordingVo) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -2837,148 +2841,6 @@ export default function App() {
     else void handleStartVoiceoverRecording();
   }, [isRecordingVo, handleStopVoiceoverRecording, handleStartVoiceoverRecording]);
 
-  const handleGenerateTtsVoiceover = useCallback(
-    async ({
-      text,
-      voiceName,
-      audioBlob,
-    }: {
-      text: string;
-      voiceName: TtsVoiceName;
-      style: string;
-      audioBlob: Blob;
-    }) => {
-      let duration = Math.max(1.5, text.split(/\s+/).length * 0.42);
-      let waveform: number[] = Array.from({ length: 48 }, () => 0.35);
-      let beats: number[] = [];
-      let lufs = -16;
-
-      try {
-        const DecodeCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (DecodeCtx) {
-          const dCtx = new DecodeCtx();
-          try {
-            const decoded = await dCtx.decodeAudioData(await audioBlob.arrayBuffer());
-            duration = Math.max(0.4, decoded.duration);
-            const ch0 = decoded.getChannelData(0);
-            const analysis = analyzeAudioSamples(ch0, decoded.sampleRate, 96);
-            waveform = analysis.waveform;
-            beats = analysis.beats;
-            lufs = measureSamplesRmsDb(ch0);
-          } finally {
-            dCtx.close().catch(() => {});
-          }
-        }
-      } catch {
-        // Keep estimated duration if browser decode unavailable
-      }
-
-      const assetId = makeId('tts');
-      const snippet = text.trim().replace(/\s+/g, ' ').slice(0, 26);
-      const label = `AI ${voiceName}: ${snippet}${text.trim().length > 26 ? '…' : ''}`;
-      const asset: MediaAsset = {
-        id: assetId,
-        name: label,
-        mediaType: 'audio',
-        source: 'voiceover',
-        duration: Number(duration.toFixed(2)),
-        width: 0,
-        height: 0,
-        mimeType: audioBlob.type || 'audio/wav',
-        waveform,
-        beats,
-        lufs,
-        createdAt: Date.now(),
-      };
-
-      await saveMediaAssetToDb(asset, audioBlob);
-      setMediaAssets((prev) => [asset, ...prev]);
-      await hydrateMediaElement(asset);
-
-      const startAt = Number(playheadRef.current.toFixed(3));
-      const newVoId = makeId('aud');
-      commitProjectChange((p) => {
-        let nextTracks = p.tracks;
-        let voTrack = nextTracks.find(
-          (t) =>
-            t.type === 'audio' &&
-            !p.clips.some(
-              (c) =>
-                c.trackId === t.id &&
-                startAt < c.startTime + c.duration - 0.02 &&
-                startAt + asset.duration > c.startTime + 0.02
-            )
-        );
-        if (!voTrack) {
-          const added = addTimelineTrack(nextTracks, 'audio', () => makeId('trk'));
-          nextTracks = added.tracks;
-          voTrack = added.createdTrack;
-        }
-
-        const voClip: TimelineClip = {
-          id: newVoId,
-          trackId: voTrack.id,
-          trackType: 'audio',
-          mediaId: asset.id,
-          name: label,
-          startTime: startAt,
-          duration: asset.duration,
-          trimStart: 0,
-          sourceDuration: asset.duration,
-          speed: 1,
-          volume: 1,
-          muted: false,
-          fadeIn: 0.05,
-          fadeOut: 0.1,
-          transitionIn: 'none',
-          transitionDuration: 0,
-          filter: 'none',
-          adjustments: createDefaultAdjustments(),
-          transform: createDefaultTransform(),
-          audioDsp: createDefaultAudioDsp(),
-          audioRole: 'voiceover',
-          loudnessDb: lufs,
-        };
-
-        const updatedClips = p.clips.map((c) => {
-          if (
-            autoDuckOnVoRef.current &&
-            c.trackType === 'audio' &&
-            c.audioRole !== 'voiceover' &&
-            c.audioRole !== 'dialogue'
-          ) {
-            return {
-              ...c,
-              audioRole: c.audioRole || ('music' as const),
-              audioDsp: {
-                ...(c.audioDsp || createDefaultAudioDsp()),
-                ducking: true,
-              },
-            };
-          }
-          return c;
-        });
-
-        return {
-          ...p,
-          tracks: nextTracks,
-          clips: [...updatedClips, voClip],
-        };
-      });
-
-      setSelectedClipId(newVoId);
-      setMobileSheet(null);
-      showToast(
-        autoDuckOnVoRef.current
-          ? `Added AI narration (${asset.duration.toFixed(1)}s) with BGM auto-duck`
-          : `Added AI narration (${asset.duration.toFixed(1)}s)`
-      );
-    },
-    [hydrateMediaElement, commitProjectChange, setSelectedClipId, showToast]
-  );
-
   const handleRenameProject = useCallback(
     (name: string) => commitProjectChange((p) => ({ ...p, name })),
     [commitProjectChange]
@@ -3057,6 +2919,8 @@ export default function App() {
     async (templateId: string, projectName: string) => {
       const tpl = styleTemplatesRef.current.find((t) => t.id === templateId);
       const fresh = createProjectFromStyleTemplate(projectName, tpl, makeId('proj'));
+      persistedProjectIdsRef.current.add(fresh.id);
+      activeProjectRef.current = fresh;
       await saveProjectToDb(fresh);
       setProjects((prev) => [fresh, ...prev]);
       setIsPlaying(false);
@@ -3066,9 +2930,11 @@ export default function App() {
       setFuture([]);
       setActiveProject(fresh);
       setActiveProjectId(fresh.id);
+      setActiveView('editor');
+      refreshStorageUsage();
       showToast(`Created "${projectName}" from template`);
     },
-    [setSelectedClipId, showToast]
+    [setSelectedClipId, refreshStorageUsage, showToast]
   );
 
   const handleOpenShortcuts = useCallback(() => setShortcutsOpen(true), []);
@@ -3080,6 +2946,13 @@ export default function App() {
   // Keyboard shortcuts across desktop & documentary workflows
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        if (activeView !== 'editor') return;
+        e.preventDefault();
+        setCommandPaletteOpen((v) => !v);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isEditingText =
         target &&
@@ -3089,16 +2962,25 @@ export default function App() {
           target.isContentEditable);
       if (isEditingText) return;
 
-      const frameStep = 1 / (activeProject.fps || 30);
-
       if (e.key === 'Escape') {
         setContextMenu(null);
+        setCommandPaletteOpen(false);
         setShortcutsOpen(false);
         setExportOpen(false);
         setProjectsOpen(false);
         setMobileSheet(null);
         return;
       }
+
+      if (activeView !== 'editor') {
+        if (e.key === '?') {
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
+        }
+        return;
+      }
+
+      const frameStep = 1 / (activeProject.fps || 30);
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -3176,6 +3058,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    activeView,
     activeProject.fps,
     handleTogglePlay,
     handleSeek,
@@ -3397,6 +3280,526 @@ export default function App() {
     [layoutPrefs]
   );
 
+  const openToolTab = useCallback(
+    (tab: SidebarTab) => {
+      setSidebarTab(tab);
+      if (isMobileViewport) {
+        setMobileSheet({ type: 'resource', tab });
+      } else {
+        setLayoutPrefs((p) => ({
+          ...p,
+          leftCollapsed: false,
+          ...(isTabletViewport ? { inspectorCollapsed: true } : {}),
+        }));
+      }
+    },
+    [isMobileViewport, isTabletViewport]
+  );
+
+  const handleGoHome = useCallback(async () => {
+    setIsPlaying(false);
+    setContextMenu(null);
+    setCommandPaletteOpen(false);
+    setMobileSheet(null);
+
+    const current = activeProjectRef.current;
+    const isPersisted = persistedProjectIdsRef.current.has(current.id);
+    if (isPersisted || current.clips.length > 0 || current.name !== 'Untitled Cut') {
+      const thumb = captureProjectFrameThumbnail(
+        current,
+        mediaMap,
+        elementCacheRef.current,
+        playheadRef.current
+      );
+      const updated: ProjectDocument = thumb
+        ? { ...current, thumbnailDataUrl: thumb, updatedAt: Date.now() }
+        : { ...current, updatedAt: Date.now() };
+      persistedProjectIdsRef.current.add(updated.id);
+      activeProjectRef.current = updated;
+      setActiveProject(updated);
+      setActiveProjectId(updated.id);
+      await saveProjectToDb(updated).catch(() => {});
+      setProjects((prev) => {
+        const exists = prev.some((p) => p.id === updated.id);
+        const next = exists
+          ? prev.map((p) => (p.id === updated.id ? updated : p))
+          : [updated, ...prev];
+        return [...next].sort((a, b) => b.updatedAt - a.updatedAt);
+      });
+    }
+
+    setActiveView('home');
+    refreshStorageUsage();
+  }, [mediaMap, refreshStorageUsage]);
+
+  const handleHomeOpenProject = useCallback(
+    (id: string) => {
+      const target = projects.find((p) => p.id === id);
+      if (!target) return;
+      persistedProjectIdsRef.current.add(target.id);
+      activeProjectRef.current = target;
+      setIsPlaying(false);
+      setPlayheadTime(0);
+      setSelectedClipId(null);
+      setPast([]);
+      setFuture([]);
+      setActiveProject(target);
+      setActiveProjectId(target.id);
+      setActiveView('editor');
+    },
+    [projects, setSelectedClipId]
+  );
+
+  const handleHomeOpenShowcase = useCallback(
+    async (seekTime = 0, initialTab?: SidebarTab) => {
+      let target = projects.find((p) => p.id === SHOWCASE_PROJECT_ID);
+      if (!target) {
+        clearShowcaseDismissed();
+        const seed = createShowcaseSeedBundle();
+        const blobMap = new Map(seed.blobs.map((b) => [b.assetId, b.blob]));
+        const addedAssets: MediaAsset[] = [];
+        for (const asset of seed.mediaAssets) {
+          if (!mediaMap.has(asset.id)) {
+            await saveMediaAssetToDb(asset, blobMap.get(asset.id)).catch(() => {});
+            addedAssets.push(asset);
+            await hydrateMediaElement(asset);
+          }
+        }
+        if (addedAssets.length > 0) {
+          setMediaAssets((prev) => [...addedAssets, ...prev]);
+        }
+        await saveProjectToDb(seed.project).catch(() => {});
+        target = seed.project;
+        setProjects((prev) => mergeShowcaseIntoProjects(prev, seed.project));
+        refreshStorageUsage();
+      }
+      persistedProjectIdsRef.current.add(target.id);
+      activeProjectRef.current = target;
+      setIsPlaying(false);
+      setPlayheadTime(seekTime);
+      setSelectedClipId(null);
+      setPast([]);
+      setFuture([]);
+      setActiveProject(target);
+      setActiveProjectId(target.id);
+      setActiveView('editor');
+      if (initialTab) {
+        openToolTab(initialTab);
+      }
+    },
+    [projects, mediaMap, hydrateMediaElement, refreshStorageUsage, setSelectedClipId, openToolTab]
+  );
+
+  const handleHomeCreateProject = useCallback(
+    async (aspectRatio?: AspectRatio, initialTab?: SidebarTab) => {
+      const name = `Project ${projects.length + 1}`;
+      const base = createProjectWithDefaults(name);
+      const fresh: ProjectDocument = {
+        ...base,
+        aspectRatio: aspectRatio || base.aspectRatio || '16:9',
+        thumbnailDataUrl: undefined,
+      };
+      persistedProjectIdsRef.current.add(fresh.id);
+      activeProjectRef.current = fresh;
+      await saveProjectToDb(fresh);
+      setProjects((prev) => [fresh, ...prev]);
+      setIsPlaying(false);
+      setPlayheadTime(0);
+      setSelectedClipId(null);
+      setPast([]);
+      setFuture([]);
+      setActiveProject(fresh);
+      setActiveProjectId(fresh.id);
+      setActiveView('editor');
+      if (initialTab) {
+        openToolTab(initialTab);
+      }
+      refreshStorageUsage();
+      showToast(`Created "${name}" (${fresh.aspectRatio})`);
+    },
+    [projects.length, createProjectWithDefaults, setSelectedClipId, openToolTab, refreshStorageUsage, showToast]
+  );
+
+  const handleHomeImportFilesStart = useCallback(
+    async (files: FileList) => {
+      if (!files || files.length === 0) return;
+      const name = `Project ${projects.length + 1}`;
+      const base = createProjectWithDefaults(name);
+      const fresh: ProjectDocument = {
+        ...base,
+        aspectRatio: '16:9',
+        thumbnailDataUrl: undefined,
+      };
+      persistedProjectIdsRef.current.add(fresh.id);
+      activeProjectRef.current = fresh;
+      await saveProjectToDb(fresh);
+      setProjects((prev) => [fresh, ...prev]);
+      setIsPlaying(false);
+      setPlayheadTime(0);
+      setSelectedClipId(null);
+      setPast([]);
+      setFuture([]);
+      setActiveProject(fresh);
+      setActiveProjectId(fresh.id);
+      setActiveView('editor');
+      openToolTab('media');
+      await handleImportFiles(files);
+      refreshStorageUsage();
+    },
+    [
+      projects.length,
+      createProjectWithDefaults,
+      setSelectedClipId,
+      openToolTab,
+      handleImportFiles,
+      refreshStorageUsage,
+    ]
+  );
+
+  const handleHomeRenameProject = useCallback(
+    async (id: string, nextName: string) => {
+      const clean = nextName.trim();
+      if (!clean) return;
+      const target = projects.find((p) => p.id === id);
+      if (!target) return;
+      const updated: ProjectDocument = { ...target, name: clean, updatedAt: Date.now() };
+      await saveProjectToDb(updated);
+      setProjects((prev) =>
+        prev
+          .map((p) => (p.id === id ? updated : p))
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+      );
+      if (activeProjectRef.current.id === id) {
+        setActiveProject((prev) => (prev.id === id ? updated : prev));
+      }
+      showToast(`Renamed to "${clean}"`);
+    },
+    [projects, showToast]
+  );
+
+  const handleHomeDuplicateProject = useCallback(
+    async (id: string) => {
+      const src = projects.find((p) => p.id === id);
+      if (!src) return;
+      const dup: ProjectDocument = {
+        ...src,
+        id: makeId('proj'),
+        name: `${src.name} Copy`,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      persistedProjectIdsRef.current.add(dup.id);
+      await saveProjectToDb(dup);
+      setProjects((prev) => [dup, ...prev]);
+      refreshStorageUsage();
+      showToast(`Duplicated "${src.name}"`);
+    },
+    [projects, refreshStorageUsage, showToast]
+  );
+
+  const handleHomeDeleteProject = useCallback(
+    async (id: string) => {
+      if (id === SHOWCASE_PROJECT_ID) {
+        markShowcaseDismissed();
+      }
+      await deleteProjectFromDb(id);
+      persistedProjectIdsRef.current.delete(id);
+      const remaining = projects.filter((p) => p.id !== id);
+      setProjects(remaining);
+      if (activeProjectRef.current.id === id) {
+        if (remaining[0]) {
+          activeProjectRef.current = remaining[0];
+          setActiveProject(remaining[0]);
+          setActiveProjectId(remaining[0].id);
+        } else {
+          const blank = createEmptyProject('Untitled Cut');
+          activeProjectRef.current = blank;
+          setActiveProject(blank);
+          clearActiveProjectId();
+        }
+      }
+      refreshStorageUsage();
+      showToast('Deleted project');
+    },
+    [projects, refreshStorageUsage, showToast]
+  );
+
+  const commandItems = useMemo<CommandPaletteItem[]>(() => {
+    const tabs: Array<{ id: SidebarTab; title: string; keywords: string }> = [
+      { id: 'media', title: 'Media Library & Stock Video', keywords: 'upload video image pixabay import' },
+      { id: 'audio', title: 'Audio & Music Tracks', keywords: 'sound bgm voiceover audio' },
+      { id: 'text', title: 'Text & Titles', keywords: 'title caption typography bangla' },
+      { id: 'stickers', title: 'Stickers & Badges', keywords: 'emoji subscribe live badge' },
+      { id: 'effects', title: 'Video Effects (FX)', keywords: 'fx bars grain glow glitch' },
+      { id: 'transitions', title: 'Cut Transitions', keywords: 'dissolve fade slide wipe iris' },
+      { id: 'captions', title: 'Captions & SRT Subtitles', keywords: 'subtitles captions srt' },
+      { id: 'filters', title: 'Color Filters & LUTs', keywords: 'color lut cinema mood' },
+      { id: 'adjustment', title: 'Color Adjustments & Grading', keywords: 'exposure contrast saturation vignette' },
+      { id: 'doc', title: 'Documentary Studio (Doc)', keywords: 'voiceover ken burns map chart blur lower third' },
+    ];
+
+    const items: CommandPaletteItem[] = tabs.map((t) => ({
+      id: `tab-${t.id}`,
+      title: `Open ${t.title}`,
+      category: 'Panel',
+      keywords: t.keywords,
+      onRun: () => openToolTab(t.id),
+    }));
+
+    items.push(
+      {
+        id: 'import-media',
+        title: 'Import Local Media Files',
+        category: 'Media',
+        keywords: 'upload file video audio photo',
+        onRun: () => hiddenImportInputRef.current?.click(),
+      },
+      {
+        id: 'split-playhead',
+        title: 'Split Clip at Playhead',
+        category: 'Timeline',
+        shortcut: 'S',
+        keywords: 'cut trim blade slice',
+        onRun: handleSplitAtPlayhead,
+      },
+      {
+        id: 'duplicate-clip',
+        title: 'Duplicate Selected Clip',
+        category: 'Timeline',
+        shortcut: '⌘D',
+        keywords: 'clone copy clip',
+        onRun: handleDuplicateSelected,
+      },
+      {
+        id: 'delete-clip',
+        title: 'Delete Selected Clip',
+        category: 'Timeline',
+        shortcut: 'Del',
+        keywords: 'remove trash clip',
+        onRun: handleDeleteSelected,
+      },
+      {
+        id: 'flip-clip',
+        title: 'Flip Clip Horizontally',
+        category: 'Transform',
+        keywords: 'mirror horizontal reverse',
+        onRun: handleFlipSelected,
+      },
+      {
+        id: 'fit-frame',
+        title: 'Fit & Center Clip to Frame',
+        category: 'Transform',
+        keywords: 'reset center scale fit',
+        onRun: handleFitSelectedToFrame,
+      },
+      {
+        id: 'compact-main',
+        title: 'Compact Main Track (Remove Gaps)',
+        category: 'Timeline',
+        keywords: 'close gaps ripple pack',
+        onRun: handleCompactMain,
+      },
+      {
+        id: 'auto-sync-beats',
+        title: 'Auto Sync Clips to Beats',
+        category: 'Timeline',
+        keywords: 'beat rhythm music sync',
+        onRun: handleTimelineAutoSync,
+      },
+      {
+        id: 'add-marker',
+        title: 'Add Timeline Marker at Playhead',
+        category: 'Timeline',
+        shortcut: 'M',
+        keywords: 'bookmark chapter cue',
+        onRun: () => handleAddMarker(),
+      },
+      {
+        id: 'toggle-snap',
+        title: snapEnabled ? 'Disable Magnetic Snap' : 'Enable Magnetic Snap',
+        category: 'Timeline',
+        keywords: 'magnet align snap',
+        onRun: () => setSnapEnabled((s) => !s),
+      },
+      {
+        id: 'toggle-ripple',
+        title: rippleMode ? 'Disable Ripple Edit Mode' : 'Enable Ripple Edit Mode',
+        category: 'Timeline',
+        keywords: 'ripple auto shift',
+        onRun: () => setRippleMode((r) => !r),
+      },
+      {
+        id: 'undo-action',
+        title: 'Undo Last Change',
+        category: 'Edit',
+        shortcut: '⌘Z',
+        keywords: 'revert history',
+        onRun: handleUndo,
+      },
+      {
+        id: 'redo-action',
+        title: 'Redo Change',
+        category: 'Edit',
+        shortcut: '⌘Y',
+        keywords: 'forward history',
+        onRun: handleRedo,
+      },
+      {
+        id: 'fx-cinema-bars',
+        title: 'Add Effect: Cinema 2.39:1 Bars',
+        category: 'Effect',
+        keywords: 'letterbox widescreen film',
+        onRun: () => handleAddEffect('cinematic-bars', 'Cinema 2.39:1 Bars'),
+      },
+      {
+        id: 'fx-film-grain',
+        title: 'Add Effect: 35mm Film Grain',
+        category: 'Effect',
+        keywords: 'vintage grain texture',
+        onRun: () => handleAddEffect('film-grain', '35mm Film Grain'),
+      },
+      {
+        id: 'tr-dissolve',
+        title: 'Apply Transition: Cross Dissolve',
+        category: 'Transition',
+        keywords: 'fade blend cut',
+        onRun: () => handleApplyTransition('cross-dissolve', 0.6, false),
+      },
+      {
+        id: 'filter-cine',
+        title: 'Apply Filter: Teal & Orange',
+        category: 'Filter',
+        keywords: 'color grade teal orange cinema mood',
+        onRun: () => handleApplyFilter('teal-orange'),
+      },
+      {
+        id: 'doc-ken-burns',
+        title: 'Apply Ken Burns Slow Zoom In',
+        category: 'Doc Studio',
+        keywords: 'photo motion zoom documentary',
+        onRun: () => handleApplyKenBurns('zoom-in'),
+      },
+      {
+        id: 'doc-face-blur',
+        title: 'Add Privacy Face Blur Box',
+        category: 'Doc Studio',
+        keywords: 'redact censor privacy blur',
+        onRun: () => handleAddAnnotation('blur'),
+      },
+      {
+        id: 'doc-highlight',
+        title: 'Add Document Yellow Highlight',
+        category: 'Doc Studio',
+        keywords: 'newspaper marker callout highlight',
+        onRun: () => handleAddAnnotation('highlight'),
+      },
+      {
+        id: 'doc-map',
+        title: 'Add Animated City Route Map',
+        category: 'Doc Studio',
+        keywords: 'map dhaka route atlas travel',
+        onRun: () =>
+          handleAddDocMap(
+            {
+              title: 'Route · Dhaka to Chattogram',
+              style: 'dark-atlas',
+              points: [
+                { label: 'Dhaka', x: 0.24, y: 0.36 },
+                { label: 'Cumilla', x: 0.54, y: 0.52 },
+                { label: 'Chattogram', x: 0.8, y: 0.72 },
+              ],
+              lineColor: '#00E5D1',
+              showVehicle: true,
+            },
+            'Animated Map Route'
+          ),
+      },
+      {
+        id: 'doc-lower-third',
+        title: 'Add Speaker Lower Third Card',
+        category: 'Doc Studio',
+        keywords: 'nameplate speaker title card',
+        onRun: () =>
+          handleAddDocCard(
+            {
+              variant: 'lower-third-accent',
+              primaryText: 'Speaker Name',
+              secondaryText: 'Role · Documentary Desk',
+              accentColor: '#3B82F6',
+              position: 'bottom-left',
+            },
+            'Speaker Lower Third'
+          ),
+      },
+      {
+        id: 'toggle-locale',
+        title: uiLocale === 'bn' ? 'Switch Interface to English (EN)' : 'বাংলা ইন্টারফেস চালু করুন (BN)',
+        category: 'Settings',
+        keywords: 'bangla english language locale',
+        onRun: () => handleChangeUiLocale(uiLocale === 'bn' ? 'en' : 'bn'),
+      },
+      {
+        id: 'open-projects',
+        title: 'Open Saved Projects',
+        category: 'Project',
+        keywords: 'switch library file',
+        onRun: handleOpenProjects,
+      },
+      {
+        id: 'open-templates',
+        title: 'Open Style Templates',
+        category: 'Project',
+        keywords: 'preset theme template',
+        onRun: handleOpenTemplates,
+      },
+      {
+        id: 'open-shortcuts',
+        title: 'View Keyboard Shortcuts',
+        category: 'Help',
+        shortcut: '?',
+        keywords: 'keys hotkeys help',
+        onRun: handleOpenShortcuts,
+      },
+      {
+        id: 'open-export',
+        title: 'Export Video (MP4 / WebM)',
+        category: 'Export',
+        shortcut: '⌘E',
+        keywords: 'render download 1080p 4k reels youtube',
+        onRun: handleOpenExport,
+      }
+    );
+
+    return items;
+  }, [
+    openToolTab,
+    handleSplitAtPlayhead,
+    handleDuplicateSelected,
+    handleDeleteSelected,
+    handleFlipSelected,
+    handleFitSelectedToFrame,
+    handleCompactMain,
+    handleTimelineAutoSync,
+    handleAddMarker,
+    snapEnabled,
+    rippleMode,
+    handleUndo,
+    handleRedo,
+    handleAddEffect,
+    handleApplyTransition,
+    handleApplyFilter,
+    handleApplyKenBurns,
+    handleAddAnnotation,
+    handleAddDocMap,
+    handleAddDocCard,
+    uiLocale,
+    handleChangeUiLocale,
+    handleOpenProjects,
+    handleOpenTemplates,
+    handleOpenShortcuts,
+    handleOpenExport,
+  ]);
+
   const activeFilter: FilterPresetId = selectedClip?.filter || 'none';
   const hasAudioClip = activeProject.clips.some((c) => c.trackType === 'audio');
   const hasTextClips = activeProject.clips.some((c) => c.trackType === 'text');
@@ -3417,43 +3820,95 @@ export default function App() {
         }}
       />
 
-      <TopBar
-        projectName={activeProject.name}
-        lastSavedAt={activeProject.updatedAt}
-        aspectRatio={activeProject.aspectRatio}
-        canvasResolution={activeProject.canvasResolution || '1080p'}
-        fps={activeProject.fps || 30}
-        canUndo={past.length > 0}
-        canRedo={future.length > 0}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onOpenProjectDetails={() => {
-          setSelectedClipId(null);
-          if (isMobileViewport) setMobileSheet({ type: 'inspector' });
-          else setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: false }));
-        }}
-        onRenameProject={handleRenameProject}
-        onOpenProjects={handleOpenProjects}
-        onOpenTemplates={handleOpenTemplates}
-        onCreateNewProject={handleCreateNewProject}
-        onImportMedia={() => hiddenImportInputRef.current?.click()}
-        onOpenShortcuts={handleOpenShortcuts}
-        onOpenExport={handleOpenExport}
-      />
+      {activeView === 'home' ? (
+        <HomePage
+          hydrated={hydrated}
+          projects={projects}
+          activeProjectId={
+            persistedProjectIdsRef.current.has(activeProject.id) ? activeProject.id : null
+          }
+          mediaMap={mediaMap}
+          templates={styleTemplates}
+          storageUsage={storageUsage}
+          uiLocale={uiLocale}
+          onChangeUiLocale={handleChangeUiLocale}
+          onCreateNewProject={(ratio, initialTab) => void handleHomeCreateProject(ratio, initialTab)}
+          onOpenProject={handleHomeOpenProject}
+          onOpenShowcaseProject={(seekTime, tab) => void handleHomeOpenShowcase(seekTime, tab)}
+          onRenameProject={(id, name) => void handleHomeRenameProject(id, name)}
+          onDuplicateProject={(id) => void handleHomeDuplicateProject(id)}
+          onDeleteProject={(id) => void handleHomeDeleteProject(id)}
+          onImportFilesStart={(files) => void handleHomeImportFilesStart(files)}
+          onOpenTemplates={handleOpenTemplates}
+          onOpenShortcuts={handleOpenShortcuts}
+        />
+      ) : (
+        <>
+          <TopBar
+            projectName={activeProject.name}
+            lastSavedAt={activeProject.updatedAt}
+            aspectRatio={activeProject.aspectRatio}
+            canvasResolution={activeProject.canvasResolution || '1080p'}
+            fps={activeProject.fps || 30}
+            canUndo={past.length > 0}
+            canRedo={future.length > 0}
+            uiLocale={uiLocale}
+            onChangeUiLocale={handleChangeUiLocale}
+            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onOpenProjectDetails={() => {
+              setSelectedClipId(null);
+              if (isMobileViewport) setMobileSheet({ type: 'inspector' });
+              else {
+                setLayoutPrefs((p) => ({
+                  ...p,
+                  inspectorCollapsed: false,
+                  ...(isTabletViewport ? { leftCollapsed: true } : {}),
+                }));
+              }
+            }}
+            onRenameProject={handleRenameProject}
+            onOpenProjects={handleOpenProjects}
+            onOpenTemplates={handleOpenTemplates}
+            onCreateNewProject={handleCreateNewProject}
+            onImportMedia={() => hiddenImportInputRef.current?.click()}
+            onOpenShortcuts={handleOpenShortcuts}
+            onOpenExport={handleOpenExport}
+            onGoHome={() => void handleGoHome()}
+          />
 
       {/* CapCut Desktop Studio Shell: Top 3-Pane Workspace (Left Library | Center Player | Right Details) above Full-Width Bottom Timeline */}
       <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden bg-[#0F1114]">
         {/* Middle Row: Left Library + Center Player + Right Details Inspector */}
         <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden relative">
-          {/* Desktop Left Sidebar (3-Pane Workspace >= 700px) */}
-          <div className="hidden min-[700px]:flex h-full min-h-0 shrink-0 relative z-20">
+          {/* Desktop / Tablet Left Sidebar (>= 700px; drawer floats on 700–1099px) */}
+          <div
+            className={`hidden min-[700px]:flex h-full min-h-0 shrink-0 relative ${
+              isTabletViewport && !layoutPrefs.leftCollapsed ? 'z-40' : 'z-20'
+            }`}
+          >
             <ResourceSidebar
               activeTab={sidebarTab}
-              onChangeTab={setSidebarTab}
+              onChangeTab={(tab) => {
+                setSidebarTab(tab);
+                if (isTabletViewport) {
+                  setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: true }));
+                }
+              }}
               drawerWidth={effectiveLeftDrawerWidth}
               drawerCollapsed={layoutPrefs.leftCollapsed}
+              overlayDrawer={isTabletViewport}
+              uiLocale={uiLocale}
               onToggleDrawerCollapsed={() =>
-                setLayoutPrefs((p) => ({ ...p, leftCollapsed: !p.leftCollapsed }))
+                setLayoutPrefs((p) => {
+                  const nextLeftCollapsed = !p.leftCollapsed;
+                  return {
+                    ...p,
+                    leftCollapsed: nextLeftCollapsed,
+                    ...(isTabletViewport && !nextLeftCollapsed ? { inspectorCollapsed: true } : {}),
+                  };
+                })
               }
               localAssets={mediaAssets}
               timelineMediaIds={timelineMediaIds}
@@ -3466,7 +3921,6 @@ export default function App() {
               onAddSticker={handleAddSticker}
               onImportSubtitles={handleImportSubtitles}
               onGenerateSubtitles={handleGenerateSubtitles}
-              onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
               onExportSrt={handleExportSrt}
               hasTextClips={hasTextClips}
               onApplyFilter={handleApplyFilter}
@@ -3490,7 +3944,6 @@ export default function App() {
               onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
               onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
               onStopVoiceoverRecording={handleStopVoiceoverRecording}
-              onGenerateTtsVoiceover={handleGenerateTtsVoiceover}
               onApplyKenBurns={handleApplyKenBurns}
               onAddDocCard={handleAddDocCard}
               onAddDocChart={handleAddDocChart}
@@ -3508,7 +3961,7 @@ export default function App() {
               onPreviewSilences={handlePreviewClipSilences}
               onRemoveSilences={handleRemoveClipSilences}
             />
-            {!layoutPrefs.leftCollapsed && (
+            {!layoutPrefs.leftCollapsed && !isTabletViewport && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -3521,6 +3974,15 @@ export default function App() {
 
           {/* Center Preview Stage */}
           <main className="flex-1 min-w-0 min-h-0 flex relative overflow-hidden">
+            {isTabletViewport && (!layoutPrefs.leftCollapsed || !layoutPrefs.inspectorCollapsed) && (
+              <div
+                aria-label="Close overlay drawer"
+                onClick={() =>
+                  setLayoutPrefs((p) => ({ ...p, leftCollapsed: true, inspectorCollapsed: true }))
+                }
+                className="absolute inset-0 z-30 bg-black/45 backdrop-blur-[1px] transition-opacity cursor-pointer"
+              />
+            )}
             <PreviewPlayer
               project={stagePreview.project}
               playheadTime={playheadTime}
@@ -3553,12 +4015,17 @@ export default function App() {
               mediaFrameTick={mediaFrameTick}
               renderTimeOverride={stagePreview.renderTimeOverride}
               previewBadge={stagePreview.badge}
+              uiLocale={uiLocale}
             />
           </main>
 
-          {/* Desktop Right Details Inspector Panel (>= 700px) */}
-          <div className="hidden min-[700px]:flex h-full min-h-0 shrink-0 relative z-20">
-            {!layoutPrefs.inspectorCollapsed && (
+          {/* Desktop / Tablet Right Details Inspector Panel (>= 700px; floats on 700–1099px) */}
+          <div
+            className={`hidden min-[700px]:flex h-full min-h-0 shrink-0 relative ${
+              isTabletViewport && !layoutPrefs.inspectorCollapsed ? 'z-40' : 'z-20'
+            }`}
+          >
+            {!layoutPrefs.inspectorCollapsed && !isTabletViewport && (
               <div
                 role="separator"
                 aria-orientation="vertical"
@@ -3576,11 +4043,17 @@ export default function App() {
               selectedAnnotationId={selectedAnnotationId}
               panelWidth={effectiveInspectorWidth}
               collapsed={layoutPrefs.inspectorCollapsed}
+              overlayDrawer={isTabletViewport}
+              uiLocale={uiLocale}
               onToggleCollapse={() =>
                 setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: !p.inspectorCollapsed }))
               }
               onExpandDrawer={() =>
-                setLayoutPrefs((p) => ({ ...p, inspectorCollapsed: false }))
+                setLayoutPrefs((p) => ({
+                  ...p,
+                  inspectorCollapsed: false,
+                  ...(isTabletViewport ? { leftCollapsed: true } : {}),
+                }))
               }
               onSelectAnnotation={setSelectedAnnotationId}
               onAddAnnotation={handleAddAnnotation}
@@ -3644,6 +4117,7 @@ export default function App() {
             onCompactMain={handleCompactMain}
             onAutoSync={handleTimelineAutoSync}
             onCycleClipTransition={handleCycleClipTransition}
+            onUpdateClipTransition={handleUpdateClipTransition}
             onAddTrack={handleAddTrack}
             onRemoveTrack={handleRemoveTrack}
             onToggleTrackFlag={(trackId, flag) =>
@@ -3776,7 +4250,6 @@ export default function App() {
                   onAddSticker={handleAddSticker}
                   onImportSubtitles={handleImportSubtitles}
                   onGenerateSubtitles={handleGenerateSubtitles}
-                  onAutoTranscribeCaptions={handleAutoTranscribeCaptions}
                   onExportSrt={handleExportSrt}
                   hasTextClips={hasTextClips}
                   onApplyFilter={handleApplyFilter}
@@ -3797,7 +4270,6 @@ export default function App() {
                   onToggleAutoDuckOnVo={() => setAutoDuckOnVo((v) => !v)}
                   onStartVoiceoverRecording={() => void handleStartVoiceoverRecording()}
                   onStopVoiceoverRecording={handleStopVoiceoverRecording}
-                  onGenerateTtsVoiceover={handleGenerateTtsVoiceover}
                   onApplyKenBurns={handleApplyKenBurns}
                   onAddDocCard={handleAddDocCard}
                   onAddDocChart={handleAddDocChart}
@@ -3815,6 +4287,7 @@ export default function App() {
                   onPreviewSilences={handlePreviewClipSilences}
                   onRemoveSilences={handleRemoveClipSilences}
                   compactMobile
+                  uiLocale={uiLocale}
                 />
               ) : (
                 <InspectorPanel
@@ -3845,6 +4318,7 @@ export default function App() {
                   onPreviewSilences={handlePreviewClipSilences}
                   onSeek={handleSeek}
                   compactMobile
+                  uiLocale={uiLocale}
                 />
               )}
             </div>
@@ -3853,31 +4327,70 @@ export default function App() {
       )}
 
       {/* Floating Context Menu */}
-      <ContextMenu
-        menu={contextMenu}
-        hasClipboard={Boolean(clipboardClip)}
-        canGroup={selectedClipIds.length >= 2}
-        canUngroup={activeProject.clips.some(
-          (c) => selectedClipIds.includes(c.id) && Boolean(c.groupId)
-        )}
-        onClose={() => setContextMenu(null)}
-        onSplit={handleSplitAtPlayhead}
-        onCopy={handleCopySelected}
-        onCut={handleCutSelected}
-        onPaste={handlePasteClipboard}
-        onDuplicate={handleDuplicateSelected}
-        onDelete={handleDeleteSelected}
-        onRippleDelete={handleRippleDeleteSelected}
-        onGroup={handleGroupSelected}
-        onUngroup={handleUngroupSelected}
-        onFlip={handleFlipSelected}
-        onDownloadFrame={handleDownloadFramePng}
-        onSeparateAudio={() => {
-          if (contextMenu) handleApplyJCutLCut(contextMenu.clip.id, 0, 0);
-        }}
-        onSetSpeed={handleSetClipSpeed}
-        onToggleReverse={handleToggleClipReverse}
-      />
+      {activeView === 'editor' && (
+        <ContextMenu
+          menu={contextMenu}
+          hasClipboard={Boolean(clipboardClip)}
+          canGroup={selectedClipIds.length >= 2}
+          canUngroup={activeProject.clips.some(
+            (c) => selectedClipIds.includes(c.id) && Boolean(c.groupId)
+          )}
+          onClose={() => setContextMenu(null)}
+          onSplit={handleSplitAtPlayhead}
+          onCopy={handleCopySelected}
+          onCut={handleCutSelected}
+          onPaste={handlePasteClipboard}
+          onDuplicate={handleDuplicateSelected}
+          onDelete={handleDeleteSelected}
+          onRippleDelete={handleRippleDeleteSelected}
+          onGroup={handleGroupSelected}
+          onUngroup={handleUngroupSelected}
+          onFlip={handleFlipSelected}
+          onDownloadFrame={handleDownloadFramePng}
+          onSeparateAudio={() => {
+            if (contextMenu) handleApplyJCutLCut(contextMenu.clip.id, 0, 0);
+          }}
+          onSetSpeed={handleSetClipSpeed}
+          onToggleReverse={handleToggleClipReverse}
+        />
+      )}
+
+      {/* Browser Video Export Modal */}
+      {activeView === 'editor' && (
+        <ExportModal
+          isOpen={exportOpen}
+          project={activeProject}
+          mediaMap={mediaMap}
+          elementCache={elementCacheRef.current}
+          blobUrlMap={blobUrlMapRef.current}
+          uiLocale={uiLocale}
+          onChangeAspectRatio={handleChangeAspectRatio}
+          onSaveExportSettings={(settings: ProjectExportSettings) =>
+            commitProjectChange(
+              (p) => ({
+                ...p,
+                exportSettings: settings,
+                canvasResolution: settings.resolution,
+                fps: settings.fps,
+              }),
+              false
+            )
+          }
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+
+      {/* Global Quick Command Palette (Ctrl/Cmd + K) */}
+      {activeView === 'editor' && (
+        <CommandPalette
+          isOpen={commandPaletteOpen}
+          uiLocale={uiLocale}
+          commands={commandItems}
+          onClose={() => setCommandPaletteOpen(false)}
+        />
+      )}
+      </>
+      )}
 
       {/* Projects & Style Templates Modal */}
       <ProjectsModal
@@ -3888,20 +4401,11 @@ export default function App() {
         activeProject={activeProject}
         templates={styleTemplates}
         onClose={() => setProjectsOpen(false)}
-        onSelectProject={(id) => {
-          const target = projects.find((p) => p.id === id);
-          if (target) {
-            setIsPlaying(false);
-            setPlayheadTime(0);
-            setSelectedClipId(null);
-            setPast([]);
-            setFuture([]);
-            setActiveProject(target);
-            setActiveProjectId(target.id);
-          }
-        }}
+        onSelectProject={(id) => handleHomeOpenProject(id)}
         onCreateProject={async (name) => {
           const fresh = createProjectWithDefaults(name);
+          persistedProjectIdsRef.current.add(fresh.id);
+          activeProjectRef.current = fresh;
           await saveProjectToDb(fresh);
           setProjects((prev) => [fresh, ...prev]);
           setIsPlaying(false);
@@ -3911,31 +4415,12 @@ export default function App() {
           setFuture([]);
           setActiveProject(fresh);
           setActiveProjectId(fresh.id);
+          setActiveView('editor');
+          refreshStorageUsage();
           showToast(`Created "${name}"`);
         }}
-        onDuplicateProject={async (id) => {
-          const src = projects.find((p) => p.id === id);
-          if (!src) return;
-          const dup: ProjectDocument = {
-            ...src,
-            id: makeId('proj'),
-            name: `${src.name} Copy`,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-          await saveProjectToDb(dup);
-          setProjects((prev) => [dup, ...prev]);
-          showToast(`Duplicated "${src.name}"`);
-        }}
-        onDeleteProject={async (id) => {
-          await deleteProjectFromDb(id);
-          const remaining = projects.filter((p) => p.id !== id);
-          setProjects(remaining);
-          if (activeProject.id === id && remaining[0]) {
-            setActiveProject(remaining[0]);
-            setActiveProjectId(remaining[0].id);
-          }
-        }}
+        onDuplicateProject={(id) => void handleHomeDuplicateProject(id)}
+        onDeleteProject={(id) => void handleHomeDeleteProject(id)}
         onSaveTemplate={(name) => void handleSaveStyleTemplate(name)}
         onApplyTemplate={handleApplyStyleTemplate}
         onRenameTemplate={(id, name) => void handleRenameStyleTemplate(id, name)}
@@ -3944,27 +4429,6 @@ export default function App() {
         onCreateProjectFromTemplate={(tplId, projName) =>
           void handleCreateProjectFromTemplate(tplId, projName)
         }
-      />
-
-      {/* Browser Video Export Modal */}
-      <ExportModal
-        isOpen={exportOpen}
-        project={activeProject}
-        mediaMap={mediaMap}
-        elementCache={elementCacheRef.current}
-        blobUrlMap={blobUrlMapRef.current}
-        onSaveExportSettings={(settings: ProjectExportSettings) =>
-          commitProjectChange(
-            (p) => ({
-              ...p,
-              exportSettings: settings,
-              canvasResolution: settings.resolution,
-              fps: settings.fps,
-            }),
-            false
-          )
-        }
-        onClose={() => setExportOpen(false)}
       />
 
       {/* Keyboard Shortcuts Modal */}
@@ -3993,6 +4457,7 @@ export default function App() {
             </div>
             <div className="p-4 space-y-1.5 text-xs max-h-[70vh] overflow-y-auto tc-scroll">
               {[
+                ['Quick command palette', 'Ctrl / Cmd + K'],
                 ['Play / Pause', 'Space'],
                 ['Step 1 frame back / forward', '← / →'],
                 ['Split clip at playhead', 'S  or  Ctrl / Cmd + B'],

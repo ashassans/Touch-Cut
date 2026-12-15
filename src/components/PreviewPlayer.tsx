@@ -24,11 +24,18 @@ import {
   SkipBack,
   SlidersHorizontal,
   Smartphone,
+  SplitSquareHorizontal,
   Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { AspectRatio, MediaAsset, ProjectDocument, TimelineClip } from '../types/editor';
+import type {
+  AspectRatio,
+  MediaAsset,
+  ProjectDocument,
+  TimelineClip,
+} from '../types/editor';
+import { computeEffectiveClipAudioGain } from '../services/audioDsp';
 import {
   createDefaultPreviewGuides,
   PLATFORM_SAFE_ZONES,
@@ -44,6 +51,8 @@ import {
 } from '../utils/compositor';
 import { evaluateAnnotationAtTime } from '../utils/docFeatures';
 import { formatTimecode, getCanvasDimensions } from '../utils/timecode';
+import { createDefaultAdjustments, getSourceTimeForClip } from '../utils/timeline';
+import { getUiCopy, type UiLocale } from '../utils/uiLocale';
 import { Tooltip } from './ui/Tooltip';
 
 type ZoomMode = 'fit' | 25 | 50 | 75 | 100 | 125 | 150 | 200;
@@ -88,6 +97,7 @@ interface PreviewPlayerProps {
   mediaFrameTick?: number;
   renderTimeOverride?: number | null;
   previewBadge?: string | null;
+  uiLocale?: UiLocale;
 }
 
 const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1', '4:5'];
@@ -134,7 +144,9 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   mediaFrameTick = 0,
   renderTimeOverride = null,
   previewBadge = null,
+  uiLocale = 'en',
 }) => {
+  const copy = getUiCopy(uiLocale);
   const sectionRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -172,7 +184,11 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   const [fitBox, setFitBox] = useState<{ w: number; h: number }>({ w: 280, h: 340 });
   const [inlineEditingClipId, setInlineEditingClipId] = useState<string | null>(null);
   const [inlineTextDraft, setInlineTextDraft] = useState('');
+  const [activeHudMode, setActiveHudMode] = useState<'move' | 'scale' | 'rotate' | null>(null);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareSplit, setCompareSplit] = useState(0.5);
   const inlineInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const compareContainerRef = useRef<HTMLDivElement | null>(null);
 
   const dragStateRef = useRef<{
     clipId: string;
@@ -410,6 +426,38 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
       showSelectionGuides: false,
       previewSnap: !isPlaying && renderTimeOverride === null,
     });
+
+    if (compareMode && project.clips.length > 0) {
+      const splitPx = Math.max(1, Math.min(dims.width - 1, Math.round(dims.width * compareSplit)));
+      const rawClips = project.clips
+        .filter((c) => c.trackType !== 'effect')
+        .map((c) => ({
+          ...c,
+          filter: 'none' as const,
+          adjustments: createDefaultAdjustments(),
+          chromaKey: undefined,
+        }));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitPx, dims.height);
+      ctx.clip();
+      renderProjectFrame({
+        ctx,
+        width: dims.width,
+        height: dims.height,
+        backgroundColor: project.backgroundColor,
+        canvasBlur: 0,
+        tracks: project.tracks,
+        clips: rawClips,
+        mediaMap,
+        elementCache,
+        time: effectiveStageTime,
+        selectedClipId: null,
+        showSelectionGuides: false,
+        previewSnap: !isPlaying && renderTimeOverride === null,
+      });
+      ctx.restore();
+    }
   }, [
     dims.width,
     dims.height,
@@ -424,6 +472,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     mediaFrameTick,
     isPlaying,
     renderTimeOverride,
+    compareMode,
+    compareSplit,
   ]);
 
   const projectedBounds = useMemo(() => {
@@ -443,6 +493,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     if (!canDragOnCanvas || !selectedClip) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     onBeginClipGesture?.();
+    setActiveHudMode('move');
     dragStateRef.current = {
       clipId: selectedClip.id,
       startClientX: e.clientX,
@@ -478,6 +529,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     }
     if (dragStateRef.current) {
       dragStateRef.current = null;
+      setActiveHudMode(null);
       setSnapHighlight({ x: false, y: false });
       onCommitClipGesture?.();
     }
@@ -488,6 +540,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     e.stopPropagation();
     e.preventDefault();
     onBeginClipGesture?.();
+    setActiveHudMode('scale');
     scaleDragRef.current = {
       clipId: selectedClip.id,
       startClientX: e.clientX,
@@ -514,6 +567,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     const onUp = () => {
       if (rafId) cancelAnimationFrame(rafId);
       scaleDragRef.current = null;
+      setActiveHudMode(null);
       onCommitClipGesture?.();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -534,6 +588,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     const centerY = rect.top + rect.height / 2;
     const startAngleDeg = (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
     onBeginClipGesture?.();
+    setActiveHudMode('rotate');
     rotateDragRef.current = {
       clipId: selectedClip.id,
       centerX,
@@ -562,6 +617,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     const onUp = () => {
       if (rafId) cancelAnimationFrame(rafId);
       rotateDragRef.current = null;
+      setActiveHudMode(null);
       onCommitClipGesture?.();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -570,6 +626,67 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
+
+  const startCompareDrag = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const updateFromClientX = (clientX: number) => {
+      const box = compareContainerRef.current?.getBoundingClientRect();
+      if (!box || box.width <= 0) return;
+      const next = Math.max(0.08, Math.min(0.92, (clientX - box.left) / box.width));
+      setCompareSplit(Number(next.toFixed(3)));
+    };
+    updateFromClientX(e.clientX);
+    const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const liveAudioPeak = useMemo(() => {
+    if (!isPlaying || isMuted || project.clips.length === 0) {
+      return { left: 0, right: 0 };
+    }
+    let peak = 0;
+    for (const clip of project.clips) {
+      if (clip.trackType !== 'audio' && clip.trackType !== 'main' && clip.trackType !== 'overlay') {
+        continue;
+      }
+      if (effectiveStageTime < clip.startTime || effectiveStageTime > clip.startTime + clip.duration) {
+        continue;
+      }
+      const gain = computeEffectiveClipAudioGain(
+        clip,
+        project.clips,
+        project.tracks,
+        effectiveStageTime,
+        isMuted
+      );
+      if (gain <= 0.005) continue;
+      const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : undefined;
+      let amp = 0.45;
+      if (asset?.waveform && asset.waveform.length > 0) {
+        const srcT = getSourceTimeForClip(clip, effectiveStageTime);
+        const srcDur = Math.max(0.1, asset.duration || clip.sourceDuration || clip.duration);
+        const idx = Math.min(
+          asset.waveform.length - 1,
+          Math.max(0, Math.floor((srcT / srcDur) * asset.waveform.length))
+        );
+        amp = asset.waveform[idx] ?? 0.35;
+      } else if (clip.trackType !== 'audio') {
+        continue;
+      }
+      peak = Math.min(1, peak + amp * gain);
+    }
+    if (peak <= 0.01) return { left: 0, right: 0 };
+    return {
+      left: Math.min(1, peak * (0.9 + 0.1 * Math.sin(effectiveStageTime * 17))),
+      right: Math.min(1, peak * (0.9 + 0.1 * Math.cos(effectiveStageTime * 13))),
+    };
+  }, [isPlaying, isMuted, project.clips, project.tracks, effectiveStageTime, mediaMap]);
 
   const showAnnotationsOverlay = Boolean(
     isSelectedClipVisible && selectedClip?.annotations && selectedClip.annotations.length > 0
@@ -895,7 +1012,33 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           </div>
         )}
 
+        {/* Floating Live Transform HUD during Drag / Scale / Rotate */}
+        {activeHudMode && isSelectedClipVisible && selectedClip && (
+          <div
+            data-testid="preview-transform-hud"
+            className="pointer-events-none tc-pop-enter absolute top-3 left-3 z-30 px-2.5 py-1.5 rounded-lg bg-[#17191D]/95 border border-[#00E5D1]/60 shadow-xl backdrop-blur-xs flex items-center gap-2 font-mono-num tabular-nums text-[11px] text-zinc-100"
+          >
+            <span>
+              X:{Math.round(selectedClip.transform.x * 100) >= 0 ? `+${Math.round(selectedClip.transform.x * 100)}` : Math.round(selectedClip.transform.x * 100)}%
+            </span>
+            <span className="text-zinc-500">·</span>
+            <span>
+              Y:{Math.round(selectedClip.transform.y * 100) >= 0 ? `+${Math.round(selectedClip.transform.y * 100)}` : Math.round(selectedClip.transform.y * 100)}%
+            </span>
+            <span className="text-zinc-500">·</span>
+            <span>{Math.round((selectedClip.transform.scale || 1) * 100)}%</span>
+            <span className="text-zinc-500">·</span>
+            <span>{Math.round(selectedClip.transform.rotation || 0)}°</span>
+            {(snapHighlight.x || snapHighlight.y) && (
+              <span className="px-1.5 py-0.5 rounded bg-[#00E5D1] text-[#090B0E] font-sans font-bold text-[9px] tracking-wide">
+                CENTERED
+              </span>
+            )}
+          </div>
+        )}
+
         <div
+          ref={compareContainerRef}
           style={
             project.clips.length === 0
               ? { width: '100%', height: '100%' }
@@ -959,6 +1102,29 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   : 'cursor-default'
             }`}
           />
+
+          {/* Before / After Comparison Wipe Divider & Labels */}
+          {compareMode && project.clips.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 z-25 overflow-hidden rounded-[4px]">
+              <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 border border-white/20 text-[9px] font-bold tracking-wider text-zinc-200">
+                ORIGINAL
+              </span>
+              <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#00E5D1]/20 border border-[#00E5D1]/50 text-[9px] font-bold tracking-wider text-[#00E5D1]">
+                GRADED
+              </span>
+              <div
+                data-testid="preview-compare-divider"
+                onPointerDown={startCompareDrag}
+                style={{ left: `${compareSplit * 100}%` }}
+                className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-5 flex items-center justify-center cursor-ew-resize group"
+              >
+                <div className="w-[2px] h-full bg-white shadow-[0_0_8px_rgba(0,0,0,0.8)]" />
+                <div className="absolute w-6 h-6 rounded-full bg-white text-[#090B0E] border-2 border-[#00E5D1] shadow-lg flex items-center justify-center text-[10px] font-bold">
+                  ↔
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Selection Box with Crisp White Circular Corner Scale Handles & Bottom Rotation Knob */}
           {isSelectedClipVisible &&
@@ -1208,20 +1374,34 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             </div>
           )}
 
-          {/* Empty First-Launch Upload Prompt */}
+          {/* Empty First-Launch Upload Prompt + 3-Step Micro-Guide */}
           {project.clips.length === 0 && (
             <button
               type="button"
               onClick={() => stageFileInputRef.current?.click()}
-              className="relative z-20 flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-[#2E3138] hover:border-[#00E5D1]/70 bg-[#17191D]/80 hover:bg-[#17191D] transition-colors cursor-pointer group"
+              className="relative z-20 flex flex-col items-center justify-center p-7 sm:p-8 text-center rounded-xl border border-dashed border-[#2E3138] hover:border-[#00E5D1]/70 bg-[#17191D]/85 hover:bg-[#17191D] transition-colors cursor-pointer group max-w-[440px]"
             >
               <span className="w-12 h-12 rounded-full bg-[#00E5D1] group-hover:bg-[#00CBB9] text-[#090B0E] flex items-center justify-center transition-colors mb-3 shadow-md">
                 <Plus className="w-6 h-6 stroke-[2.2]" />
               </span>
-              <span className="text-sm font-semibold text-zinc-100">Import media to begin</span>
+              <span className="text-sm font-semibold text-zinc-100">{copy.importToBegin}</span>
               <span className="text-xs text-zinc-400 mt-1">
-                Drop video, photo, or audio files anywhere here
+                {copy.dropFilesHint}
               </span>
+              <div
+                data-testid="empty-stage-quick-guide"
+                className="mt-4 pt-3 border-t border-[#2E3138]/80 flex flex-wrap items-center justify-center gap-1.5"
+              >
+                <span className="px-2 py-1 rounded-md bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-zinc-300">
+                  {copy.step1Upload}
+                </span>
+                <span className="px-2 py-1 rounded-md bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-zinc-300">
+                  {copy.step2Split}
+                </span>
+                <span className="px-2 py-1 rounded-md bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-zinc-300">
+                  {copy.step3Export}
+                </span>
+              </div>
             </button>
           )}
         </div>
@@ -1360,7 +1540,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               >
                 <Smartphone className="hidden @[420px]:block w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {guides.platformSafeZone === 'off' ? 'Safe Zone' : safeZoneShortLabel}
+                  {guides.platformSafeZone === 'off' ? copy.safeZone : safeZoneShortLabel}
                 </span>
               </button>
             </Tooltip>
@@ -1438,7 +1618,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden @[700px]:inline">Guides</span>
+                <span className="hidden @[700px]:inline">{copy.guides}</span>
               </button>
             </Tooltip>
 
@@ -1528,6 +1708,26 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               )}
           </div>
 
+          {project.clips.length > 0 && (
+            <Tooltip label="Before / After Color & Effects Comparison">
+              <button
+                type="button"
+                data-testid="preview-compare-btn"
+                onClick={() => setCompareMode((v) => !v)}
+                aria-label="Toggle before and after comparison"
+                aria-pressed={compareMode}
+                className={`tc-smooth-btn hidden @[520px]:flex h-7 px-2 rounded-lg items-center gap-1 text-xs font-medium cursor-pointer border transition-colors shrink-0 ${
+                  compareMode
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/45'
+                    : 'border-transparent text-zinc-400 hover:text-white hover:bg-[#22252B]'
+                }`}
+              >
+                <SplitSquareHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden @[760px]:inline">{copy.compare}</span>
+              </button>
+            </Tooltip>
+          )}
+
           <Tooltip label="Preview Zoom">
             <select
               aria-label="Preview zoom percentage"
@@ -1546,20 +1746,45 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             </select>
           </Tooltip>
 
-          <Tooltip label={isMuted ? 'Unmute Audio' : 'Mute Audio'}>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-              className="w-5 h-6 @[560px]:w-7 @[560px]:h-7 flex items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
+          {/* Live Stereo Audio Peak Meter + Volume Toggle */}
+          <div className="flex items-center gap-1 shrink-0">
+            <div
+              data-testid="preview-audio-meter"
+              aria-hidden="true"
+              title="Live Stereo Output Level"
+              className="hidden @[440px]:flex items-end gap-[2px] h-4 px-1 py-0.5 rounded bg-[#0F1114] border border-[#2E3138]"
             >
-              {isMuted ? (
-                <VolumeX className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4 text-red-400" />
-              ) : (
-                <Volume2 className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4" />
-              )}
-            </button>
-          </Tooltip>
+              {[liveAudioPeak.left, liveAudioPeak.right].map((lvl, idx) => (
+                <div key={idx} className="w-[3px] h-full bg-[#22252B] rounded-[1px] overflow-hidden flex flex-col justify-end">
+                  <div
+                    className={`w-full rounded-[1px] transition-[height] duration-75 ${
+                      lvl > 0.85
+                        ? 'bg-rose-400'
+                        : lvl > 0.65
+                          ? 'bg-amber-400'
+                          : 'bg-[#00E5D1]'
+                    }`}
+                    style={{ height: `${Math.round(lvl * 100)}%` }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <Tooltip label={isMuted ? 'Unmute Audio' : 'Mute Audio'}>
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+                className="w-5 h-6 @[560px]:w-7 @[560px]:h-7 flex items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                {isMuted ? (
+                  <VolumeX className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4 text-red-400" />
+                ) : (
+                  <Volume2 className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4" />
+                )}
+              </button>
+            </Tooltip>
+          </div>
 
           <Tooltip label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
             <button

@@ -3,18 +3,16 @@ import {
   BarChart3,
   Bookmark,
   Calendar,
+  ChevronDown,
   Columns2,
   EyeOff,
   FileText,
   Highlighter,
-  Loader2,
   MapPin,
+  Mic,
   Navigation,
   Newspaper,
-  Pause,
-  Play,
   Plus,
-  Sparkles,
   Square,
   Trash2,
   TrendingUp,
@@ -34,9 +32,7 @@ import type {
   ProjectDocument,
   TimelineClip,
   TimelineMarker,
-  TtsVoiceName,
 } from '../types/editor';
-import { base64ToAudioBlob, requestTtsNarration } from '../services/ttsClient';
 import { KEN_BURNS_PRESETS } from '../utils/docFeatures';
 import { formatTimecode } from '../utils/timecode';
 
@@ -53,12 +49,6 @@ interface DocStudioPanelProps {
   onToggleAutoDuckOnVo: () => void;
   onStartVoiceoverRecording: () => void;
   onStopVoiceoverRecording: () => void;
-  onGenerateTtsVoiceover: (params: {
-    text: string;
-    voiceName: TtsVoiceName;
-    style: string;
-    audioBlob: Blob;
-  }) => Promise<void>;
   onApplyKenBurns: (preset: KenBurnsPreset) => void;
   onAddDocCard: (card: DocCardConfig, label: string) => void;
   onAddDocChart: (cfg: DocChartConfig, label: string) => void;
@@ -76,22 +66,6 @@ interface DocStudioPanelProps {
 }
 
 type DocSubSection = 'all' | 'voice' | 'cards' | 'data' | 'redaction' | 'maps' | 'notes';
-
-const TTS_VOICES: Array<{ id: TtsVoiceName; label: string; desc: string }> = [
-  { id: 'Charon', label: 'Charon', desc: 'Deep Documentary' },
-  { id: 'Kore', label: 'Kore', desc: 'Warm Studio' },
-  { id: 'Fenrir', label: 'Fenrir', desc: 'Bold Investigative' },
-  { id: 'Puck', label: 'Puck', desc: 'Clear Narrative' },
-  { id: 'Zephyr', label: 'Zephyr', desc: 'Calm Storyteller' },
-];
-
-const TTS_STYLES: Array<{ id: string; label: string }> = [
-  { id: 'Calm, authoritative documentary narrator', label: 'Documentary' },
-  { id: 'Investigative journalist, serious and measured', label: 'Investigative' },
-  { id: 'Warm, reflective historian', label: 'Historian' },
-  { id: 'Clear, crisp broadcast news anchor', label: 'News Anchor' },
-  { id: 'Dramatic, cinematic storyteller', label: 'Dramatic' },
-];
 
 const DOC_CARD_TEMPLATES: Array<{ label: string; desc: string; card: DocCardConfig }> = [
   {
@@ -376,12 +350,6 @@ export interface VoiceNarrationSectionProps {
   onToggleAutoDuckOnVo: () => void;
   onStartVoiceoverRecording: () => void;
   onStopVoiceoverRecording: () => void;
-  onGenerateTtsVoiceover: (params: {
-    text: string;
-    voiceName: TtsVoiceName;
-    style: string;
-    audioBlob: Blob;
-  }) => Promise<void>;
   onLoudnessMatchAll: () => void;
 }
 
@@ -396,22 +364,9 @@ export const VoiceNarrationSection: React.FC<VoiceNarrationSectionProps> = ({
   onToggleAutoDuckOnVo,
   onStartVoiceoverRecording,
   onStopVoiceoverRecording,
-  onGenerateTtsVoiceover,
   onLoudnessMatchAll,
 }) => {
   const meterBarRef = useRef<HTMLDivElement | null>(null);
-  const [ttsText, setTtsText] = useState('');
-  const [ttsVoice, setTtsVoice] = useState<TtsVoiceName>('Charon');
-  const [ttsStyle, setTtsStyle] = useState(TTS_STYLES[0].id);
-  const [ttsBusy, setTtsBusy] = useState(false);
-  const [ttsError, setTtsError] = useState<string | null>(null);
-  const [ttsPreviewPlaying, setTtsPreviewPlaying] = useState(false);
-  const cachedTtsRef = useRef<{
-    key: string;
-    blob: Blob;
-    objectUrl: string;
-  } | null>(null);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     if (meterBarRef.current) {
@@ -419,199 +374,13 @@ export const VoiceNarrationSection: React.FC<VoiceNarrationSectionProps> = ({
     }
   }, [voLevel]);
 
-  useEffect(() => {
-    return () => {
-      if (previewAudioRef.current) {
-        previewAudioRef.current.pause();
-        previewAudioRef.current = null;
-      }
-      if (cachedTtsRef.current) {
-        URL.revokeObjectURL(cachedTtsRef.current.objectUrl);
-      }
-    };
-  }, []);
-
-  const getOrGenerateTtsBlob = async (): Promise<{ blob: Blob; objectUrl: string }> => {
-    const trimmed = ttsText.trim();
-    if (!trimmed) {
-      throw new Error('Enter narration script text first.');
-    }
-    const cacheKey = `${ttsVoice}::${ttsStyle}::${trimmed}`;
-    if (cachedTtsRef.current && cachedTtsRef.current.key === cacheKey) {
-      return {
-        blob: cachedTtsRef.current.blob,
-        objectUrl: cachedTtsRef.current.objectUrl,
-      };
-    }
-
-    const resp = await requestTtsNarration({
-      text: trimmed,
-      voiceName: ttsVoice,
-      style: ttsStyle,
-    });
-    const blob = base64ToAudioBlob(resp.audioBase64, resp.mimeType);
-    if (cachedTtsRef.current) {
-      URL.revokeObjectURL(cachedTtsRef.current.objectUrl);
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    cachedTtsRef.current = { key: cacheKey, blob, objectUrl };
-    return { blob, objectUrl };
-  };
-
-  const handlePreviewTts = async () => {
-    if (ttsPreviewPlaying && previewAudioRef.current) {
-      previewAudioRef.current.pause();
-      setTtsPreviewPlaying(false);
-      return;
-    }
-    setTtsError(null);
-    setTtsBusy(true);
-    try {
-      const { objectUrl } = await getOrGenerateTtsBlob();
-      if (previewAudioRef.current) {
-        previewAudioRef.current.pause();
-      }
-      const audio = new Audio(objectUrl);
-      previewAudioRef.current = audio;
-      audio.onended = () => setTtsPreviewPlaying(false);
-      audio.onerror = () => setTtsPreviewPlaying(false);
-      await audio.play();
-      setTtsPreviewPlaying(true);
-    } catch (err) {
-      setTtsError(err instanceof Error ? err.message : 'Unable to preview AI narration');
-    } finally {
-      setTtsBusy(false);
-    }
-  };
-
-  const handleInsertTtsToTimeline = async () => {
-    setTtsError(null);
-    setTtsBusy(true);
-    try {
-      const { blob } = await getOrGenerateTtsBlob();
-      await onGenerateTtsVoiceover({
-        text: ttsText.trim(),
-        voiceName: ttsVoice,
-        style: ttsStyle,
-        audioBlob: blob,
-      });
-    } catch (err) {
-      setTtsError(err instanceof Error ? err.message : 'Failed to generate AI voiceover');
-    } finally {
-      setTtsBusy(false);
-    }
-  };
-
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold text-white">Text to speech & Voiceover</h3>
+        <h3 className="text-xs font-semibold text-white">Mic Voiceover & Ducking</h3>
         <span className="font-mono-num tabular-nums text-[11px] text-zinc-400">
           {isRecordingVo ? `Rec ${formatTimecode(voElapsedSec)}` : formatTimecode(playheadTime)}
         </span>
-      </div>
-
-      {/* AI Text-to-Speech Narrator */}
-      <div className="p-3 rounded-lg bg-[#0F1114] border border-[#2E3138] space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-[#00E5D1]" />
-            <span>AI Narrator (Text-to-Speech)</span>
-          </span>
-          <span className="text-[10px] text-zinc-400 font-mono-num tabular-nums">
-            {ttsText.length}/2500
-          </span>
-        </div>
-
-        <textarea
-          rows={3}
-          value={ttsText}
-          onChange={(e) => {
-            setTtsText(e.target.value);
-            if (ttsError) setTtsError(null);
-          }}
-          aria-label="AI Narrator script"
-          placeholder="Write narration script (English or Bangla)..."
-          className="w-full rounded-lg bg-[#22252B] border border-[#2E3138] focus:border-[#00E5D1] p-2 text-xs text-white placeholder:text-zinc-500 outline-none resize-y"
-        />
-
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
-            <label htmlFor="tts-voice-select" className="text-[11px] text-zinc-400 block">
-              Narrator Voice
-            </label>
-            <select
-              id="tts-voice-select"
-              value={ttsVoice}
-              onChange={(e) => setTtsVoice(e.target.value as TtsVoiceName)}
-              className="w-full h-7 rounded-lg bg-[#22252B] border border-[#2E3138] px-2 text-xs text-zinc-100 outline-none cursor-pointer"
-            >
-              {TTS_VOICES.map((v) => (
-                <option key={v.id} value={v.id} className="bg-[#17191D]">
-                  {v.label} · {v.desc}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1">
-            <label htmlFor="tts-style-select" className="text-[11px] text-zinc-400 block">
-              Tone / Style
-            </label>
-            <select
-              id="tts-style-select"
-              value={ttsStyle}
-              onChange={(e) => setTtsStyle(e.target.value)}
-              className="w-full h-7 rounded-lg bg-[#22252B] border border-[#2E3138] px-2 text-xs text-zinc-100 outline-none cursor-pointer"
-            >
-              {TTS_STYLES.map((st) => (
-                <option key={st.id} value={st.id} className="bg-[#17191D]">
-                  {st.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {ttsError && (
-          <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300">
-            {ttsError}
-          </div>
-        )}
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={ttsBusy || !ttsText.trim()}
-            onClick={() => void handlePreviewTts()}
-            className="h-8 px-2.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] disabled:opacity-50 border border-[#2E3138] text-xs font-medium text-zinc-100 flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-          >
-            {ttsPreviewPlaying ? (
-              <Pause className="w-3.5 h-3.5 text-[#00E5D1]" />
-            ) : (
-              <Play className="w-3.5 h-3.5 text-[#00E5D1]" />
-            )}
-            <span>{ttsPreviewPlaying ? 'Stop' : 'Preview'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={ttsBusy || !ttsText.trim()}
-            onClick={() => void handleInsertTtsToTimeline()}
-            className="flex-1 h-8 px-3 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-50 text-xs font-semibold text-[#090B0E] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-          >
-            {ttsBusy ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Generating...</span>
-              </>
-            ) : (
-              <>
-                <Plus className="w-3.5 h-3.5" />
-                <span>Generate & Add to Timeline</span>
-              </>
-            )}
-          </button>
-        </div>
       </div>
 
       {/* Microphone Recorder Card */}
@@ -692,7 +461,6 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
   onToggleAutoDuckOnVo,
   onStartVoiceoverRecording,
   onStopVoiceoverRecording,
-  onGenerateTtsVoiceover,
   onApplyKenBurns,
   onAddDocCard,
   onAddDocChart,
@@ -710,6 +478,22 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
 }) => {
   const [section, setSection] = useState<DocSubSection>('all');
   const [newMarkerLabel, setNewMarkerLabel] = useState('');
+  const [openAccordions, setOpenAccordions] = useState<Record<string, boolean>>({
+    voice: true,
+    charts: true,
+    split: false,
+    newspaper: false,
+    cards: true,
+    kenburns: false,
+    redaction: false,
+    maps: false,
+    notes: false,
+  });
+
+  const toggleAccordion = (key: string) => {
+    setOpenAccordions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+  const isAccordionOpen = (key: string) => section !== 'all' || Boolean(openAccordions[key]);
 
   const sortedMarkers = [...(project.markers || [])].sort((a, b) => a.time - b.time);
   const activeKb = selectedClip?.kenBurns || 'none';
@@ -721,7 +505,7 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
         {(
           [
             { id: 'all', label: 'All' },
-            { id: 'voice', label: 'Voice & AI' },
+            { id: 'voice', label: 'Voiceover' },
             { id: 'data', label: 'Charts & Split' },
             { id: 'cards', label: 'Cards & News' },
             { id: 'redaction', label: 'Motion & Blur' },
@@ -744,35 +528,69 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-5 tc-scroll">
-        {/* Voiceover Studio & AI Narrator TTS */}
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
+        {/* Voiceover Studio */}
         {(section === 'all' || section === 'voice') && (
-          <VoiceNarrationSection
-            playheadTime={playheadTime}
-            isRecordingVo={isRecordingVo}
-            voElapsedSec={voElapsedSec}
-            voLevel={voLevel}
-            playWhileRecording={playWhileRecording}
-            autoDuckOnVo={autoDuckOnVo}
-            onTogglePlayWhileRecording={onTogglePlayWhileRecording}
-            onToggleAutoDuckOnVo={onToggleAutoDuckOnVo}
-            onStartVoiceoverRecording={onStartVoiceoverRecording}
-            onStopVoiceoverRecording={onStopVoiceoverRecording}
-            onGenerateTtsVoiceover={onGenerateTtsVoiceover}
-            onLoudnessMatchAll={onLoudnessMatchAll}
-          />
+          <div className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2.5">
+            {section === 'all' && (
+              <button
+                type="button"
+                onClick={() => toggleAccordion('voice')}
+                aria-expanded={isAccordionOpen('voice')}
+                className="w-full flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <Mic className="w-3.5 h-3.5 text-[#00E5D1]" />
+                  <span>Voiceover Studio</span>
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                    isAccordionOpen('voice') ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            )}
+            {isAccordionOpen('voice') && (
+              <VoiceNarrationSection
+                playheadTime={playheadTime}
+                isRecordingVo={isRecordingVo}
+                voElapsedSec={voElapsedSec}
+                voLevel={voLevel}
+                playWhileRecording={playWhileRecording}
+                autoDuckOnVo={autoDuckOnVo}
+                onTogglePlayWhileRecording={onTogglePlayWhileRecording}
+                onToggleAutoDuckOnVo={onToggleAutoDuckOnVo}
+                onStartVoiceoverRecording={onStartVoiceoverRecording}
+                onStopVoiceoverRecording={onStopVoiceoverRecording}
+                onLoudnessMatchAll={onLoudnessMatchAll}
+              />
+            )}
+          </div>
         )}
 
         {/* Animated Charts & Split-Screen Comparison */}
         {(section === 'all' || section === 'data') && (
-          <section className="space-y-4 pt-4 border-t border-[#2E3138]">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
+          <section className="space-y-3">
+            <div className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2">
+              <button
+                type="button"
+                onClick={() => section === 'all' && toggleAccordion('charts')}
+                aria-expanded={isAccordionOpen('charts')}
+                className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+              >
                 <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
                   <BarChart3 className="w-3.5 h-3.5 text-[#00E5D1]" />
                   <span>Animated Charts & Counters</span>
                 </h3>
-              </div>
+                {section === 'all' && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isAccordionOpen('charts') ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+              {isAccordionOpen('charts') && (
               <div className="space-y-1.5">
                 {CHART_TEMPLATES.map((tpl) => (
                   <button
@@ -798,13 +616,29 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                   </button>
                 ))}
               </div>
+              )}
             </div>
 
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Columns2 className="w-3.5 h-3.5 text-[#00E5D1]" />
-                <span>Split-Screen Comparison</span>
-              </h3>
+            <div className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2">
+              <button
+                type="button"
+                onClick={() => section === 'all' && toggleAccordion('split')}
+                aria-expanded={isAccordionOpen('split')}
+                className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+              >
+                <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <Columns2 className="w-3.5 h-3.5 text-[#00E5D1]" />
+                  <span>Split-Screen Comparison</span>
+                </h3>
+                {section === 'all' && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isAccordionOpen('split') ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+              {isAccordionOpen('split') && (
               <div className="space-y-1.5">
                 {SPLIT_TEMPLATES.map((tpl) => (
                   <button
@@ -826,18 +660,34 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                   </button>
                 ))}
               </div>
+              )}
             </div>
           </section>
         )}
 
         {/* Newspaper / Document Zoom-in Cards & Lower Thirds */}
         {(section === 'all' || section === 'cards') && (
-          <section className="space-y-4 pt-4 border-t border-[#2E3138]">
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Newspaper className="w-3.5 h-3.5 text-amber-400" />
-                <span>Newspaper & Document Zoom Cards</span>
-              </h3>
+          <section className="space-y-3">
+            <div className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2">
+              <button
+                type="button"
+                onClick={() => section === 'all' && toggleAccordion('newspaper')}
+                aria-expanded={isAccordionOpen('newspaper')}
+                className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+              >
+                <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <Newspaper className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Newspaper & Document Zoom Cards</span>
+                </h3>
+                {section === 'all' && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isAccordionOpen('newspaper') ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+              {isAccordionOpen('newspaper') && (
               <div className="space-y-1.5">
                 {NEWSPAPER_TEMPLATES.map((tpl) => (
                   <button
@@ -859,10 +709,26 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                   </button>
                 ))}
               </div>
+              )}
             </div>
 
-            <div className="space-y-2.5">
-              <h3 className="text-xs font-semibold text-white">Lower Thirds & Cards</h3>
+            <div className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => section === 'all' && toggleAccordion('cards')}
+                aria-expanded={isAccordionOpen('cards')}
+                className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+              >
+                <h3 className="text-xs font-semibold text-white">Lower Thirds & Cards</h3>
+                {section === 'all' && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isAccordionOpen('cards') ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+              {isAccordionOpen('cards') && (
               <div className="grid grid-cols-2 gap-2">
                 {DOC_CARD_TEMPLATES.map((tpl) => (
                   <button
@@ -903,22 +769,38 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                   </button>
                 ))}
               </div>
+              )}
             </div>
           </section>
         )}
 
         {/* Ken Burns Motion Presets */}
         {(section === 'all' || section === 'redaction') && (
-          <section className="space-y-2.5 pt-4 border-t border-[#2E3138]">
-            <div className="flex items-center justify-between">
+          <section className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => section === 'all' && toggleAccordion('kenburns')}
+              aria-expanded={isAccordionOpen('kenburns')}
+              className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+            >
               <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <ZoomIn className="w-3.5 h-3.5 text-[#00E5D1]" />
                 <span>Ken Burns Motion</span>
               </h3>
-              {activeKb !== 'none' && (
-                <span className="text-xs text-[#00E5D1]">{activeKb}</span>
-              )}
-            </div>
+              <div className="flex items-center gap-1.5">
+                {activeKb !== 'none' && (
+                  <span className="text-xs text-[#00E5D1]">{activeKb}</span>
+                )}
+                {section === 'all' && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isAccordionOpen('kenburns') ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </div>
+            </button>
+            {isAccordionOpen('kenburns') && (
             <div className="grid grid-cols-2 gap-1.5">
               {KEN_BURNS_PRESETS.map((kb) => {
                 const isActive = activeKb === kb.id;
@@ -939,51 +821,83 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                 );
               })}
             </div>
+            )}
           </section>
         )}
 
         {/* Document Highlight & Privacy Blur */}
         {(section === 'all' || section === 'redaction') && (
-          <section className="space-y-2.5 pt-4 border-t border-[#2E3138]">
-            <div>
+          <section className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => section === 'all' && toggleAccordion('redaction')}
+              aria-expanded={isAccordionOpen('redaction')}
+              className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+            >
               <h3 className="text-xs font-semibold text-white">Document Mark & Privacy</h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              {section === 'all' && (
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                    isAccordionOpen('redaction') ? 'rotate-180' : ''
+                  }`}
+                />
+              )}
+            </button>
+            {isAccordionOpen('redaction') && (
+            <>
+              <p className="text-xs text-zinc-400">
                 Drag or keyframe-track directly on the video preview.
               </p>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => onAddAnnotation('highlight')}
-                className="py-2.5 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-center space-y-1 transition-colors cursor-pointer"
-              >
-                <Highlighter className="w-4 h-4 text-amber-300 mx-auto" />
-                <span className="block text-xs font-medium text-zinc-100">Highlight</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onAddAnnotation('blur')}
-                className="py-2.5 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-center space-y-1 transition-colors cursor-pointer"
-              >
-                <EyeOff className="w-4 h-4 text-[#00E5D1] mx-auto" />
-                <span className="block text-xs font-medium text-zinc-100">Face Blur</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onAddAnnotation('pixelate')}
-                className="py-2.5 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-center space-y-1 transition-colors cursor-pointer"
-              >
-                <EyeOff className="w-4 h-4 text-zinc-300 mx-auto" />
-                <span className="block text-xs font-medium text-zinc-100">Pixelate</span>
-              </button>
-            </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onAddAnnotation('highlight')}
+                  className="py-2.5 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-center space-y-1 transition-colors cursor-pointer"
+                >
+                  <Highlighter className="w-4 h-4 text-amber-300 mx-auto" />
+                  <span className="block text-xs font-medium text-zinc-100">Highlight</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddAnnotation('blur')}
+                  className="py-2.5 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-center space-y-1 transition-colors cursor-pointer"
+                >
+                  <EyeOff className="w-4 h-4 text-[#00E5D1] mx-auto" />
+                  <span className="block text-xs font-medium text-zinc-100">Face Blur</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddAnnotation('pixelate')}
+                  className="py-2.5 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-center space-y-1 transition-colors cursor-pointer"
+                >
+                  <EyeOff className="w-4 h-4 text-zinc-300 mx-auto" />
+                  <span className="block text-xs font-medium text-zinc-100">Pixelate</span>
+                </button>
+              </div>
+            </>
+            )}
           </section>
         )}
 
         {/* Map Route & Timeline Progress Bar */}
         {(section === 'all' || section === 'maps') && (
-          <section className="space-y-2.5 pt-4 border-t border-[#2E3138]">
-            <h3 className="text-xs font-semibold text-white">Maps & Timeline Overlays</h3>
+          <section className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => section === 'all' && toggleAccordion('maps')}
+              aria-expanded={isAccordionOpen('maps')}
+              className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+            >
+              <h3 className="text-xs font-semibold text-white">Maps & Timeline Overlays</h3>
+              {section === 'all' && (
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                    isAccordionOpen('maps') ? 'rotate-180' : ''
+                  }`}
+                />
+              )}
+            </button>
+            {isAccordionOpen('maps') && (
             <div className="space-y-2">
               <button
                 type="button"
@@ -1080,22 +994,39 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                 <Plus className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               </button>
             </div>
+            )}
           </section>
         )}
 
         {/* Timeline Markers & Story Notes */}
         {(section === 'all' || section === 'notes') && (
-          <section className="space-y-3 pt-4 border-t border-[#2E3138]">
-            <div className="flex items-center justify-between">
+          <section className="rounded-lg border border-[#2E3138]/90 bg-[#13151A]/50 p-2.5 space-y-3">
+            <button
+              type="button"
+              onClick={() => section === 'all' && toggleAccordion('notes')}
+              aria-expanded={isAccordionOpen('notes')}
+              className={`w-full flex items-center justify-between text-left ${section === 'all' ? 'cursor-pointer' : ''}`}
+            >
               <h3 className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Bookmark className="w-3.5 h-3.5 text-amber-400" />
                 <span>Markers & Story Script</span>
               </h3>
-              <span className="text-xs font-mono-num tabular-nums text-zinc-400">
-                {sortedMarkers.length}
-              </span>
-            </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-mono-num tabular-nums text-zinc-400">
+                  {sortedMarkers.length}
+                </span>
+                {section === 'all' && (
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isAccordionOpen('notes') ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </div>
+            </button>
 
+            {isAccordionOpen('notes') && (
+            <>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1191,6 +1122,8 @@ export const DocStudioPanel: React.FC<DocStudioPanelProps> = ({
                 className="w-full rounded-lg bg-[#22252B] border border-[#2E3138] focus:border-[#00E5D1] p-2.5 text-xs text-zinc-200 placeholder:text-zinc-500 outline-none resize-y"
               />
             </div>
+            </>
+            )}
           </section>
         )}
       </div>

@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ProjectDocument, StyleTemplate } from '../types/editor';
+import { isShowcaseProject } from '../utils/showcaseProject';
 import { formatTimecode } from '../utils/timecode';
 import { getTimelineDuration } from '../utils/timeline';
 
@@ -209,8 +210,14 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         }}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
-                        <p className="text-xs font-semibold text-white truncate">
-                          {proj.name} {isCurrent ? '· Active' : ''}
+                        <p className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{proj.name}</span>
+                          {isShowcaseProject(proj) && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#00E5D1]/15 border border-[#00E5D1]/40 text-[10px] font-medium text-[#00E5D1] shrink-0">
+                              Demo
+                            </span>
+                          )}
+                          {isCurrent && <span className="text-[#00E5D1] shrink-0">· Active</span>}
                         </p>
                         <p className="text-[11px] text-zinc-400 font-mono-num tabular-nums mt-0.5">
                           {proj.aspectRatio} · {formatTimecode(dur, false)} · {proj.clips.length} clips

@@ -69,7 +69,12 @@ async function mixProjectAudioOffline(
   blobUrlMap: Map<string, string>,
   totalDuration: number
 ): Promise<AudioBuffer | null> {
-  const mutedTrackIds = new Set(project.tracks.filter((t) => t.muted).map((t) => t.id));
+  const anySolo = project.tracks.some((t) => Boolean(t.solo));
+  const mutedTrackIds = new Set(
+    project.tracks
+      .filter((t) => t.muted || (anySolo && !t.solo))
+      .map((t) => t.id)
+  );
   const audioClips = project.clips.filter(
     (c) =>
       (c.trackType === 'audio' || c.trackType === 'main' || c.trackType === 'overlay') &&

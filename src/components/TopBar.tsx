@@ -6,14 +6,17 @@ import {
   Download,
   FileUp,
   FolderOpen,
+  Home,
   Keyboard,
   Pencil,
   Plus,
   Redo2,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Undo2,
 } from 'lucide-react';
+import { getUiCopy, type UiLocale } from '../utils/uiLocale';
 import { Tooltip } from './ui/Tooltip';
 
 interface TopBarProps {
@@ -24,6 +27,9 @@ interface TopBarProps {
   fps?: number;
   canUndo?: boolean;
   canRedo?: boolean;
+  uiLocale?: UiLocale;
+  onChangeUiLocale?: (locale: UiLocale) => void;
+  onOpenCommandPalette?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
   onOpenProjectDetails?: () => void;
@@ -34,6 +40,7 @@ interface TopBarProps {
   onImportMedia?: () => void;
   onOpenShortcuts: () => void;
   onOpenExport: () => void;
+  onGoHome?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = React.memo(({
@@ -44,6 +51,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   fps = 30,
   canUndo = false,
   canRedo = false,
+  uiLocale = 'en',
+  onChangeUiLocale,
+  onOpenCommandPalette,
   onUndo,
   onRedo,
   onOpenProjectDetails,
@@ -54,7 +64,9 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
   onImportMedia,
   onOpenShortcuts,
   onOpenExport,
+  onGoHome,
 }) => {
+  const copy = getUiCopy(uiLocale);
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(projectName);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -98,21 +110,48 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
 
   return (
     <header className="h-11 shrink-0 bg-[#17191D] border-b border-[#2E3138] px-3 sm:px-3.5 flex items-center justify-between gap-3 z-30 relative select-none">
-      {/* Left: Touch Cut Brand + Project Menu + Undo/Redo + Saved State */}
+      {/* Left: Touch Cut Brand / Home + Project Menu + Undo/Redo + Saved State */}
       <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-2 shrink-0 pr-0.5">
-          <div className="w-7 h-7 rounded-lg overflow-hidden bg-[#0F1114] ring-1 ring-white/15 shrink-0 flex items-center justify-center">
-            <img
-              src="/src/assets/images/touch_cut_logo_1796908904299.jpg"
-              alt="Touch Cut"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover scale-[1.06]"
-            />
+        {onGoHome ? (
+          <Tooltip label={copy.home.backToHome}>
+            <button
+              type="button"
+              onClick={onGoHome}
+              aria-label={copy.home.backToHome}
+              data-testid="topbar-home-btn"
+              className="tc-smooth-btn h-8 px-1.5 rounded-lg hover:bg-[#22252B] flex items-center gap-2 shrink-0 cursor-pointer transition-colors"
+            >
+              <div className="w-6 h-6 rounded-md overflow-hidden bg-[#0F1114] ring-1 ring-white/15 shrink-0 flex items-center justify-center">
+                <img
+                  src="/src/assets/images/touch_cut_logo_1796908904299.jpg"
+                  alt="Touch Cut"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover scale-[1.06]"
+                />
+              </div>
+              <span className="hidden sm:inline font-semibold text-[13px] tracking-tight text-white whitespace-nowrap">
+                Touch Cut
+              </span>
+              <span className="h-5 w-5 rounded bg-[#22252B] border border-[#2E3138] flex items-center justify-center text-zinc-300">
+                <Home className="w-3 h-3 text-[#00E5D1]" />
+              </span>
+            </button>
+          </Tooltip>
+        ) : (
+          <div className="flex items-center gap-2 shrink-0 pr-0.5">
+            <div className="w-7 h-7 rounded-lg overflow-hidden bg-[#0F1114] ring-1 ring-white/15 shrink-0 flex items-center justify-center">
+              <img
+                src="/src/assets/images/touch_cut_logo_1796908904299.jpg"
+                alt="Touch Cut"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover scale-[1.06]"
+              />
+            </div>
+            <span className="hidden sm:inline font-semibold text-[13px] tracking-tight text-white whitespace-nowrap">
+              Touch Cut
+            </span>
           </div>
-          <span className="hidden sm:inline font-semibold text-[13px] tracking-tight text-white whitespace-nowrap">
-            Touch Cut
-          </span>
-        </div>
+        )}
 
         {/* Project Switcher Dropdown */}
         <div className="relative min-w-0" ref={menuRef}>
@@ -185,7 +224,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <Pencil className="w-3.5 h-3.5 text-[#00E5D1]" />
-                <span>Rename Project</span>
+                <span>{copy.renameProject}</span>
               </button>
               <button
                 type="button"
@@ -197,7 +236,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <Plus className="w-3.5 h-3.5 text-[#00E5D1]" />
-                <span>New Project</span>
+                <span>{copy.newProject}</span>
               </button>
               <button
                 type="button"
@@ -209,7 +248,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                 className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer transition-colors"
               >
                 <FolderOpen className="w-3.5 h-3.5 text-[#00E5D1]" />
-                <span>Open Projects...</span>
+                <span>{copy.openProjects}</span>
               </button>
               {onOpenTemplates && (
                 <button
@@ -222,7 +261,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#00E5D1]" />
-                  <span>Style Templates...</span>
+                  <span>{copy.styleTemplates}</span>
                 </button>
               )}
               {onImportMedia && (
@@ -238,7 +277,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                     className="w-full px-2.5 py-2 rounded-lg text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer transition-colors"
                   >
                     <FileUp className="w-3.5 h-3.5 text-[#00E5D1]" />
-                    <span>Import Media...</span>
+                    <span>{copy.importMedia}</span>
                   </button>
                 </>
               )}
@@ -251,7 +290,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           <>
             <div className="hidden sm:block h-4 w-px bg-[#2E3138] mx-0.5" />
             <div className="flex items-center gap-0.5">
-              <Tooltip label="Undo" shortcut="Ctrl+Z">
+              <Tooltip label={copy.undo} shortcut="Ctrl+Z">
                 <button
                   type="button"
                   onClick={onUndo}
@@ -262,7 +301,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
                   <Undo2 className="w-3.5 h-3.5" />
                 </button>
               </Tooltip>
-              <Tooltip label="Redo" shortcut="Ctrl+Y">
+              <Tooltip label={copy.redo} shortcut="Ctrl+Y">
                 <button
                   type="button"
                   onClick={onRedo}
@@ -277,7 +316,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           </>
         )}
 
-        <Tooltip label={`Auto-saved locally at ${savedClock}`}>
+        <Tooltip label={`${copy.savedLocallyAt} ${savedClock}`}>
           <span
             aria-label={`Saved locally at ${savedClock}`}
             className="hidden md:inline-flex items-center gap-1 px-1.5 h-7 rounded-lg text-[11px] text-zinc-400"
@@ -287,8 +326,26 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
         </Tooltip>
       </div>
 
-      {/* Right: Project/Canvas Settings + Keyboard Shortcuts + Cyan Export CTA */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Right: Quick Search + Project Settings + EN|BN Switch + Shortcuts + Export CTA */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {onOpenCommandPalette && (
+          <Tooltip label={copy.quickSearch} shortcut="Ctrl+K">
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              aria-label="Quick command search"
+              data-testid="topbar-command-search-btn"
+              className="tc-smooth-btn hidden sm:flex h-7 px-2 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-[11px] text-zinc-300 hover:text-white items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Search className="w-3 h-3 text-[#00E5D1]" />
+              <span className="hidden lg:inline">{copy.quickSearch}</span>
+              <kbd className="hidden xl:inline px-1 py-0.2 rounded bg-[#0F1114] border border-[#2E3138] font-mono-num text-[10px] text-zinc-400">
+                ⌘K
+              </kbd>
+            </button>
+          </Tooltip>
+        )}
+
         {onOpenProjectDetails && (
           <Tooltip label="Project & Canvas Settings (Ratio, FPS, Resolution)">
             <button
@@ -307,7 +364,42 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           </Tooltip>
         )}
 
-        <Tooltip label="Keyboard Shortcuts" shortcut="?">
+        {onChangeUiLocale && (
+          <div
+            role="group"
+            aria-label="Interface language"
+            className="flex items-center p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeUiLocale('en')}
+              aria-pressed={uiLocale === 'en'}
+              data-testid="lang-en-btn"
+              className={`h-6 px-1.5 rounded-md text-[10px] font-semibold cursor-pointer transition-colors ${
+                uiLocale === 'en'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeUiLocale('bn')}
+              aria-pressed={uiLocale === 'bn'}
+              data-testid="lang-bn-btn"
+              className={`h-6 px-1.5 rounded-md text-[10px] font-semibold cursor-pointer transition-colors ${
+                uiLocale === 'bn'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              বাং
+            </button>
+          </div>
+        )}
+
+        <Tooltip label={copy.shortcuts} shortcut="?">
           <button
             type="button"
             onClick={onOpenShortcuts}
@@ -318,7 +410,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
           </button>
         </Tooltip>
 
-        <Tooltip label="Export Video" shortcut="Ctrl+E">
+        <Tooltip label={copy.exportCta} shortcut="Ctrl+E">
           <button
             type="button"
             onClick={onOpenExport}
@@ -326,7 +418,7 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
             className="tc-smooth-btn h-7 px-3.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[#090B0E] font-semibold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
           >
             <Download className="w-3.5 h-3.5 stroke-[2.2]" />
-            <span>Export</span>
+            <span>{copy.exportCta}</span>
           </button>
         </Tooltip>
       </div>

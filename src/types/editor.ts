@@ -234,8 +234,6 @@ export interface DocSplitCompareConfig {
   dividerWidth: number;
 }
 
-export type TtsVoiceName = 'Charon' | 'Kore' | 'Fenrir' | 'Puck' | 'Zephyr';
-
 export type AudioRole = 'dialogue' | 'voiceover' | 'music' | 'ambient';
 
 export type MarkerColor = '#38BDF8' | '#00E5F5' | '#00C4CC' | '#F59E0B' | '#FB7185' | '#A78BFA' | '#10B981';
@@ -511,6 +509,7 @@ export interface TimelineTrack {
   type: TrackType;
   label: string;
   muted: boolean;
+  solo?: boolean;
   hidden: boolean;
   locked: boolean;
   order: number;
@@ -590,6 +589,7 @@ export interface ProjectDocument {
   beatMarkers: number[];
   markers?: TimelineMarker[];
   projectNotes?: string;
+  thumbnailDataUrl?: string;
   updatedAt: number;
   createdAt: number;
 }
