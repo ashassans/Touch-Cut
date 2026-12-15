@@ -141,11 +141,11 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
   const activeStroke = CURVE_CHANNEL_META.find((c) => c.id === curveChannel)?.stroke || '#E2E8F0';
 
   return (
-    <div className="space-y-4 pt-3.5 border-t border-zinc-800">
+    <div className="space-y-4 pt-3.5 border-t border-[#2E3138]">
       {/* RGB Curves */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-200">RGB Curves</span>
+          <span className="text-xs font-medium text-zinc-200">RGB Curves</span>
           <button
             type="button"
             onClick={() =>
@@ -154,22 +154,22 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                 curves: { ...curves, [curveChannel]: createDefaultCurvePoints() },
               })
             }
-            className="text-[10px] text-zinc-400 hover:text-blue-400 flex items-center gap-0.5 cursor-pointer transition-colors"
+            className="text-[11px] text-zinc-400 hover:text-[#00E5D1] flex items-center gap-0.5 cursor-pointer transition-colors"
           >
             <RotateCcw className="w-2.5 h-2.5" />
             <span>Reset</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
           {CURVE_CHANNEL_META.map((ch) => (
             <button
               key={ch.id}
               type="button"
               onClick={() => setCurveChannel(ch.id)}
-              className={`h-6 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`h-6 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                 curveChannel === ch.id
-                  ? 'bg-zinc-800 text-blue-400'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -178,7 +178,7 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
           ))}
         </div>
 
-        <div className="rounded-lg bg-zinc-950 border border-zinc-800 p-2">
+        <div className="rounded-lg bg-[#0F1114] border border-[#2E3138] p-2">
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
@@ -224,9 +224,9 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
       </div>
 
       {/* 3-Way Color Wheels */}
-      <div className="space-y-2 pt-3 border-t border-zinc-800">
+      <div className="space-y-2 pt-3 border-t border-[#2E3138]">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-200">Color Wheels</span>
+          <span className="text-xs font-medium text-zinc-200">Color Wheels</span>
           <button
             type="button"
             onClick={() =>
@@ -235,7 +235,7 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                 colorWheels: createDefaultColorWheels(),
               })
             }
-            className="text-[10px] text-zinc-400 hover:text-blue-400 flex items-center gap-0.5 cursor-pointer transition-colors"
+            className="text-[11px] text-zinc-400 hover:text-[#00E5D1] flex items-center gap-0.5 cursor-pointer transition-colors"
           >
             <RotateCcw className="w-2.5 h-2.5" />
             <span>Reset</span>
@@ -285,9 +285,9 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
       </div>
 
       {/* LUT Import & Presets */}
-      <div className="space-y-2 pt-3 border-t border-zinc-800">
+      <div className="space-y-2 pt-3 border-t border-[#2E3138]">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-200">3D LUT (.cube)</span>
+          <span className="text-xs font-medium text-zinc-200">3D LUT (.cube)</span>
           <input
             ref={lutInputRef}
             type="file"
@@ -304,30 +304,30 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
           <button
             type="button"
             onClick={() => lutInputRef.current?.click()}
-            className="h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] font-medium text-zinc-200 flex items-center gap-1 cursor-pointer transition-colors"
+            className="h-7 px-2.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-[11px] font-medium text-zinc-200 flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <Upload className="w-2.5 h-2.5 text-blue-400" />
+            <Upload className="w-2.5 h-2.5 text-[#00E5D1]" />
             <span>Import LUT</span>
           </button>
         </div>
 
         {adjustments.lut && (
-          <div className="px-2.5 py-1.5 rounded-lg bg-blue-500/15 border border-blue-500/35 flex items-center justify-between gap-2">
-            <span className="text-[10px] text-blue-300 font-medium truncate">
+          <div className="px-2.5 py-1.5 rounded-lg bg-[#00E5D1]/15 border border-[#00E5D1]/35 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#00E5D1] font-medium truncate">
               Active: {adjustments.lut.name}
             </span>
             <button
               type="button"
               onClick={() => onChangeAdjustments({ ...adjustments, lut: null })}
               aria-label="Clear active LUT"
-              className="text-blue-300 hover:text-white cursor-pointer"
+              className="text-[#00E5D1] hover:text-white cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
           </div>
         )}
 
-        {lutError && <p className="text-[10px] text-red-400">{lutError}</p>}
+        {lutError && <p className="text-[11px] text-red-400">{lutError}</p>}
 
         <div className="grid grid-cols-3 gap-1.5">
           {BUILTIN_LUTS.map((preset) => {
@@ -342,10 +342,10 @@ export const ColorGradingControls: React.FC<ColorGradingControlsProps> = ({
                     lut: active ? null : preset,
                   })
                 }
-                className={`h-7 px-1.5 rounded-md text-[10px] font-medium truncate transition-colors cursor-pointer ${
+                className={`h-7 px-1.5 rounded-lg text-[11px] font-medium truncate transition-colors cursor-pointer border ${
                   active
-                    ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
-                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/45'
+                    : 'bg-[#22252B] border-[#2E3138] text-zinc-300 hover:bg-[#2A2E36]'
                 }`}
               >
                 {preset.name}

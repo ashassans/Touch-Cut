@@ -35,10 +35,10 @@ export const KenBurnsControls: React.FC<{
   const intensity = clip.kenBurnsIntensity ?? 1;
 
   return (
-    <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
+    <div className="pt-3.5 border-t border-[#2E3138] space-y-2.5">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-medium text-zinc-200 flex items-center gap-1.5">
-          <ZoomIn className="w-3.5 h-3.5 text-blue-400" />
+          <ZoomIn className="w-3.5 h-3.5 text-[#00E5D1]" />
           <span>Ken Burns Auto Zoom</span>
         </span>
         {active !== 'none' && (
@@ -58,10 +58,10 @@ export const KenBurnsControls: React.FC<{
             key={kb.id}
             type="button"
             onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, kenBurns: kb.id }))}
-            className={`h-7 px-2 rounded-md text-[10px] font-medium text-left truncate transition-colors cursor-pointer ${
+            className={`min-h-7 py-1 px-2 rounded-md text-[10px] font-medium text-left leading-tight transition-colors cursor-pointer ${
               active === kb.id
-                ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
-                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                ? 'bg-[#00E5D1]/15 text-[#00E5D1] border border-[#00E5D1]/45'
+                : 'bg-[#22252B] text-zinc-300 hover:bg-[#2A2E36]'
             }`}
           >
             {kb.label}
@@ -129,7 +129,7 @@ export const AnnotationInspector: React.FC<{
   const evaluated = activeAnn ? evaluateAnnotationAtTime(activeAnn, clipLocalTime) : null;
 
   return (
-    <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
+    <div className="pt-3.5 border-t border-[#2E3138] space-y-2.5">
       <div className="flex items-center justify-between gap-1">
         <span className="text-[11px] font-medium text-zinc-200">
           Highlight & Blur
@@ -139,7 +139,7 @@ export const AnnotationInspector: React.FC<{
             type="button"
             onClick={() => onAddAnnotation('highlight')}
             title="Add Yellow Highlighter"
-            className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+            className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-amber-300 text-[10px] font-medium flex items-center gap-1 cursor-pointer"
           >
             <Highlighter className="w-2.5 h-2.5" />
             <span>Mark</span>
@@ -148,16 +148,16 @@ export const AnnotationInspector: React.FC<{
             type="button"
             onClick={() => onAddAnnotation('blur')}
             title="Add Face / Info Blur"
-            className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+            className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-zinc-200 text-[10px] font-medium flex items-center gap-1 cursor-pointer"
           >
-            <EyeOff className="w-2.5 h-2.5 text-blue-400" />
+            <EyeOff className="w-2.5 h-2.5 text-[#00E5D1]" />
             <span>Blur</span>
           </button>
           <button
             type="button"
             onClick={() => onAddAnnotation('pixelate')}
             title="Add Pixelate Redaction"
-            className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-medium cursor-pointer"
+            className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-zinc-200 text-[10px] font-medium cursor-pointer"
           >
             Pix
           </button>
@@ -175,8 +175,8 @@ export const AnnotationInspector: React.FC<{
                 onClick={() => onSelectAnnotation(ann.id)}
                 className={`px-2 py-1 rounded-md text-[10px] font-medium flex items-center gap-1 cursor-pointer ${
                   isSel
-                    ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
-                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1] border border-[#00E5D1]/45'
+                    : 'bg-[#22252B] text-zinc-300 hover:bg-[#2A2E36]'
                 }`}
               >
                 <span>{ann.label}</span>
@@ -187,7 +187,7 @@ export const AnnotationInspector: React.FC<{
       )}
 
       {activeAnn && evaluated && (
-        <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+        <div className="space-y-2 pt-2 border-t border-[#2E3138]/80">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] text-zinc-400">
               {activeAnn.keyframes && activeAnn.keyframes.length > 0
@@ -203,7 +203,7 @@ export const AnnotationInspector: React.FC<{
                   )
                 }
                 title="Keyframe current box position at playhead to track moving faces/plates"
-                className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-amber-300 text-[10px] font-medium flex items-center gap-1 cursor-pointer"
+                className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-amber-300 text-[10px] font-medium flex items-center gap-1 cursor-pointer"
               >
                 <Crosshair className="w-2.5 h-2.5" />
                 <span>Track @ {clipLocalTime.toFixed(1)}s</span>
@@ -326,7 +326,7 @@ export const DocCardControls: React.FC<{
           type="text"
           value={card.primaryText}
           onChange={(e) => onChange({ primaryText: e.target.value })}
-          className="w-full h-8 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-zinc-100 outline-none"
+          className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-zinc-100 outline-none"
         />
       </div>
 
@@ -339,7 +339,7 @@ export const DocCardControls: React.FC<{
           type="text"
           value={card.secondaryText}
           onChange={(e) => onChange({ secondaryText: e.target.value })}
-          className="w-full h-8 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-zinc-100 outline-none"
+          className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-zinc-100 outline-none"
         />
       </div>
 
@@ -353,8 +353,8 @@ export const DocCardControls: React.FC<{
               onClick={() => onChange({ variant: v.id })}
               className={`h-7 px-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                 card.variant === v.id
-                  ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
-                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                  ? 'bg-[#00E5D1]/15 text-[#00E5D1] border border-[#00E5D1]/45'
+                  : 'bg-[#22252B] text-zinc-300 hover:bg-[#2A2E36]'
               }`}
             >
               {v.label}
@@ -370,13 +370,13 @@ export const DocCardControls: React.FC<{
             aria-label="Card screen position"
             value={card.position}
             onChange={(e) => onChange({ position: e.target.value as DocCardConfig['position'] })}
-            className="w-full h-7 rounded-lg bg-zinc-950 border border-zinc-800 px-2 text-[11px] text-zinc-100 outline-none"
+            className="w-full h-7 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 text-[11px] text-zinc-100 outline-none"
           >
-            <option value="bottom-left" className="bg-zinc-900">Bottom Left</option>
-            <option value="bottom-right" className="bg-zinc-900">Bottom Right</option>
-            <option value="top-left" className="bg-zinc-900">Top Left</option>
-            <option value="top-right" className="bg-zinc-900">Top Right</option>
-            <option value="center" className="bg-zinc-900">Center</option>
+            <option value="bottom-left" className="bg-[#17191D]">Bottom Left</option>
+            <option value="bottom-right" className="bg-[#17191D]">Bottom Right</option>
+            <option value="top-left" className="bg-[#17191D]">Top Left</option>
+            <option value="top-right" className="bg-[#17191D]">Top Right</option>
+            <option value="center" className="bg-[#17191D]">Center</option>
           </select>
         </div>
         <div className="space-y-1">
@@ -390,8 +390,8 @@ export const DocCardControls: React.FC<{
                 onClick={() => onChange({ accentColor: c })}
                 className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
                   card.accentColor === c
-                    ? 'ring-2 ring-white ring-offset-1 ring-offset-zinc-900 scale-105'
-                    : 'ring-1 ring-zinc-700'
+                    ? 'ring-2 ring-[#00E5D1] ring-offset-1 ring-offset-[#17191D] scale-105'
+                    : 'ring-1 ring-[#2E3138]'
                 }`}
                 style={{ backgroundColor: c }}
               />
@@ -408,7 +408,7 @@ export const DocMapControls: React.FC<{
   onChange: (patch: Partial<DocMapConfig>) => void;
 }> = ({ mapCfg, onChange }) => {
   return (
-    <div className="space-y-3 pt-3.5 border-t border-zinc-800">
+    <div className="space-y-3 pt-3.5 border-t border-[#2E3138]">
       <div className="space-y-1">
         <label htmlFor="doc-map-title" className="text-[11px] font-medium text-zinc-300 block">
           Map Header Title
@@ -418,11 +418,11 @@ export const DocMapControls: React.FC<{
           type="text"
           value={mapCfg.title}
           onChange={(e) => onChange({ title: e.target.value })}
-          className="w-full h-8 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-zinc-100 outline-none"
+          className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-zinc-100 outline-none"
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
+      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
         {(
           [
             { id: 'dark-atlas', label: 'Dark Atlas' },
@@ -436,7 +436,7 @@ export const DocMapControls: React.FC<{
             onClick={() => onChange({ style: s.id })}
             className={`h-7 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
               mapCfg.style === s.id
-                ? 'bg-zinc-800 text-blue-400'
+                ? 'bg-[#22252B] text-[#00E5D1]'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -445,7 +445,7 @@ export const DocMapControls: React.FC<{
         ))}
       </div>
 
-      <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+      <div className="space-y-2 pt-2 border-t border-[#2E3138]/80">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-medium text-zinc-200">Route Waypoints</span>
           <button
@@ -458,7 +458,7 @@ export const DocMapControls: React.FC<{
                 ],
               })
             }
-            className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] text-blue-400 flex items-center gap-1 cursor-pointer"
+            className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-[10px] text-[#00E5D1] flex items-center gap-1 cursor-pointer"
           >
             <Plus className="w-2.5 h-2.5" />
             <span>Add Stop</span>
@@ -467,7 +467,7 @@ export const DocMapControls: React.FC<{
 
         <div className="space-y-2">
           {mapCfg.points.map((pt, idx) => (
-            <div key={idx} className="py-2 border-t border-zinc-800/70 first:border-0 first:pt-0 space-y-1.5">
+            <div key={idx} className="py-2 border-t border-[#2E3138]/70 first:border-0 first:pt-0 space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <input
                   type="text"
@@ -480,7 +480,7 @@ export const DocMapControls: React.FC<{
                       ),
                     })
                   }
-                  className="flex-1 h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-[11px] text-zinc-100 outline-none"
+                  className="flex-1 h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-[11px] text-zinc-100 outline-none"
                 />
                 {mapCfg.points.length > 2 && (
                   <button
@@ -541,7 +541,7 @@ export const DocTimelineBarControls: React.FC<{
   onChange: (patch: Partial<DocTimelineBarConfig>) => void;
 }> = ({ barCfg, onChange }) => {
   return (
-    <div className="space-y-3 pt-3.5 border-t border-zinc-800">
+    <div className="space-y-3 pt-3.5 border-t border-[#2E3138]">
       <div className="space-y-1">
         <label htmlFor="doc-tbar-title" className="text-[11px] font-medium text-zinc-300 block">
           Timeline Title
@@ -551,11 +551,11 @@ export const DocTimelineBarControls: React.FC<{
           type="text"
           value={barCfg.title}
           onChange={(e) => onChange({ title: e.target.value })}
-          className="w-full h-8 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-zinc-100 outline-none"
+          className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-zinc-100 outline-none"
         />
       </div>
 
-      <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+      <div className="space-y-2 pt-2 border-t border-[#2E3138]/80">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-medium text-zinc-200">Milestones</span>
           <button
@@ -565,7 +565,7 @@ export const DocTimelineBarControls: React.FC<{
                 milestones: [...barCfg.milestones, { year: '2026', label: 'Milestone' }],
               })
             }
-            className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] text-blue-400 flex items-center gap-1 cursor-pointer"
+            className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-[10px] text-[#00E5D1] flex items-center gap-1 cursor-pointer"
           >
             <Plus className="w-2.5 h-2.5" />
             <span>Add Year</span>
@@ -586,7 +586,7 @@ export const DocTimelineBarControls: React.FC<{
                     ),
                   })
                 }
-                className="w-16 h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-[11px] font-mono-num text-blue-400 outline-none"
+                className="w-16 h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-[11px] font-mono-num text-[#00E5D1] outline-none"
               />
               <input
                 type="text"
@@ -599,7 +599,7 @@ export const DocTimelineBarControls: React.FC<{
                     ),
                   })
                 }
-                className="flex-1 h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-[11px] text-zinc-100 outline-none"
+                className="flex-1 h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-[11px] text-zinc-100 outline-none"
               />
               {barCfg.milestones.length > 2 && (
                 <button
@@ -626,7 +626,7 @@ export const StoryNoteControl: React.FC<{
   clip: TimelineClip;
   onUpdateClip: (clipId: string, updater: (clip: TimelineClip) => TimelineClip) => void;
 }> = ({ clip, onUpdateClip }) => (
-  <div className="pt-3.5 border-t border-zinc-800 space-y-1.5">
+  <div className="pt-3.5 border-t border-[#2E3138] space-y-1.5">
     <label htmlFor={`story-note-${clip.id}`} className="text-[11px] font-medium text-zinc-300 flex items-center gap-1.5">
       <FileText className="w-3.5 h-3.5 text-amber-400" />
       <span>Clip Story Note</span>
@@ -639,7 +639,7 @@ export const StoryNoteControl: React.FC<{
         onUpdateClip(clip.id, (c) => ({ ...c, storyNote: e.target.value }))
       }
       placeholder="Interview quote, archive source citation, or edit note..."
-      className="w-full rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 p-2.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 outline-none resize-none"
+      className="w-full rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] p-2.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 outline-none resize-none"
     />
   </div>
 );
@@ -651,10 +651,10 @@ export const DocChartControls: React.FC<{
   const accentColors = ['#3B82F6', '#38BDF8', '#F59E0B', '#10B981', '#FB7185', '#FFFFFF'];
 
   return (
-    <div className="space-y-3 pt-3.5 border-t border-zinc-800">
+    <div className="space-y-3 pt-3.5 border-t border-[#2E3138]">
       <div className="space-y-1">
         <span className="text-xs font-medium text-zinc-200 block">Chart Type</span>
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0F1114] border border-[#2E3138]">
           {(
             [
               { id: 'counter', label: 'Counter' },
@@ -668,7 +668,7 @@ export const DocChartControls: React.FC<{
               onClick={() => onChange({ mode: m.id })}
               className={`h-7 rounded text-xs font-medium transition-colors cursor-pointer ${
                 chartCfg.mode === m.id
-                  ? 'bg-zinc-800 text-blue-400'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -680,7 +680,7 @@ export const DocChartControls: React.FC<{
 
       <div className="space-y-1">
         <span className="text-xs font-medium text-zinc-200 block">Card Theme</span>
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0F1114] border border-[#2E3138]">
           {(
             [
               { id: 'dark-glass', label: 'Dark Glass' },
@@ -694,7 +694,7 @@ export const DocChartControls: React.FC<{
               onClick={() => onChange({ theme: t.id })}
               className={`h-7 rounded text-xs font-medium transition-colors cursor-pointer ${
                 chartCfg.theme === t.id
-                  ? 'bg-zinc-800 text-blue-400'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -713,7 +713,7 @@ export const DocChartControls: React.FC<{
           type="text"
           value={chartCfg.title}
           onChange={(e) => onChange({ title: e.target.value })}
-          className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-white outline-none"
+          className="w-full h-8 rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-white outline-none"
         />
       </div>
 
@@ -726,7 +726,7 @@ export const DocChartControls: React.FC<{
           type="text"
           value={chartCfg.subtitle}
           onChange={(e) => onChange({ subtitle: e.target.value })}
-          className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-white outline-none"
+          className="w-full h-8 rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-white outline-none"
         />
       </div>
 
@@ -742,7 +742,7 @@ export const DocChartControls: React.FC<{
                 type="number"
                 value={chartCfg.startValue}
                 onChange={(e) => onChange({ startValue: Number(e.target.value) || 0 })}
-                className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2 text-xs tabular-nums text-white outline-none"
+                className="w-full h-8 rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2 text-xs tabular-nums text-white outline-none"
               />
             </div>
             <div className="space-y-1">
@@ -755,7 +755,7 @@ export const DocChartControls: React.FC<{
                 step="any"
                 value={chartCfg.value}
                 onChange={(e) => onChange({ value: Number(e.target.value) || 0 })}
-                className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2 text-xs tabular-nums text-white outline-none"
+                className="w-full h-8 rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2 text-xs tabular-nums text-white outline-none"
               />
             </div>
           </div>
@@ -771,7 +771,7 @@ export const DocChartControls: React.FC<{
                 value={chartCfg.prefix}
                 onChange={(e) => onChange({ prefix: e.target.value })}
                 placeholder="+$"
-                className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+                className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
               />
             </div>
             <div className="space-y-1">
@@ -784,7 +784,7 @@ export const DocChartControls: React.FC<{
                 value={chartCfg.suffix}
                 onChange={(e) => onChange({ suffix: e.target.value })}
                 placeholder="% / M"
-                className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+                className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
               />
             </div>
             <div className="space-y-1">
@@ -795,17 +795,17 @@ export const DocChartControls: React.FC<{
                 id="doc-chart-decimals"
                 value={chartCfg.decimals}
                 onChange={(e) => onChange({ decimals: Number(e.target.value) || 0 })}
-                className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+                className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
               >
-                <option value={0} className="bg-zinc-900">0</option>
-                <option value={1} className="bg-zinc-900">1</option>
-                <option value={2} className="bg-zinc-900">2</option>
+                <option value={0} className="bg-[#17191D]">0</option>
+                <option value={1} className="bg-[#17191D]">1</option>
+                <option value={2} className="bg-[#17191D]">2</option>
               </select>
             </div>
           </div>
         </div>
       ) : (
-        <div className="space-y-2 pt-2 border-t border-zinc-800">
+        <div className="space-y-2 pt-2 border-t border-[#2E3138]">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-zinc-200">Data Points</span>
             <button
@@ -818,7 +818,7 @@ export const DocChartControls: React.FC<{
                   ],
                 })
               }
-              className="h-6 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] text-blue-400 flex items-center gap-1 cursor-pointer"
+              className="h-6 px-2 rounded-md bg-[#22252B] hover:bg-[#2A2E36] text-[11px] text-[#00E5D1] flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-3 h-3" />
               <span>Add</span>
@@ -838,7 +838,7 @@ export const DocChartControls: React.FC<{
                       ),
                     })
                   }
-                  className="flex-1 h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+                  className="flex-1 h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
                 />
                 <input
                   type="number"
@@ -851,7 +851,7 @@ export const DocChartControls: React.FC<{
                       ),
                     })
                   }
-                  className="w-20 h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs tabular-nums text-blue-400 outline-none"
+                  className="w-20 h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs tabular-nums text-[#00E5D1] outline-none"
                 />
                 {chartCfg.items.length > 2 && (
                   <button
@@ -881,8 +881,8 @@ export const DocChartControls: React.FC<{
               onClick={() => onChange({ accentColor: c })}
               className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
                 chartCfg.accentColor === c
-                  ? 'ring-2 ring-white ring-offset-1 ring-offset-zinc-900 scale-105'
-                  : 'ring-1 ring-zinc-700'
+                  ? 'ring-2 ring-[#00E5D1] ring-offset-1 ring-offset-[#17191D] scale-105'
+                  : 'ring-1 ring-[#2E3138]'
               }`}
               style={{ backgroundColor: c }}
             />
@@ -900,10 +900,10 @@ export const DocNewspaperControls: React.FC<{
   const hlColors = ['#FACC15', '#38BDF8', '#FB7185', '#4ADE80'];
 
   return (
-    <div className="space-y-3 pt-3.5 border-t border-zinc-800">
+    <div className="space-y-3 pt-3.5 border-t border-[#2E3138]">
       <div className="space-y-1">
         <span className="text-xs font-medium text-zinc-200 block">Document Paper Style</span>
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0F1114] border border-[#2E3138]">
           {(
             [
               { id: 'aged-newsprint', label: 'Newsprint' },
@@ -917,7 +917,7 @@ export const DocNewspaperControls: React.FC<{
               onClick={() => onChange({ paperStyle: st.id })}
               className={`h-7 rounded text-xs font-medium transition-colors cursor-pointer ${
                 newsCfg.paperStyle === st.id
-                  ? 'bg-zinc-800 text-blue-400'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -937,7 +937,7 @@ export const DocNewspaperControls: React.FC<{
             type="text"
             value={newsCfg.publication}
             onChange={(e) => onChange({ publication: e.target.value })}
-            className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+            className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
           />
         </div>
         <div className="space-y-1">
@@ -949,7 +949,7 @@ export const DocNewspaperControls: React.FC<{
             type="text"
             value={newsCfg.date}
             onChange={(e) => onChange({ date: e.target.value })}
-            className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+            className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
           />
         </div>
       </div>
@@ -963,7 +963,7 @@ export const DocNewspaperControls: React.FC<{
           type="text"
           value={newsCfg.headline}
           onChange={(e) => onChange({ headline: e.target.value })}
-          className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-white outline-none"
+          className="w-full h-8 rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-white outline-none"
         />
       </div>
 
@@ -976,7 +976,7 @@ export const DocNewspaperControls: React.FC<{
           rows={2}
           value={newsCfg.highlightQuote}
           onChange={(e) => onChange({ highlightQuote: e.target.value })}
-          className="w-full rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 p-2 text-xs text-white outline-none resize-none"
+          className="w-full rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] p-2 text-xs text-white outline-none resize-none"
         />
       </div>
 
@@ -989,7 +989,7 @@ export const DocNewspaperControls: React.FC<{
           rows={2}
           value={newsCfg.bodySnippet}
           onChange={(e) => onChange({ bodySnippet: e.target.value })}
-          className="w-full rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 p-2 text-xs text-white outline-none resize-none"
+          className="w-full rounded-md bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] p-2 text-xs text-white outline-none resize-none"
         />
       </div>
 
@@ -1002,7 +1002,7 @@ export const DocNewspaperControls: React.FC<{
           type="text"
           value={newsCfg.sourceTag}
           onChange={(e) => onChange({ sourceTag: e.target.value })}
-          className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+          className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
         />
       </div>
 
@@ -1052,8 +1052,8 @@ export const DocNewspaperControls: React.FC<{
               onClick={() => onChange({ highlightColor: col })}
               className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
                 newsCfg.highlightColor === col
-                  ? 'ring-2 ring-white ring-offset-1 ring-offset-zinc-900 scale-105'
-                  : 'ring-1 ring-zinc-700'
+                  ? 'ring-2 ring-[#00E5D1] ring-offset-1 ring-offset-[#17191D] scale-105'
+                  : 'ring-1 ring-[#2E3138]'
               }`}
               style={{ backgroundColor: col }}
             />
@@ -1072,10 +1072,10 @@ export const DocSplitCompareControls: React.FC<{
   onChangePrimaryMedia: (mediaId: string | undefined) => void;
 }> = ({ clip, splitCfg, visualAssets, onChange, onChangePrimaryMedia }) => {
   return (
-    <div className="space-y-3 pt-3.5 border-t border-zinc-800">
+    <div className="space-y-3 pt-3.5 border-t border-[#2E3138]">
       <div className="space-y-1">
         <span className="text-xs font-medium text-zinc-200 block">Comparison Mode</span>
-        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#0F1114] border border-[#2E3138]">
           {(
             [
               { id: 'grade-vs-raw', label: 'Before / After Grade' },
@@ -1088,7 +1088,7 @@ export const DocSplitCompareControls: React.FC<{
               onClick={() => onChange({ compareMode: m.id })}
               className={`h-7 rounded text-xs font-medium transition-colors cursor-pointer ${
                 splitCfg.compareMode === m.id
-                  ? 'bg-zinc-800 text-blue-400'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -1100,7 +1100,7 @@ export const DocSplitCompareControls: React.FC<{
 
       <div className="space-y-1">
         <span className="text-xs font-medium text-zinc-200 block">Split Layout</span>
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-[#0F1114] border border-[#2E3138]">
           {(
             [
               { id: 'vertical-wipe', label: 'Wipe' },
@@ -1114,7 +1114,7 @@ export const DocSplitCompareControls: React.FC<{
               onClick={() => onChange({ layout: l.id })}
               className={`h-7 rounded text-xs font-medium transition-colors cursor-pointer ${
                 splitCfg.layout === l.id
-                  ? 'bg-zinc-800 text-blue-400'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -1133,11 +1133,11 @@ export const DocSplitCompareControls: React.FC<{
             id="split-media-a"
             value={clip.mediaId || ''}
             onChange={(e) => onChangePrimaryMedia(e.target.value || undefined)}
-            className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+            className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-zinc-200 outline-none cursor-pointer"
           >
-            <option value="" className="bg-zinc-900">Use underlying main track</option>
+            <option value="" className="bg-[#17191D]">Use underlying main track</option>
             {visualAssets.map((a) => (
-              <option key={a.id} value={a.id} className="bg-zinc-900">
+              <option key={a.id} value={a.id} className="bg-[#17191D]">
                 {a.name}
               </option>
             ))}
@@ -1153,11 +1153,11 @@ export const DocSplitCompareControls: React.FC<{
               id="split-media-b"
               value={splitCfg.secondaryMediaId || ''}
               onChange={(e) => onChange({ secondaryMediaId: e.target.value || undefined })}
-              className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+              className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-zinc-200 outline-none cursor-pointer"
             >
-              <option value="" className="bg-zinc-900">Select second footage...</option>
+              <option value="" className="bg-[#17191D]">Select second footage...</option>
               {visualAssets.map((a) => (
-                <option key={a.id} value={a.id} className="bg-zinc-900">
+                <option key={a.id} value={a.id} className="bg-[#17191D]">
                   {a.name}
                 </option>
               ))}
@@ -1188,12 +1188,12 @@ export const DocSplitCompareControls: React.FC<{
       <button
         type="button"
         onClick={() => onChange({ animateWipe: !splitCfg.animateWipe })}
-        className="w-full h-8 px-2.5 rounded-md bg-zinc-950 border border-zinc-800 flex items-center justify-between text-xs text-zinc-200 cursor-pointer"
+        className="w-full h-8 px-2.5 rounded-md bg-[#0F1114] border border-[#2E3138] flex items-center justify-between text-xs text-zinc-200 cursor-pointer"
       >
         <span>Animate Wipe Reveal</span>
         <span
           className={`w-7 h-4 rounded-full p-0.5 flex items-center transition-colors ${
-            splitCfg.animateWipe ? 'bg-blue-500' : 'bg-zinc-700'
+            splitCfg.animateWipe ? 'bg-[#00E5D1]' : 'bg-[#2E3138]'
           }`}
         >
           <span
@@ -1214,7 +1214,7 @@ export const DocSplitCompareControls: React.FC<{
             type="text"
             value={splitCfg.leftLabel}
             onChange={(e) => onChange({ leftLabel: e.target.value })}
-            className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+            className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
           />
         </div>
         <div className="space-y-1">
@@ -1226,7 +1226,7 @@ export const DocSplitCompareControls: React.FC<{
             type="text"
             value={splitCfg.rightLabel}
             onChange={(e) => onChange({ rightLabel: e.target.value })}
-            className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-white outline-none"
+            className="w-full h-7 rounded-md bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none"
           />
         </div>
       </div>

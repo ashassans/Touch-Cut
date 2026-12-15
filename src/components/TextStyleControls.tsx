@@ -100,13 +100,13 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
       {cues ? (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-zinc-300">
+            <span className="text-xs font-medium text-zinc-200">
               Subtitle Cues ({cues.length})
             </span>
             <button
               type="button"
               onClick={handleAddCue}
-              className="h-6 px-2 rounded-md bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-[10px] font-medium text-blue-300 flex items-center gap-1 cursor-pointer"
+              className="h-6 px-2 rounded-lg bg-[#00E5D1]/15 hover:bg-[#00E5D1]/25 border border-[#00E5D1]/40 text-[11px] font-medium text-[#00E5D1] flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-3 h-3" />
               Add Cue
@@ -121,8 +121,8 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
                   key={cue.id}
                   className={`rounded-lg p-2 border transition-colors ${
                     isActive
-                      ? 'bg-blue-500/10 border-blue-500/50'
-                      : 'bg-zinc-950 border-zinc-800'
+                      ? 'bg-[#00E5D1]/10 border-[#00E5D1]/50'
+                      : 'bg-[#0F1114] border-[#2E3138]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1.5 mb-1">
@@ -132,8 +132,8 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
                       title="Jump playhead to this subtitle cue"
                       className={`text-[10px] font-mono-num px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
                         isActive
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'
+                          ? 'bg-[#00E5D1] text-[#090B0E] font-semibold'
+                          : 'bg-[#22252B] hover:bg-[#2A2E36] text-zinc-300'
                       }`}
                     >
                       #{idx + 1} · {cue.startTime.toFixed(1)}s–{cue.endTime.toFixed(1)}s
@@ -154,7 +154,7 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
                     aria-label={`Subtitle cue ${idx + 1} text`}
                     value={cue.text}
                     onChange={(e) => updateCueText(cue.id, e.target.value)}
-                    className="w-full rounded bg-zinc-900 border border-zinc-800 focus:border-blue-500 px-2 py-1 text-xs text-zinc-100 outline-none resize-none"
+                    className="w-full rounded-lg bg-[#17191D] border border-[#2E3138] focus:border-[#00E5D1] px-2 py-1 text-xs text-zinc-100 outline-none resize-none"
                   />
                 </div>
               );
@@ -164,11 +164,11 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
       ) : (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label htmlFor="text-overlay-editor" className="text-[11px] font-medium text-zinc-300">
+            <label htmlFor="text-overlay-editor" className="text-xs font-medium text-zinc-200">
               {style.isSubtitle ? 'Subtitle Cue Text' : 'Text'}
             </label>
             {style.isSubtitle && (
-              <span className="text-[10px] font-medium text-blue-400">
+              <span className="text-[10px] font-medium text-[#00E5D1]">
                 Subtitle
               </span>
             )}
@@ -178,25 +178,25 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
             rows={2}
             value={style.text}
             onChange={(e) => onChange({ text: e.target.value })}
-            className="w-full rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 p-2.5 text-xs text-zinc-100 outline-none resize-none"
+            className="w-full rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] p-2.5 text-xs text-zinc-100 outline-none resize-none"
           />
         </div>
       )}
 
       {/* Font Library */}
       <div className="space-y-1.5">
-        <label htmlFor="text-font-select" className="text-[11px] font-medium text-zinc-300 block">
+        <label htmlFor="text-font-select" className="text-xs font-medium text-zinc-200 block">
           Font ({TEXT_FONT_LIBRARY.length} Fonts)
         </label>
         <select
           id="text-font-select"
           value={style.fontFamily}
           onChange={(e) => onChange({ fontFamily: e.target.value as TextFontFamily })}
-          className="w-full h-8 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2.5 text-xs text-zinc-100 outline-none cursor-pointer"
+          className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2.5 text-xs text-zinc-100 outline-none cursor-pointer"
           style={{ fontFamily: `"${style.fontFamily}", sans-serif` }}
         >
           {TEXT_FONT_LIBRARY.map((f) => (
-            <option key={f.family} value={f.family} className="bg-zinc-900" style={{ fontFamily: `"${f.family}", sans-serif` }}>
+            <option key={f.family} value={f.family} className="bg-[#17191D]" style={{ fontFamily: `"${f.family}", sans-serif` }}>
               {f.family} — {f.tag}
             </option>
           ))}
@@ -205,7 +205,7 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
 
       {/* Font Size & Alignment */}
       <div className="space-y-1">
-        <div className="flex justify-between text-[11px]">
+        <div className="flex justify-between text-xs">
           <span className="text-zinc-400">Font Size</span>
           <span className="font-mono-num text-zinc-200">{style.fontSize}px</span>
         </div>
@@ -220,7 +220,7 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
         />
       </div>
 
-      <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 p-0.5 rounded-lg">
+      <div className="flex items-center gap-1 bg-[#0F1114] border border-[#2E3138] p-0.5 rounded-lg">
         {(
           [
             { id: 'left', icon: <AlignLeft className="w-3.5 h-3.5" /> },
@@ -233,9 +233,9 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
             type="button"
             aria-label={`Align ${item.id}`}
             onClick={() => onChange({ align: item.id })}
-            className={`flex-1 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+            className={`flex-1 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               style.align === item.id
-                ? 'bg-zinc-800 text-zinc-100'
+                ? 'bg-[#22252B] text-[#00E5D1]'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -245,9 +245,9 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
       </div>
 
       {/* Solid Fill vs Gradient Fill */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-200">Color & Gradient</span>
+          <span className="text-xs font-medium text-zinc-200">Color & Gradient</span>
           <button
             type="button"
             role="switch"
@@ -256,16 +256,16 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
             onClick={() =>
               onChange({
                 gradientEnabled: !style.gradientEnabled,
-                gradientStart: style.gradientStart || '#3B82F6',
+                gradientStart: style.gradientStart || '#00E5D1',
                 gradientEnd: style.gradientEnd || '#FF3B7F',
                 gradientAngle: style.gradientAngle ?? 90,
               })
             }
             className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-              style.gradientEnabled ? 'bg-blue-600 justify-end' : 'bg-zinc-700 justify-start'
+              style.gradientEnabled ? 'bg-[#00E5D1] justify-end' : 'bg-[#2E3138] justify-start'
             }`}
           >
-            <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+            <span className={`w-4 h-4 rounded-full shadow-sm block ${style.gradientEnabled ? 'bg-[#090B0E]' : 'bg-white'}`} />
           </button>
         </div>
 
@@ -348,8 +348,8 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
       </div>
 
       {/* Outline / Stroke */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2">
-        <div className="flex justify-between items-center text-[11px]">
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2">
+        <div className="flex justify-between items-center text-xs">
           <span className="font-medium text-zinc-200">Outline / Stroke</span>
           <span className="font-mono-num text-zinc-300">{style.strokeWidth}px</span>
         </div>
@@ -372,8 +372,8 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
               onClick={() => onChange({ strokeColor: col })}
               className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
                 style.strokeColor === col
-                  ? 'ring-2 ring-white ring-offset-2 ring-offset-zinc-900 scale-105'
-                  : 'ring-1 ring-zinc-700'
+                  ? 'ring-2 ring-[#00E5D1] ring-offset-2 ring-offset-[#17191D] scale-105'
+                  : 'ring-1 ring-[#2E3138]'
               }`}
               style={{ backgroundColor: col }}
             />
@@ -383,15 +383,15 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
             aria-label="Custom stroke color"
             value={style.strokeColor.startsWith('#') ? style.strokeColor : '#000000'}
             onChange={(e) => onChange({ strokeColor: e.target.value })}
-            className="w-5 h-5 rounded bg-transparent border border-zinc-700 cursor-pointer"
+            className="w-5 h-5 rounded bg-transparent border border-[#2E3138] cursor-pointer"
           />
         </div>
       </div>
 
       {/* Drop Shadow */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2">
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-200">Drop Shadow</span>
+          <span className="text-xs font-medium text-zinc-200">Drop Shadow</span>
           <button
             type="button"
             role="switch"
@@ -407,10 +407,10 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
               })
             }
             className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-              style.shadowEnabled ? 'bg-blue-600 justify-end' : 'bg-zinc-700 justify-start'
+              style.shadowEnabled ? 'bg-[#00E5D1] justify-end' : 'bg-[#2E3138] justify-start'
             }`}
           >
-            <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+            <span className={`w-4 h-4 rounded-full shadow-sm block ${style.shadowEnabled ? 'bg-[#090B0E]' : 'bg-white'}`} />
           </button>
         </div>
 
@@ -471,8 +471,8 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
       </div>
 
       {/* Canvas / Subtitle Box Fill */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2">
-        <span className="text-[11px] font-medium text-zinc-400 block">Canvas / Caption Box</span>
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2">
+        <span className="text-xs font-medium text-zinc-400 block">Canvas / Caption Box</span>
         <div className="flex items-center gap-2">
           {BG_COLORS.map((col) => (
             <button
@@ -480,13 +480,13 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
               type="button"
               aria-label={`Background ${col}`}
               onClick={() => onChange({ backgroundColor: col })}
-              className={`w-6 h-6 rounded-md text-[10px] flex items-center justify-center cursor-pointer transition-transform ${
+              className={`w-6 h-6 rounded-lg text-[10px] flex items-center justify-center cursor-pointer transition-transform ${
                 style.backgroundColor === col
-                  ? 'ring-2 ring-white ring-offset-1 ring-offset-zinc-900 scale-105'
-                  : 'ring-1 ring-zinc-700'
+                  ? 'ring-2 ring-[#00E5D1] ring-offset-1 ring-offset-[#17191D] scale-105'
+                  : 'ring-1 ring-[#2E3138]'
               }`}
               style={{
-                backgroundColor: col === 'transparent' ? '#09090B' : col,
+                backgroundColor: col === 'transparent' ? '#0F1114' : col,
               }}
             >
               {col === 'transparent' ? '×' : ''}
@@ -496,13 +496,13 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
       </div>
 
       {/* Word-by-Word Active Caption Highlight */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2.5">
         <div className="flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-medium text-zinc-200 block">
+            <span className="text-xs font-medium text-zinc-200 block">
               Word-by-Word Highlight
             </span>
-            <span className="text-[10px] text-zinc-400">
+            <span className="text-[11px] text-zinc-400">
               Sync pill highlight to spoken words
             </span>
           </div>
@@ -514,21 +514,21 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
             onClick={() =>
               onChange({
                 wordHighlightEnabled: !style.wordHighlightEnabled,
-                wordHighlightColor: style.wordHighlightColor || '#3B82F6',
-                wordActiveTextColor: style.wordActiveTextColor || '#FFFFFF',
+                wordHighlightColor: style.wordHighlightColor || '#00E5D1',
+                wordActiveTextColor: style.wordActiveTextColor || '#090B0E',
               })
             }
             className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-              style.wordHighlightEnabled ? 'bg-blue-600 justify-end' : 'bg-zinc-700 justify-start'
+              style.wordHighlightEnabled ? 'bg-[#00E5D1] justify-end' : 'bg-[#2E3138] justify-start'
             }`}
           >
-            <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+            <span className={`w-4 h-4 rounded-full shadow-sm block ${style.wordHighlightEnabled ? 'bg-[#090B0E]' : 'bg-white'}`} />
           </button>
         </div>
 
         {style.wordHighlightEnabled && (
           <div className="flex items-center gap-2">
-            {['#3B82F6', '#38BDF8', '#FACC15', '#FB7185', '#FFFFFF'].map((col) => (
+            {['#00E5D1', '#3B82F6', '#FACC15', '#FB7185', '#FFFFFF'].map((col) => (
               <button
                 key={col}
                 type="button"
@@ -536,13 +536,13 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
                 onClick={() =>
                   onChange({
                     wordHighlightColor: col,
-                    wordActiveTextColor: col === '#FB7185' || col === '#3B82F6' ? '#FFFFFF' : '#09090B',
+                    wordActiveTextColor: col === '#FB7185' || col === '#3B82F6' ? '#FFFFFF' : '#090B0E',
                   })
                 }
                 className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
-                  (style.wordHighlightColor || '#3B82F6') === col
-                    ? 'ring-2 ring-white ring-offset-2 ring-offset-zinc-900 scale-105'
-                    : 'ring-1 ring-zinc-700'
+                  (style.wordHighlightColor || '#00E5D1') === col
+                    ? 'ring-2 ring-[#00E5D1] ring-offset-2 ring-offset-[#17191D] scale-105'
+                    : 'ring-1 ring-[#2E3138]'
                 }`}
                 style={{ backgroundColor: col }}
               />
@@ -550,9 +550,9 @@ export const TextStyleControls: React.FC<TextStyleControlsProps> = ({
             <input
               type="color"
               aria-label="Custom word highlight color"
-              value={style.wordHighlightColor || '#3B82F6'}
+              value={style.wordHighlightColor || '#00E5D1'}
               onChange={(e) => onChange({ wordHighlightColor: e.target.value })}
-              className="w-5 h-5 rounded bg-transparent border border-zinc-700 cursor-pointer p-0"
+              className="w-5 h-5 rounded bg-transparent border border-[#2E3138] cursor-pointer p-0"
             />
           </div>
         )}

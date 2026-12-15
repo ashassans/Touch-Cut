@@ -56,8 +56,8 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
   return (
     <div className="space-y-4">
       {/* Blend Mode */}
-      <div className="pt-3.5 border-t border-zinc-800 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-zinc-200">Blend Mode</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-zinc-200">Blend Mode</span>
         <select
           aria-label="Clip blend mode"
           value={clip.blendMode || 'source-over'}
@@ -67,10 +67,10 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
               blendMode: e.target.value as BlendMode,
             }))
           }
-          className="h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-[11px] text-zinc-200 outline-none cursor-pointer"
+          className="h-7 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2 text-xs text-zinc-200 outline-none cursor-pointer"
         >
           {BLEND_MODES.map((m) => (
-            <option key={m.id} value={m.id} className="bg-zinc-900">
+            <option key={m.id} value={m.id} className="bg-[#17191D]">
               {m.label}
             </option>
           ))}
@@ -78,17 +78,17 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
       </div>
 
       {/* Geometric / Feathered Mask */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-200">Mask</span>
+          <span className="text-xs font-medium text-zinc-200">Mask</span>
           {mask.shape !== 'none' && (
             <button
               type="button"
               onClick={() => updateMask({ invert: !mask.invert })}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`px-2 py-0.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
                 mask.invert
-                  ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
-                  : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[#00E5D1]/15 text-[#00E5D1] border border-[#00E5D1]/45'
+                  : 'bg-[#22252B] text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {mask.invert ? 'Inverted' : 'Invert'}
@@ -96,15 +96,15 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
           )}
         </div>
 
-        <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800">
+        <div className="grid grid-cols-5 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
           {MASK_SHAPES.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => updateMask({ shape: s.id })}
-              className={`h-7 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                 mask.shape === s.id
-                  ? 'bg-zinc-800 text-zinc-100'
+                  ? 'bg-[#22252B] text-[#00E5D1]'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -233,11 +233,11 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
       </div>
 
       {/* Chroma Key (Green Screen) */}
-      <div className="pt-3.5 border-t border-zinc-800 space-y-2.5">
+      <div className="pt-3.5 border-t border-[#2E3138] space-y-2.5">
         <div className="flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-medium text-zinc-200 block">Chroma Key</span>
-            <span className="text-[10px] text-zinc-400">Green / Blue screen removal</span>
+            <span className="text-xs font-medium text-zinc-200 block">Chroma Key</span>
+            <span className="text-[11px] text-zinc-400">Green / Blue screen removal</span>
           </div>
           <button
             type="button"
@@ -246,17 +246,17 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
             aria-label="Toggle chroma key"
             onClick={() => updateChroma({ enabled: !chroma.enabled })}
             className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 flex items-center ${
-              chroma.enabled ? 'bg-blue-600 justify-end' : 'bg-zinc-700 justify-start'
+              chroma.enabled ? 'bg-[#00E5D1] justify-end' : 'bg-[#2E3138] justify-start'
             }`}
           >
-            <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+            <span className={`w-4 h-4 rounded-full shadow-sm block ${chroma.enabled ? 'bg-[#090B0E]' : 'bg-white'}`} />
           </button>
         </div>
 
         {chroma.enabled && (
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] text-zinc-400">Key Color</span>
+              <span className="text-[11px] text-zinc-400">Key Color</span>
               <div className="flex items-center gap-1.5">
                 {[
                   { label: 'Green', color: '#00FF00' },
@@ -266,10 +266,10 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
                     key={sw.color}
                     type="button"
                     onClick={() => updateChroma({ color: sw.color })}
-                    className={`h-6 px-2 rounded-md text-[10px] font-medium cursor-pointer transition-colors ${
+                    className={`h-6 px-2 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
                       chroma.color.toUpperCase() === sw.color
-                        ? 'bg-zinc-700 text-zinc-100'
-                        : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#00E5D1]/15 text-[#00E5D1] border border-[#00E5D1]/45'
+                        : 'bg-[#22252B] text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {sw.label}
@@ -280,7 +280,7 @@ export const VideoBlendMaskChromaControls: React.FC<VideoBlendMaskChromaControls
                   aria-label="Chroma key color"
                   value={chroma.color}
                   onChange={(e) => updateChroma({ color: e.target.value })}
-                  className="w-6 h-6 rounded bg-transparent border border-zinc-700 cursor-pointer p-0"
+                  className="w-6 h-6 rounded bg-transparent border border-[#2E3138] cursor-pointer p-0"
                 />
               </div>
             </div>

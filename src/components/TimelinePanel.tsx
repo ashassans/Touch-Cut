@@ -19,12 +19,11 @@ import {
   MoreHorizontal,
   Music,
   Plus,
-  Redo2,
+  RotateCcw,
   Sparkles,
   Square,
   Trash2,
   Type,
-  Undo2,
   Unlock,
   Volume2,
   VolumeX,
@@ -52,16 +51,12 @@ interface TimelinePanelProps {
   project: ProjectDocument;
   playheadTime: number;
   totalDuration: number;
-  canUndo?: boolean;
-  canRedo?: boolean;
   pixelsPerSecond: number;
   snapEnabled: boolean;
   rippleMode: boolean;
   selectedClipIds: string[];
   mediaMap: Map<string, MediaAsset>;
   heightPx?: number;
-  onUndo?: () => void;
-  onRedo?: () => void;
   onChangeZoom: (pxPerSec: number) => void;
   onToggleSnap: () => void;
   onToggleRippleMode: () => void;
@@ -74,6 +69,10 @@ interface TimelinePanelProps {
   onGroupSelected: () => void;
   onUngroupSelected: () => void;
   onFlipSelected: () => void;
+  onReverseSelected?: () => void;
+  selectedCanReverse?: boolean;
+  selectedIsReversed?: boolean;
+  onEditTextClip?: (clipId: string) => void;
   onCompactMain: () => void;
   onAutoSync: () => void;
   onCycleClipTransition: (clipId: string) => void;
@@ -116,7 +115,7 @@ const TlSplitBracketIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
     <path d="M5 7h2.5a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 7.5 17H5" />
     <path d="M19 7h-2.5A1.5 1.5 0 0 0 15 8.5v7a1.5 1.5 0 0 0 1.5 1.5H19" />
-    <path d="M12 4.5v15" stroke="#3B82F6" />
+    <path d="M12 4.5v15" stroke="#00E5D1" />
   </svg>
 );
 
@@ -149,16 +148,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   project,
   playheadTime,
   totalDuration,
-  canUndo = false,
-  canRedo = false,
   pixelsPerSecond,
   snapEnabled,
   rippleMode,
   selectedClipIds,
   mediaMap,
   heightPx,
-  onUndo,
-  onRedo,
   onChangeZoom,
   onToggleSnap,
   onToggleRippleMode,
@@ -171,6 +166,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onGroupSelected,
   onUngroupSelected,
   onFlipSelected,
+  onReverseSelected,
+  selectedCanReverse = false,
+  selectedIsReversed = false,
+  onEditTextClip,
   onCompactMain,
   onAutoSync,
   onCycleClipTransition,
@@ -367,7 +366,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   const hiddenExtraCount = sortedTracks.length - visibleTracks.length;
 
-  const usableTrackViewportW = Math.max(260, viewportWidth - 96);
+  const usableTrackViewportW = Math.max(260, viewportWidth - 152);
   const minTimeForViewport = Math.ceil(usableTrackViewportW / Math.max(12, pixelsPerSecond));
   const surfaceSeconds = Math.max(
     minTimeForViewport,
@@ -683,37 +682,37 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     switch (track.type) {
       case 'text':
         return {
-          bg: 'bg-amber-950/75',
-          text: 'text-amber-200',
+          bg: 'bg-[#422713]',
+          text: 'text-amber-100',
           icon: <Type className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
           short: 'Text',
         };
       case 'effect':
         return {
-          bg: 'bg-violet-950/75',
-          text: 'text-violet-200',
+          bg: 'bg-[#311A47]',
+          text: 'text-violet-100',
           icon: <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />,
           short: 'Effects',
         };
       case 'overlay':
         return {
-          bg: 'bg-sky-950/75',
-          text: 'text-sky-200',
+          bg: 'bg-[#173042]',
+          text: 'text-sky-100',
           icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
           short: track.label || 'Overlay',
         };
       case 'audio':
         return {
-          bg: 'bg-blue-950/75',
-          text: 'text-blue-200',
-          icon: <Music className="w-3.5 h-3.5 text-blue-400 shrink-0" />,
+          bg: 'bg-[#0F3338]',
+          text: 'text-teal-100',
+          icon: <Music className="w-3.5 h-3.5 text-[#00E5D1] shrink-0" />,
           short: track.label || 'Audio 1',
         };
       default:
         return {
-          bg: 'bg-zinc-800',
+          bg: 'bg-[#1E222A]',
           text: 'text-zinc-100',
-          icon: <Film className="w-3.5 h-3.5 text-zinc-400 shrink-0" />,
+          icon: <Film className="w-3.5 h-3.5 text-zinc-300 shrink-0" />,
           short: 'Main',
         };
     }
@@ -731,50 +730,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       style={heightPx ? { height: `${heightPx}px` } : undefined}
       className={`${
         heightPx ? '' : 'h-[208px] sm:h-[220px] lg:h-[236px]'
-      } shrink-0 bg-zinc-950 border-t border-zinc-800 flex flex-col min-h-0 select-none overflow-hidden`}
+      } shrink-0 bg-[#0F1114] border-t border-[#2E3138] flex flex-col min-h-0 select-none overflow-hidden`}
     >
-      {/* Dedicated Timeline Toolbar */}
-      <div className="h-10 shrink-0 px-2.5 lg:px-4 border-b border-zinc-800 bg-zinc-900 flex items-center justify-between gap-2">
-        {/* Left: Undo, Redo, Split, Delete, Duplicate, Flip, Marker, Auto Sync, More */}
+      {/* CapCut-Style Timeline Quick Toolbar */}
+      <div className="h-10 shrink-0 px-2.5 lg:px-4 border-b border-[#2E3138] bg-[#17191D] flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        {/* Left: Split, Delete, Ripple, Duplicate, Link, Mirror, Reverse, Marker, Auto Sync, More */}
         <div className="flex items-center gap-1 shrink-0 min-w-0">
-          {onUndo && (
-            <Tooltip label="Undo" shortcut="Ctrl+Z">
-              <button
-                type="button"
-                onClick={onUndo}
-                disabled={!canUndo}
-                aria-label="Undo"
-                className="tc-smooth-btn h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-35 flex items-center justify-center cursor-pointer"
-              >
-                <Undo2 className="w-3.5 h-3.5 stroke-[1.75]" />
-              </button>
-            </Tooltip>
-          )}
-
-          {onRedo && (
-            <Tooltip label="Redo" shortcut="Ctrl+Shift+Z">
-              <button
-                type="button"
-                onClick={onRedo}
-                disabled={!canRedo}
-                aria-label="Redo"
-                className="tc-smooth-btn h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-35 flex items-center justify-center cursor-pointer"
-              >
-                <Redo2 className="w-3.5 h-3.5 stroke-[1.75]" />
-              </button>
-            </Tooltip>
-          )}
-
-          {(onUndo || onRedo) && (
-            <span className="h-4 w-px bg-zinc-800 mx-1" aria-hidden="true" />
-          )}
-
-          <Tooltip label="Split at Playhead" shortcut="S">
+          <Tooltip label="Split at Playhead" shortcut="S / Ctrl+B">
             <button
               type="button"
               onClick={onSplitAtPlayhead}
               aria-label="Split at playhead"
-              className="tc-smooth-btn h-7 px-2 rounded-md hover:bg-zinc-800 text-xs font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="tc-smooth-btn h-7 px-2 rounded-lg hover:bg-[#22252B] text-xs font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <TlSplitBracketIcon />
               <span className="hidden md:inline">Split</span>
@@ -787,11 +754,29 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onClick={onDeleteSelected}
               disabled={!hasSelection}
               aria-label="Delete clip"
-              className="tc-smooth-btn h-7 w-7 rounded-md text-zinc-400 hover:text-red-400 hover:bg-zinc-800 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+              className="tc-smooth-btn h-7 w-7 rounded-lg text-zinc-300 hover:text-red-400 hover:bg-[#22252B] disabled:opacity-35 flex items-center justify-center cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5 stroke-[1.7]" />
             </button>
           </Tooltip>
+
+          <Tooltip label={rippleMode ? 'Ripple Mode On (closes gaps)' : 'Ripple Mode Off'}>
+            <button
+              type="button"
+              onClick={onToggleRippleMode}
+              aria-label="Toggle ripple delete mode"
+              aria-pressed={rippleMode}
+              className={`tc-smooth-btn hidden sm:flex h-7 w-7 rounded-lg items-center justify-center cursor-pointer border ${
+                rippleMode
+                  ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/45'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-[#22252B]'
+              }`}
+            >
+              <Minimize2 className="w-3.5 h-3.5 stroke-[1.75]" />
+            </button>
+          </Tooltip>
+
+          <span className="h-4 w-px bg-[#2E3138] mx-0.5" aria-hidden="true" />
 
           <Tooltip label="Duplicate" shortcut="Ctrl+D">
             <button
@@ -799,23 +784,59 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onClick={onDuplicateSelected}
               disabled={!hasSelection}
               aria-label="Duplicate clip"
-              className="tc-smooth-btn h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+              className="tc-smooth-btn h-7 w-7 rounded-lg text-zinc-300 hover:text-white hover:bg-[#22252B] disabled:opacity-35 flex items-center justify-center cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5 stroke-[1.7]" />
             </button>
           </Tooltip>
 
-          <Tooltip label="Flip Horizontal">
+          {(canGroup || canUngroup) && (
+            <Tooltip label={canUngroup ? 'Unlink Clips' : 'Link Clips'}>
+              <button
+                type="button"
+                onClick={canUngroup ? onUngroupSelected : onGroupSelected}
+                aria-label={canUngroup ? 'Unlink clips' : 'Link clips'}
+                className={`tc-smooth-btn h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer ${
+                  canUngroup
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1]'
+                    : 'text-zinc-300 hover:text-white hover:bg-[#22252B]'
+                }`}
+              >
+                {canUngroup ? <Link2Off className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+              </button>
+            </Tooltip>
+          )}
+
+          <Tooltip label="Mirror / Flip Horizontal">
             <button
               type="button"
               onClick={onFlipSelected}
               disabled={!hasSelection}
               aria-label="Flip clip horizontally"
-              className="tc-smooth-btn hidden sm:flex h-7 w-7 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-35 items-center justify-center cursor-pointer"
+              className="tc-smooth-btn hidden sm:flex h-7 w-7 rounded-lg text-zinc-300 hover:text-white hover:bg-[#22252B] disabled:opacity-35 items-center justify-center cursor-pointer"
             >
               <TlFlipMirrorIcon />
             </button>
           </Tooltip>
+
+          {onReverseSelected && (
+            <Tooltip label={selectedIsReversed ? 'Disable Reverse' : 'Reverse Playback'}>
+              <button
+                type="button"
+                onClick={onReverseSelected}
+                disabled={!selectedCanReverse}
+                aria-label="Toggle reverse playback"
+                aria-pressed={selectedIsReversed}
+                className={`tc-smooth-btn hidden md:flex h-7 w-7 rounded-lg items-center justify-center cursor-pointer ${
+                  selectedIsReversed
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1]'
+                    : 'text-zinc-300 hover:text-white hover:bg-[#22252B]'
+                } disabled:opacity-35`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 stroke-[1.7]" />
+              </button>
+            </Tooltip>
+          )}
 
           {onAddMarkerAtPlayhead && (
             <Tooltip label="Add Marker" shortcut="M">
@@ -823,7 +844,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 type="button"
                 onClick={onAddMarkerAtPlayhead}
                 aria-label="Add timeline marker"
-                className="tc-smooth-btn hidden md:flex h-7 w-7 rounded-md text-zinc-400 hover:text-amber-400 hover:bg-zinc-800 items-center justify-center cursor-pointer"
+                className="tc-smooth-btn hidden md:flex h-7 w-7 rounded-lg text-zinc-300 hover:text-amber-400 hover:bg-[#22252B] items-center justify-center cursor-pointer"
               >
                 <TlTranscriptSplitIcon />
               </button>
@@ -838,13 +859,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 onClick={onAutoSync}
                 aria-label="Auto Sync Audio Beats"
                 data-testid="auto-sync-btn"
-                className={`tc-smooth-btn h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                className={`tc-smooth-btn h-7 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                   project.beatMarkers.length > 0
-                    ? 'bg-blue-500/15 text-blue-400 border border-blue-500/40'
-                    : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1] border border-[#00E5D1]/45'
+                    : 'bg-[#22252B] text-zinc-200 hover:bg-[#2A2E36]'
                 }`}
               >
-                <Wand2 className="w-3.5 h-3.5 text-blue-400" />
+                <Wand2 className="w-3.5 h-3.5 text-[#00E5D1]" />
                 <span className="hidden sm:inline">Auto Sync</span>
               </button>
             </Tooltip>
@@ -859,12 +880,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 onClick={() => setMoreMenuOpen((o) => !o)}
                 aria-label="More timeline tools"
                 aria-expanded={moreMenuOpen}
-                className={`tc-smooth-btn h-7 w-7 rounded-md flex items-center justify-center cursor-pointer ${
+                className={`tc-smooth-btn h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer ${
                   isRecordingVo
                     ? 'bg-red-500 text-white'
                     : moreMenuOpen
-                      ? 'bg-zinc-800 text-zinc-100'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                      ? 'bg-[#22252B] text-white'
+                      : 'text-zinc-400 hover:text-white hover:bg-[#22252B]'
                 }`}
               >
                 <MoreHorizontal className="w-4 h-4" />
@@ -886,7 +907,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       : { top: `${moreMenuPos.top}px` }),
                     maxHeight: `${moreMenuPos.maxHeight}px`,
                   }}
-                  className="tc-pop-enter w-56 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-[120] overflow-y-auto tc-scroll"
+                  className="tc-pop-enter w-56 rounded-lg bg-[#17191D] border border-[#2E3138] p-1.5 shadow-2xl z-[120] overflow-y-auto tc-scroll"
                 >
                   {hasSelection && (
                     <button
@@ -896,9 +917,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         setMoreMenuOpen(false);
                         onFlipSelected();
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                     >
-                      <FlipHorizontal2 className="w-3.5 h-3.5 text-blue-400" />
+                      <FlipHorizontal2 className="w-3.5 h-3.5 text-[#00E5D1]" />
                       <span>Flip Horizontal</span>
                     </button>
                   )}
@@ -911,12 +932,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         if (canUngroup) onUngroupSelected();
                         else onGroupSelected();
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                     >
                       {canUngroup ? (
-                        <Link2Off className="w-3.5 h-3.5 text-blue-400" />
+                        <Link2Off className="w-3.5 h-3.5 text-[#00E5D1]" />
                       ) : (
-                        <Link2 className="w-3.5 h-3.5 text-blue-400" />
+                        <Link2 className="w-3.5 h-3.5 text-[#00E5D1]" />
                       )}
                       <span>{canUngroup ? 'Unlink Grouped Clips' : 'Link Selected Clips'}</span>
                     </button>
@@ -929,10 +950,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       onToggleRippleMode();
                       setMoreMenuOpen(false);
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center justify-between cursor-pointer"
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center justify-between cursor-pointer"
                   >
                     <span>Ripple Delete Mode</span>
-                    <span className={`w-2 h-2 rounded-full ${rippleMode ? 'bg-blue-500' : 'bg-zinc-700'}`} />
+                    <span className={`w-2 h-2 rounded-full ${rippleMode ? 'bg-[#00E5D1]' : 'bg-[#2E3138]'}`} />
                   </button>
                   {onAddMarkerAtPlayhead && (
                     <button
@@ -942,13 +963,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         setMoreMenuOpen(false);
                         onAddMarkerAtPlayhead();
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center justify-between cursor-pointer"
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center justify-between cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <Bookmark className="w-3.5 h-3.5 text-amber-400" />
                         <span>Add Marker</span>
                       </span>
-                      <span className="text-[11px] text-zinc-400">M</span>
+                      <span className="text-[11px] text-zinc-400 font-mono-num">M</span>
                     </button>
                   )}
                   {onQuickToggleRecordVo && (
@@ -959,7 +980,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         setMoreMenuOpen(false);
                         onQuickToggleRecordVo();
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                     >
                       {isRecordingVo ? (
                         <Square className="w-3.5 h-3.5 text-red-500 fill-current" />
@@ -976,12 +997,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       setMoreMenuOpen(false);
                       onCompactMain();
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                   >
-                    <Minimize2 className="w-3.5 h-3.5 text-blue-400" />
+                    <Minimize2 className="w-3.5 h-3.5 text-[#00E5D1]" />
                     <span>Close Gaps on Main</span>
                   </button>
-                  <div className="my-1 border-t border-zinc-800" />
+                  <div className="my-1 border-t border-[#2E3138]" />
                   <button
                     type="button"
                     role="menuitem"
@@ -989,9 +1010,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       setMoreMenuOpen(false);
                       onAddTrack('overlay');
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5 text-blue-400" />
+                    <Plus className="w-3.5 h-3.5 text-[#00E5D1]" />
                     <span>Add Video Track</span>
                   </button>
                   <button
@@ -1001,9 +1022,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       setMoreMenuOpen(false);
                       onAddTrack('audio');
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                    className="w-full px-2.5 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5 text-blue-400" />
+                    <Plus className="w-3.5 h-3.5 text-[#00E5D1]" />
                     <span>Add Audio Track</span>
                   </button>
                 </div>,
@@ -1012,7 +1033,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
 
-        {/* Right: Snap | Zoom (-) Slider (+) | Fit | Extra Tracks */}
+        {/* Right: Snap | Extra Tracks | Zoom (-) Slider (+) | Fit */}
         <div className="flex items-center gap-1.5 shrink-0">
           <Tooltip label="Magnetic Snap">
             <button
@@ -1020,17 +1041,37 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onClick={onToggleSnap}
               aria-label="Toggle magnetic snap"
               aria-pressed={snapEnabled}
-              className={`tc-smooth-btn h-7 w-7 rounded-md flex items-center justify-center cursor-pointer border ${
+              className={`tc-smooth-btn h-7 w-7 rounded-lg flex items-center justify-center cursor-pointer border ${
                 snapEnabled
-                  ? 'bg-blue-600/20 text-blue-400 border-blue-500/50 shadow-[0_0_12px_rgba(59,130,246,0.2)]'
-                  : 'border-transparent text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                  ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/50 shadow-[0_0_12px_rgba(0,229,209,0.2)]'
+                  : 'border-transparent text-zinc-400 hover:text-white hover:bg-[#22252B]'
               }`}
             >
               <TlSnapPillIcon />
             </button>
           </Tooltip>
 
-          <span className="hidden sm:block h-4 w-px bg-zinc-800 mx-0.5" aria-hidden="true" />
+          <Tooltip label={revealExtraTracks ? 'Hide Extra Tracks' : 'Show Overlay & Effect Tracks'}>
+            <button
+              type="button"
+              onClick={() => setRevealExtraTracks((v) => !v)}
+              aria-label={revealExtraTracks ? 'Hide extra tracks' : 'Show extra tracks'}
+              aria-pressed={revealExtraTracks}
+              className={`tc-smooth-btn hidden sm:flex w-7 h-7 items-center justify-center rounded-lg cursor-pointer ${
+                revealExtraTracks
+                  ? 'text-[#00E5D1] bg-[#00E5D1]/15'
+                  : 'text-zinc-400 hover:text-white hover:bg-[#22252B]'
+              }`}
+            >
+              <ChevronDown
+                className={`w-3.5 h-3.5 stroke-[1.8] transition-transform duration-200 ${
+                  revealExtraTracks ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </Tooltip>
+
+          <span className="hidden sm:block h-4 w-px bg-[#2E3138] mx-0.5" aria-hidden="true" />
 
           <div className="hidden sm:flex items-center gap-1">
             <Tooltip label="Zoom Out Timeline" shortcut="-">
@@ -1038,7 +1079,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 type="button"
                 onClick={() => onChangeZoom(Math.max(18, pixelsPerSecond - 12))}
                 aria-label="Zoom out timeline"
-                className="tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                className="tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#22252B] cursor-pointer"
               >
                 <CircleMinus className="w-3.5 h-3.5 stroke-[1.7]" />
               </button>
@@ -1057,39 +1098,20 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 type="button"
                 onClick={() => onChangeZoom(Math.min(160, pixelsPerSecond + 12))}
                 aria-label="Zoom in timeline"
-                className="tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                className="tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#22252B] cursor-pointer"
               >
                 <CirclePlus className="w-3.5 h-3.5 stroke-[1.7]" />
               </button>
             </Tooltip>
-            <span className="h-4 w-px bg-zinc-800 mx-0.5" aria-hidden="true" />
+            <span className="h-4 w-px bg-[#2E3138] mx-0.5" aria-hidden="true" />
             <Tooltip label="Fit Timeline to Width">
               <button
                 type="button"
                 onClick={handleFitZoom}
                 aria-label="Fit timeline to width"
-                className="tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                className="tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#22252B] cursor-pointer"
               >
                 <Maximize2 className="w-3.5 h-3.5 stroke-[1.7]" />
-              </button>
-            </Tooltip>
-            <Tooltip label={revealExtraTracks ? 'Hide Extra Tracks' : 'Show Overlay & Effect Tracks'}>
-              <button
-                type="button"
-                onClick={() => setRevealExtraTracks((v) => !v)}
-                aria-label={revealExtraTracks ? 'Hide extra tracks' : 'Show extra tracks'}
-                aria-pressed={revealExtraTracks}
-                className={`tc-smooth-btn w-6 h-6 flex items-center justify-center rounded-md cursor-pointer ${
-                  revealExtraTracks
-                    ? 'text-blue-400 bg-blue-500/15'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
-                }`}
-              >
-                <ChevronDown
-                  className={`w-3.5 h-3.5 stroke-[1.8] transition-transform duration-200 ${
-                    revealExtraTracks ? 'rotate-180' : ''
-                  }`}
-                />
               </button>
             </Tooltip>
           </div>
@@ -1112,15 +1134,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         }}
         onDragLeave={() => setFilesDragOver(false)}
         onDrop={(e) => handleDropOnTimeline(e)}
-        className={`flex-1 min-h-0 overflow-auto tc-scroll relative bg-zinc-950 ${
-          filesDragOver ? 'ring-1 ring-inset ring-blue-500' : ''
+        className={`flex-1 min-h-0 overflow-auto tc-scroll relative bg-[#0F1114] ${
+          filesDragOver ? 'ring-1 ring-inset ring-[#00E5D1]' : ''
         }`}
       >
-        <div className="flex min-h-full" style={{ width: `${timelineWidthPx + 96}px` }}>
-          {/* Sticky 96px Track Gutter */}
-          <div className="w-24 shrink-0 sticky left-0 z-20 bg-zinc-900 border-r border-zinc-800">
+        <div className="flex min-h-full" style={{ width: `${timelineWidthPx + 152}px` }}>
+          {/* Sticky 152px Track Gutter */}
+          <div className="w-[152px] shrink-0 sticky left-0 z-20 bg-[#17191D] border-r border-[#2E3138]">
             {/* Top Ruler Corner with + Add Track Menu */}
-            <div className="h-6 border-b border-zinc-800 px-2.5 flex items-center justify-between relative bg-zinc-900" ref={addTrackMenuRef}>
+            <div className="h-6 border-b border-[#2E3138] px-2.5 flex items-center justify-between relative bg-[#17191D]" ref={addTrackMenuRef}>
               <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Tracks</span>
               <Tooltip label="Add or Reveal Track">
                 <button
@@ -1128,7 +1150,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   type="button"
                   onClick={() => setAddTrackOpen((o) => !o)}
                   aria-label="Add track"
-                  className="w-4 h-4 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-blue-400 flex items-center justify-center cursor-pointer"
+                  className="w-4 h-4 rounded bg-[#22252B] hover:bg-[#2A2E36] text-zinc-400 hover:text-[#00E5D1] flex items-center justify-center cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                 </button>
@@ -1149,7 +1171,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         : { top: `${addTrackMenuPos.top}px` }),
                       maxHeight: `${addTrackMenuPos.maxHeight}px`,
                     }}
-                    className="tc-pop-enter w-44 rounded-lg bg-zinc-900 border border-zinc-800 p-1 shadow-2xl z-[120] overflow-y-auto"
+                    className="tc-pop-enter w-44 rounded-lg bg-[#17191D] border border-[#2E3138] p-1 shadow-2xl z-[120] overflow-y-auto"
                   >
                     <button
                       type="button"
@@ -1157,9 +1179,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         setAddTrackOpen(false);
                         onAddTrack('overlay');
                       }}
-                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                     >
-                      <Plus className="w-3 h-3 text-blue-400" />
+                      <Plus className="w-3 h-3 text-[#00E5D1]" />
                       <span>Add Video Track</span>
                     </button>
                     <button
@@ -1168,9 +1190,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         setAddTrackOpen(false);
                         onAddTrack('audio');
                       }}
-                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-2 py-1.5 rounded-md text-left text-xs text-zinc-200 hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                     >
-                      <Plus className="w-3 h-3 text-blue-400" />
+                      <Plus className="w-3 h-3 text-[#00E5D1]" />
                       <span>Add Audio Track</span>
                     </button>
                     {hiddenExtraCount > 0 && (
@@ -1180,7 +1202,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           setAddTrackOpen(false);
                           setRevealExtraTracks(true);
                         }}
-                        className="w-full px-2 py-1.5 rounded-md text-left text-xs text-blue-400 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer"
+                        className="w-full px-2 py-1.5 rounded-md text-left text-xs text-[#00E5D1] hover:bg-[#22252B] flex items-center gap-2 cursor-pointer"
                       >
                         <ChevronDown className="w-3 h-3" />
                         <span>Show FX & Overlay</span>
@@ -1194,72 +1216,74 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {visibleTracks.map((track) => {
               const meta = trackMeta(track);
               const isCustomTrack = !DEFAULT_TRACK_IDS.has(track.id);
-              const hasActiveFlag = track.hidden || track.muted || track.locked;
               return (
                 <div
                   key={track.id}
                   title={track.label}
-                  className={`${trackHeightClass(track.type)} group/gutter bg-zinc-800 hover:bg-zinc-800/80 border-b border-zinc-900 px-2.5 flex items-center justify-between relative transition-colors`}
+                  className={`${trackHeightClass(track.type)} group/gutter bg-[#17191D] hover:bg-[#22252B] border-b border-[#2E3138]/80 px-2 flex items-center justify-between gap-1 relative transition-colors`}
                 >
-                  <div
-                    className={`flex items-center gap-2 min-w-0 transition-opacity ${
-                      hasActiveFlag
-                        ? 'opacity-0 pointer-events-none'
-                        : 'group-hover/gutter:opacity-0 group-focus-within/gutter:opacity-0'
-                    }`}
-                  >
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
                     {meta.icon}
                     <span className="text-xs font-medium text-zinc-200 leading-none truncate">
                       {meta.short}
                     </span>
                   </div>
 
-                  <div
-                    className={`absolute inset-0 flex items-center justify-center gap-1 px-2 bg-zinc-800/95 transition-opacity ${
-                      hasActiveFlag
-                        ? 'opacity-100 pointer-events-auto'
-                        : 'opacity-0 pointer-events-none group-hover/gutter:opacity-100 group-hover/gutter:pointer-events-auto group-focus-within/gutter:opacity-100 group-focus-within/gutter:pointer-events-auto'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleTrackFlag(track.id, 'hidden');
-                      }}
-                      aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.label} track`}
-                      className={`p-0.5 rounded cursor-pointer ${
-                        track.hidden ? 'text-red-400' : 'text-zinc-400 hover:text-zinc-100'
-                      }`}
-                    >
-                      {track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleTrackFlag(track.id, 'muted');
-                      }}
-                      aria-label={`${track.muted ? 'Unmute' : 'Mute'} ${track.label} track`}
-                      className={`p-0.5 rounded cursor-pointer ${
-                        track.muted ? 'text-amber-400' : 'text-zinc-400 hover:text-zinc-100'
-                      }`}
-                    >
-                      {track.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleTrackFlag(track.id, 'locked');
-                      }}
-                      aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.label} track`}
-                      className={`p-0.5 rounded cursor-pointer ${
-                        track.locked ? 'text-blue-400' : 'text-zinc-400 hover:text-zinc-100'
-                      }`}
-                    >
-                      {track.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                    </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <Tooltip label={track.hidden ? `Show ${track.label}` : `Hide ${track.label}`}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTrackFlag(track.id, 'hidden');
+                        }}
+                        aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.label} track`}
+                        aria-pressed={Boolean(track.hidden)}
+                        className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                          track.hidden
+                            ? 'bg-red-500/15 text-red-400'
+                            : 'text-zinc-400 hover:text-white hover:bg-[#2E3138]/70'
+                        }`}
+                      >
+                        {track.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={track.muted ? `Unmute ${track.label}` : `Mute ${track.label}`}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTrackFlag(track.id, 'muted');
+                        }}
+                        aria-label={`${track.muted ? 'Unmute' : 'Mute'} ${track.label} track`}
+                        aria-pressed={Boolean(track.muted)}
+                        className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                          track.muted
+                            ? 'bg-amber-500/15 text-amber-400'
+                            : 'text-zinc-400 hover:text-white hover:bg-[#2E3138]/70'
+                        }`}
+                      >
+                        {track.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={track.locked ? `Unlock ${track.label}` : `Lock ${track.label}`}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTrackFlag(track.id, 'locked');
+                        }}
+                        aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.label} track`}
+                        aria-pressed={Boolean(track.locked)}
+                        className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                          track.locked
+                            ? 'bg-[#00E5D1]/15 text-[#00E5D1]'
+                            : 'text-zinc-400 hover:text-white hover:bg-[#2E3138]/70'
+                        }`}
+                      >
+                        {track.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      </button>
+                    </Tooltip>
                   </div>
 
                   {isCustomTrack && (
@@ -1270,7 +1294,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         onRemoveTrack(track.id);
                       }}
                       aria-label={`Remove ${track.label}`}
-                      className="opacity-0 group-hover/gutter:opacity-100 group-focus-within/gutter:opacity-100 focus:opacity-100 absolute right-1 top-1 z-10 p-0.5 text-zinc-400 hover:text-red-400 cursor-pointer"
+                      title={`Remove ${track.label}`}
+                      className="opacity-0 group-hover/gutter:opacity-100 group-focus-within/gutter:opacity-100 focus:opacity-100 absolute right-0.5 top-0.5 z-10 p-0.5 text-zinc-400 hover:text-red-400 cursor-pointer"
                     >
                       <X className="w-2.5 h-2.5" />
                     </button>
@@ -1298,7 +1323,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onPointerMove={handleRulerPointerMove}
               onPointerUp={handleRulerPointerUp}
               onPointerCancel={handleRulerPointerUp}
-              className="h-6 sticky top-0 z-10 bg-zinc-900 border-b border-zinc-800 cursor-ew-resize relative"
+              className="h-6 sticky top-0 z-10 bg-[#17191D] border-b border-[#2E3138] cursor-ew-resize relative"
             >
               {ticks.map((tick) => (
                 <div
@@ -1308,7 +1333,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 >
                   {tick.label && (
                     <span
-                      className={`tabular-nums text-[10px] text-zinc-400 leading-none mb-0.5 ${
+                      className={`font-mono-num tabular-nums text-[10px] text-zinc-400 leading-none mb-0.5 ${
                         tick.time === 0 ? 'pl-2.5' : '-translate-x-1/2'
                       }`}
                     >
@@ -1317,7 +1342,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   )}
                   <div
                     className={`w-px ${
-                      tick.major ? 'h-2 bg-zinc-500/60' : 'h-1 bg-zinc-700'
+                      tick.major ? 'h-2 bg-zinc-500/60' : 'h-1 bg-[#2E3138]'
                     }`}
                   />
                 </div>
@@ -1327,7 +1352,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               {totalDuration > 0.1 && (
                 <div
                   style={{ left: `${totalDuration * pixelsPerSecond}px` }}
-                  className="pointer-events-none absolute top-0.5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 tabular-nums text-[10px] font-medium text-zinc-200 leading-none"
+                  className="pointer-events-none absolute top-0.5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#22252B] border border-[#2E3138] font-mono-num tabular-nums text-[10px] font-medium text-zinc-200 leading-none"
                 >
                   {totalDuration.toFixed(2)}s
                 </div>
@@ -1339,7 +1364,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   key={`${beat}-${idx}`}
                   style={{ left: `${beat * pixelsPerSecond}px` }}
                   title={`Beat at ${formatTimecode(beat)}`}
-                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-1.5 rotate-45 bg-blue-400 pointer-events-none"
+                  className="absolute bottom-0.5 -translate-x-1/2 w-1.5 h-1.5 rotate-45 bg-[#00E5D1] pointer-events-none"
                 />
               ))}
 
@@ -1392,12 +1417,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     e.stopPropagation();
                     handleDropOnTimeline(e, track.type);
                   }}
-                  className={`${trackHeightClass(track.type)} border-b border-zinc-800/70 relative transition-colors ${
+                  className={`${trackHeightClass(track.type)} border-b border-[#2E3138]/70 relative transition-colors ${
                     dragHoverTrackId === track.id
-                      ? 'bg-blue-500/10'
+                      ? 'bg-[#00E5D1]/10'
                       : track.type === 'main'
-                        ? 'bg-zinc-950'
-                        : 'bg-zinc-900/40'
+                        ? 'bg-[#0F1114]'
+                        : 'bg-[#13161B]'
                   } ${track.hidden ? 'opacity-40' : ''}`}
                 >
                   {/* Friendly Inline Prompts for Empty Primary Lanes */}
@@ -1406,7 +1431,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       type="button"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => onQuickAddText?.()}
-                      className="absolute left-2 top-1 bottom-1 right-6 rounded-md border border-dashed border-zinc-800 hover:border-blue-500/60 hover:bg-blue-500/5 px-3 flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer text-left"
+                      className="absolute left-2 top-1 bottom-1 right-6 rounded-[4px] border border-dashed border-[#2E3138] hover:border-[#00E5D1]/60 hover:bg-[#00E5D1]/5 px-3 flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer text-left"
                     >
                       <Type className="w-3.5 h-3.5 text-zinc-400" />
                       <span>+ Add text</span>
@@ -1414,8 +1439,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   )}
 
                   {isEmptyLane && track.type === 'main' && (
-                    <div className="pointer-events-none absolute left-2 top-1.5 bottom-1.5 right-6 rounded-md border border-dashed border-zinc-800 bg-zinc-900/50 px-4 flex items-center gap-2 text-xs text-zinc-400">
-                      <Film className="w-4 h-4 text-blue-400" />
+                    <div className="pointer-events-none absolute left-2 top-1.5 bottom-1.5 right-6 rounded-[4px] border border-dashed border-[#2E3138] bg-[#17191D]/60 px-4 flex items-center gap-2 text-xs text-zinc-400">
+                      <Film className="w-4 h-4 text-[#00E5D1]" />
                       <span>Drag and drop video or images here to start editing</span>
                     </div>
                   )}
@@ -1425,7 +1450,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       type="button"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => onQuickAddAudio?.()}
-                      className="absolute left-2 top-1 bottom-1 right-6 rounded-md border border-dashed border-zinc-800 hover:border-blue-500/60 hover:bg-blue-500/5 px-3 flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer text-left"
+                      className="absolute left-2 top-1 bottom-1 right-6 rounded-[4px] border border-dashed border-[#2E3138] hover:border-[#00E5D1]/60 hover:bg-[#00E5D1]/5 px-3 flex items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer text-left"
                     >
                       <Music className="w-3.5 h-3.5 text-zinc-400" />
                       <span>+ Add audio</span>
@@ -1456,6 +1481,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             if (!selectedSet.has(clip.id)) onSelectClip(clip.id, false);
                             onOpenContextMenu(e, clip);
                           }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            if (clip.trackType === 'text') {
+                              onSelectClip(clip.id, false);
+                              onSeek(clip.startTime + 0.05);
+                              onEditTextClip?.(clip.id);
+                            }
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (!e.shiftKey && !e.metaKey && !e.ctrlKey) {
@@ -1469,12 +1502,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             left: `${leftPx}px`,
                             width: `${widthPx}px`,
                           }}
-                          className={`group/clip absolute top-1 bottom-1 rounded-md overflow-hidden cursor-grab active:cursor-grabbing will-change-[left,width] ${meta.bg} ${
+                          className={`group/clip absolute top-1 bottom-1 rounded-[4px] overflow-hidden cursor-grab active:cursor-grabbing will-change-[left,width] ${meta.bg} ${
                             isSelected
-                              ? 'border-2 border-blue-500 shadow-[0_0_0_1px_rgba(59,130,246,0.35)] z-10'
+                              ? 'border-2 border-[#00E5D1] shadow-[0_0_0_1px_rgba(0,229,209,0.35)] z-10'
                               : clip.groupId
-                                ? 'border border-blue-500/60'
-                                : 'border border-zinc-700'
+                                ? 'border border-[#00E5D1]/60'
+                                : 'border border-[#2E3138]'
                           }`}
                         >
                           {/* Continuous Filmstrip Thumbnails */}
@@ -1499,7 +1532,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               {asset.waveform.slice(0, 64).map((amp, i) => (
                                 <div
                                   key={i}
-                                  className="flex-1 bg-blue-400 rounded-t-[1px]"
+                                  className="flex-1 bg-[#00E5D1] rounded-t-[1px]"
                                   style={{ height: `${Math.max(12, Math.round(amp * 100))}%` }}
                                 />
                               ))}
@@ -1545,7 +1578,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           <div className="relative z-[1] px-2.5 py-0.5 flex items-center justify-between gap-1 pointer-events-none bg-gradient-to-b from-black/65 to-transparent">
                             <span className={`text-[11px] font-medium truncate flex items-center gap-1 ${meta.text}`}>
                               {clip.groupId && (
-                                <Link2 className="w-2.5 h-2.5 text-blue-400 shrink-0" />
+                                <Link2 className="w-2.5 h-2.5 text-[#00E5D1] shrink-0" />
                               )}
                               {clip.textStyle?.isSubtitle && (
                                 <span className="px-1 rounded bg-amber-400/20 border border-amber-300/40 text-[9px] font-bold text-amber-200 shrink-0">
@@ -1558,7 +1591,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 </span>
                               )}
                               {Math.abs((clip.speed || 1) - 1) > 0.05 && (
-                                <span className="px-1 rounded bg-blue-500 text-[9px] font-bold text-white tabular-nums shrink-0">
+                                <span className="px-1 rounded bg-[#00E5D1] text-[9px] font-bold text-[#090B0E] tabular-nums shrink-0">
                                   {(clip.speed || 1).toFixed(1)}x
                                 </span>
                               )}
@@ -1568,7 +1601,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 </span>
                               )}
                               {clip.kenBurns && clip.kenBurns !== 'none' && (
-                                <span className="px-1 rounded bg-blue-500 text-[9px] font-bold text-white shrink-0">
+                                <span className="px-1 rounded bg-[#00E5D1] text-[9px] font-bold text-[#090B0E] shrink-0">
                                   KB
                                 </span>
                               )}
@@ -1585,7 +1618,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               </span>
                             </span>
                             {widthPx >= 72 && (
-                              <span className="tabular-nums text-[10px] text-zinc-100/90 shrink-0 drop-shadow">
+                              <span className="font-mono-num tabular-nums text-[10px] text-zinc-100/90 shrink-0 drop-shadow">
                                 {clip.duration.toFixed(1)}s
                               </span>
                             )}
@@ -1608,7 +1641,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                       onSeek(clip.startTime + localSec);
                                     }}
                                     style={{ left: `${leftPct}%` }}
-                                    className="pointer-events-auto absolute bottom-0 -translate-x-1/2 w-1.5 h-1.5 rotate-45 bg-yellow-300 border border-black/80 hover:scale-125 transition-transform cursor-pointer"
+                                    className="pointer-events-auto absolute bottom-0 -translate-x-1/2 w-1.5 h-1.5 rotate-45 bg-[#00E5D1] border border-black/80 hover:scale-125 transition-transform cursor-pointer"
                                   />
                                 );
                               })}
@@ -1622,7 +1655,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             onPointerDown={(e) => startClipDrag(e, clip, 'trim-left', track.locked)}
                             className={`tc-trim-handle absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize z-[2] flex items-center justify-center transition-colors ${
                               isSelected
-                                ? 'bg-blue-500 text-white'
+                                ? 'bg-[#00E5D1] text-[#090B0E]'
                                 : 'bg-black/25 hover:bg-white/35 text-white/80 opacity-0 group-hover/clip:opacity-100'
                             }`}
                           >
@@ -1636,7 +1669,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             onPointerDown={(e) => startClipDrag(e, clip, 'trim-right', track.locked)}
                             className={`tc-trim-handle absolute right-0 top-0 bottom-0 w-2.5 cursor-ew-resize z-[2] flex items-center justify-center transition-colors ${
                               isSelected
-                                ? 'bg-blue-500 text-white'
+                                ? 'bg-[#00E5D1] text-[#090B0E]'
                                 : 'bg-black/25 hover:bg-white/35 text-white/80 opacity-0 group-hover/clip:opacity-100'
                             }`}
                           >
@@ -1657,8 +1690,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             style={{ left: `${leftPx}px` }}
                             className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-[12] w-4 h-4 rounded border flex items-center justify-center text-[9px] font-bold cursor-pointer transition-opacity ${
                               clip.transitionIn !== 'none'
-                                ? 'bg-blue-600 border-blue-400 text-white opacity-100'
-                                : 'bg-zinc-800 border-zinc-700 text-zinc-400 opacity-60 hover:opacity-100 hover:border-blue-500'
+                                ? 'bg-[#00E5D1] border-[#00E5D1] text-[#090B0E] opacity-100'
+                                : 'bg-[#22252B] border-[#2E3138] text-zinc-400 opacity-60 hover:opacity-100 hover:border-[#00E5D1]'
                             }`}
                           >
                             {clip.transitionIn === 'none' ? '·' : '⚡'}
@@ -1681,7 +1714,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   width: `${marqueeBox.width}px`,
                   height: `${marqueeBox.height}px`,
                 }}
-                className="pointer-events-none absolute z-30 border border-blue-500 bg-blue-500/15 rounded-[2px]"
+                className="pointer-events-none absolute z-30 border border-[#00E5D1] bg-[#00E5D1]/15 rounded-[2px]"
               />
             )}
 
@@ -1690,7 +1723,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div
                 aria-hidden="true"
                 style={{ left: `${snapGuideTime * pixelsPerSecond}px` }}
-                className="pointer-events-none absolute top-0 bottom-0 w-px bg-blue-400 z-25"
+                className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#00E5D1] z-25"
               />
             )}
 
@@ -1708,7 +1741,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 }}
               />
               {scrubTooltipTime !== null && (
-                <div className="absolute top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-zinc-900 border border-blue-500 text-zinc-100 font-mono-num tabular-nums text-[11px] font-medium whitespace-nowrap shadow-xl">
+                <div className="absolute top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#17191D] border border-[#00E5D1] text-white font-mono-num tabular-nums text-[11px] font-medium whitespace-nowrap shadow-xl">
                   {formatTimecode(scrubTooltipTime)}
                 </div>
               )}

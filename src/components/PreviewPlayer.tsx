@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -16,7 +17,6 @@ import {
   Pause,
   Play,
   Plus,
-  Redo2,
   RotateCcw,
   RotateCw,
   Ruler,
@@ -25,7 +25,6 @@ import {
   SlidersHorizontal,
   Smartphone,
   Trash2,
-  Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -72,6 +71,7 @@ interface PreviewPlayerProps {
   onUpdateClipTransform: (clipId: string, x: number, y: number) => void;
   onUpdateClipScale?: (clipId: string, scale: number) => void;
   onUpdateClipRotation?: (clipId: string, rotationDeg: number) => void;
+  onUpdateClipText?: (clipId: string, text: string) => void;
   onFitSelectedToFrame?: () => void;
   onSelectAnnotation?: (id: string | null) => void;
   onUpdateAnnotationRect?: (
@@ -108,14 +108,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   totalDuration,
   isPlaying,
   isMuted,
-  canUndo = false,
-  canRedo = false,
   selectedClip,
   selectedAnnotationId,
   mediaMap,
   elementCache,
-  onUndo,
-  onRedo,
   onTogglePlay,
   onSeek,
   onToggleMute,
@@ -125,6 +121,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   onUpdateClipTransform,
   onUpdateClipScale,
   onUpdateClipRotation,
+  onUpdateClipText,
   onFitSelectedToFrame,
   onSelectAnnotation,
   onUpdateAnnotationRect,
@@ -173,6 +170,9 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [stageViewport, setStageViewport] = useState<{ w: number; h: number }>({ w: 480, h: 360 });
   const [fitBox, setFitBox] = useState<{ w: number; h: number }>({ w: 280, h: 340 });
+  const [inlineEditingClipId, setInlineEditingClipId] = useState<string | null>(null);
+  const [inlineTextDraft, setInlineTextDraft] = useState('');
+  const inlineInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const dragStateRef = useRef<{
     clipId: string;
@@ -239,6 +239,46 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  const selectedTrack = useMemo(
+    () => (selectedClip ? project.tracks.find((t) => t.id === selectedClip.trackId) : undefined),
+    [selectedClip, project.tracks]
+  );
+
+  const isSelectedClipVisible = Boolean(
+    selectedClip &&
+      !selectedTrack?.hidden &&
+      selectedClip.trackType !== 'audio' &&
+      selectedClip.trackType !== 'effect' &&
+      playheadTime >= selectedClip.startTime &&
+      playheadTime <= selectedClip.startTime + selectedClip.duration
+  );
+
+  useEffect(() => {
+    if (!inlineEditingClipId) return;
+    if (!selectedClip || selectedClip.id !== inlineEditingClipId) {
+      setInlineEditingClipId(null);
+    }
+  }, [inlineEditingClipId, selectedClip]);
+
+  const openInlineTextEditor = useCallback(() => {
+    if (!isSelectedClipVisible || !selectedClip || selectedClip.trackType !== 'text' || !onUpdateClipText) {
+      return;
+    }
+    onBeginClipGesture?.();
+    setInlineTextDraft(selectedClip.textStyle?.text ?? selectedClip.name);
+    setInlineEditingClipId(selectedClip.id);
+    requestAnimationFrame(() => {
+      inlineInputRef.current?.focus();
+      inlineInputRef.current?.select();
+    });
+  }, [isSelectedClipVisible, selectedClip, onUpdateClipText, onBeginClipGesture]);
+
+  const closeInlineTextEditor = useCallback(() => {
+    if (!inlineEditingClipId) return;
+    setInlineEditingClipId(null);
+    onCommitClipGesture?.();
+  }, [inlineEditingClipId, onCommitClipGesture]);
 
   useEffect(() => {
     if (!guidesMenuOpen) {
@@ -385,20 +425,6 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     isPlaying,
     renderTimeOverride,
   ]);
-
-  const selectedTrack = useMemo(
-    () => (selectedClip ? project.tracks.find((t) => t.id === selectedClip.trackId) : undefined),
-    [selectedClip, project.tracks]
-  );
-
-  const isSelectedClipVisible = Boolean(
-    selectedClip &&
-      !selectedTrack?.hidden &&
-      selectedClip.trackType !== 'audio' &&
-      selectedClip.trackType !== 'effect' &&
-      playheadTime >= selectedClip.startTime &&
-      playheadTime <= selectedClip.startTime + selectedClip.duration
-  );
 
   const projectedBounds = useMemo(() => {
     if (!isSelectedClipVisible || !selectedClip) return null;
@@ -739,7 +765,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
     <section
       ref={sectionRef}
       aria-label="Video preview player"
-      className="flex flex-col flex-1 min-w-0 min-h-0 bg-zinc-900 overflow-hidden"
+      className="@container flex flex-col flex-1 min-w-0 min-h-0 bg-[#0F1114] overflow-hidden"
     >
       <input
         ref={stageFileInputRef}
@@ -772,54 +798,22 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             void onImportFiles(e.dataTransfer.files);
           }
         }}
-        className={`flex-1 min-h-0 flex items-center justify-center p-5 bg-zinc-900 relative transition-shadow ${
+        className={`flex-1 min-h-0 flex items-center justify-center p-4 bg-[#0F1114] relative transition-shadow ${
           zoomMode !== 'fit' && zoomMode > 100 ? 'overflow-auto tc-scroll' : 'overflow-hidden'
-        } ${stageDragOver ? 'ring-2 ring-inset ring-blue-500' : ''}`}
+        } ${stageDragOver ? 'ring-2 ring-inset ring-[#00E5D1]' : ''}`}
       >
-        {/* Top-Left Stage Corner: Clean Undo / Redo */}
-        {(onUndo || onRedo) && (
-          <div className="hidden sm:flex items-center gap-1 absolute top-3 left-3 z-20">
-            {onUndo && (
-              <Tooltip label="Undo" shortcut="Ctrl+Z">
-                <button
-                  type="button"
-                  onClick={onUndo}
-                  disabled={!canUndo}
-                  aria-label="Undo"
-                  className="tc-smooth-btn w-8 h-8 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-30 flex items-center justify-center cursor-pointer"
-                >
-                  <Undo2 className="w-4 h-4" />
-                </button>
-              </Tooltip>
-            )}
-            {onRedo && (
-              <Tooltip label="Redo" shortcut="Ctrl+Shift+Z">
-                <button
-                  type="button"
-                  onClick={onRedo}
-                  disabled={!canRedo}
-                  aria-label="Redo"
-                  className="tc-smooth-btn w-8 h-8 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-30 flex items-center justify-center cursor-pointer"
-                >
-                  <Redo2 className="w-4 h-4" />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-        )}
-
         {/* Top-Right Stage Badge(s): Live Preview Badge + Safe-Zone Text Overlap Warning */}
         {(previewBadge || safeZoneWarnings.length > 0) && project.clips.length > 0 && (
           <div className="pointer-events-none absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 max-w-[72%]">
             {previewBadge && (
-              <div className="tc-pop-enter px-2.5 py-1 rounded-md bg-zinc-950/90 border border-blue-500/40 text-xs font-medium text-blue-300 shadow-lg backdrop-blur-xs">
+              <div className="tc-pop-enter px-2.5 py-1 rounded-lg bg-[#17191D]/95 border border-[#00E5D1]/45 text-xs font-medium text-[#00E5D1] shadow-lg backdrop-blur-xs">
                 <span>{previewBadge}</span>
               </div>
             )}
             {safeZoneWarnings.length > 0 && (
               <div
                 data-testid="safezone-text-warning"
-                className="tc-pop-enter px-2.5 py-1 rounded-md bg-amber-950/95 border border-amber-400/75 text-[11px] font-medium text-amber-200 shadow-lg flex items-center gap-1.5"
+                className="tc-pop-enter px-2.5 py-1 rounded-lg bg-amber-950/95 border border-amber-400/75 text-[11px] font-medium text-amber-200 shadow-lg flex items-center gap-1.5"
               >
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span className="truncate">
@@ -832,10 +826,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
         )}
 
         {/* Clamped Floating Quick-Bar when selected clip is visible at playhead */}
-        {isSelectedClipVisible && selectedClip && clampedToolbarStyle && (
+        {isSelectedClipVisible && selectedClip && clampedToolbarStyle && !inlineEditingClipId && (
           <div
             style={clampedToolbarStyle}
-            className="hidden sm:flex -translate-x-1/2 absolute z-30 items-center gap-0.5 px-1.5 py-1 rounded-lg bg-zinc-950/95 border border-zinc-800 shadow-2xl backdrop-blur-xs"
+            className="hidden sm:flex -translate-x-1/2 absolute z-30 items-center gap-0.5 px-1.5 py-1 rounded-lg bg-[#17191D]/95 border border-[#2E3138] shadow-2xl backdrop-blur-xs"
           >
             {onSplitSelected && (
               <Tooltip label="Split at Playhead" shortcut="S">
@@ -843,9 +837,9 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   type="button"
                   onClick={onSplitSelected}
                   aria-label="Split selected clip"
-                  className="h-7 px-2 rounded-md hover:bg-zinc-800 text-xs font-medium text-zinc-100 flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2 rounded-lg hover:bg-[#22252B] text-xs font-medium text-zinc-100 flex items-center gap-1 cursor-pointer"
                 >
-                  <Scissors className="w-3.5 h-3.5 text-blue-400" />
+                  <Scissors className="w-3.5 h-3.5 text-[#00E5D1]" />
                   <span>Split</span>
                 </button>
               </Tooltip>
@@ -856,7 +850,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   type="button"
                   onClick={onFlipSelected}
                   aria-label="Flip horizontal"
-                  className="h-7 w-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 flex items-center justify-center cursor-pointer"
+                  className="h-7 w-7 rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
                   <FlipHorizontal2 className="w-3.5 h-3.5" />
                 </button>
@@ -868,7 +862,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   type="button"
                   onClick={onFitSelectedToFrame}
                   aria-label="Fit clip to frame"
-                  className="h-7 w-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 flex items-center justify-center cursor-pointer"
+                  className="h-7 w-7 rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
                   <Maximize className="w-3.5 h-3.5" />
                 </button>
@@ -880,7 +874,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   type="button"
                   onClick={onDuplicateSelected}
                   aria-label="Duplicate clip"
-                  className="h-7 w-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 flex items-center justify-center cursor-pointer"
+                  className="h-7 w-7 rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
                 </button>
@@ -892,7 +886,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   type="button"
                   onClick={onDeleteSelected}
                   aria-label="Delete selected clip"
-                  className="h-7 w-7 rounded-md hover:bg-red-500/15 text-zinc-400 hover:text-red-400 flex items-center justify-center cursor-pointer"
+                  className="h-7 w-7 rounded-lg hover:bg-red-500/15 text-zinc-400 hover:text-red-400 flex items-center justify-center cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -916,7 +910,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           className={`relative shrink-0 rounded-md ${
             project.clips.length === 0
               ? 'flex items-center justify-center'
-              : 'bg-black shadow-[0_20px_50px_rgba(0,0,0,0.85)] border border-zinc-800'
+              : 'bg-black shadow-[0_20px_50px_rgba(0,0,0,0.85)] border border-[#2E3138]'
           }`}
         >
           {/* Horizontal & Vertical Stage Rulers */}
@@ -925,7 +919,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 data-testid="preview-ruler-x"
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-zinc-950 border-b border-zinc-800 flex items-end justify-between px-0.5 text-[9px] tabular-nums text-zinc-400 select-none"
+                className="pointer-events-none absolute -top-4 left-0 right-0 h-3.5 bg-[#17191D] border-b border-[#2E3138] flex items-end justify-between px-0.5 text-[9px] tabular-nums text-zinc-400 select-none"
               >
                 {['0', '25', '50', '75', '100%'].map((tk) => (
                   <span key={tk} className="leading-none pb-0.5">
@@ -936,7 +930,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               <div
                 data-testid="preview-ruler-y"
                 aria-hidden="true"
-                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-zinc-950 border-r border-zinc-800 flex flex-col items-end justify-between py-0.5 pr-0.5 text-[8px] tabular-nums text-zinc-400 select-none"
+                className="pointer-events-none absolute top-0 bottom-0 -left-5 w-4 bg-[#17191D] border-r border-[#2E3138] flex flex-col items-end justify-between py-0.5 pr-0.5 text-[8px] tabular-nums text-zinc-400 select-none"
               >
                 {['0', '25', '50', '75', '100'].map((tk) => (
                   <span key={tk} className="leading-none">
@@ -956,6 +950,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             onPointerMove={handleStageDragMove}
             onPointerUp={handleStageDragEnd}
             onPointerCancel={handleStageDragEnd}
+            onDoubleClick={openInlineTextEditor}
             className={`w-full h-full block rounded-[4px] ${
               project.clips.length === 0
                 ? 'opacity-0 pointer-events-none absolute inset-0'
@@ -977,6 +972,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               onPointerMove={handleStageDragMove}
               onPointerUp={handleStageDragEnd}
               onPointerCancel={handleStageDragEnd}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                openInlineTextEditor();
+              }}
               style={{
                 left: `${projectedBounds.centerXNorm * 100}%`,
                 top: `${projectedBounds.centerYNorm * 100}%`,
@@ -984,32 +983,32 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 height: `${projectedBounds.heightNorm * 100}%`,
                 transform: `translate(-50%, -50%) rotate(${projectedBounds.rotation}deg)`,
               }}
-              className="absolute border-[1.5px] border-blue-500 cursor-move z-20 will-change-transform"
+              className="absolute border-[1.5px] border-[#00E5D1] cursor-move z-20 will-change-transform"
             >
               {/* 4 White Circular Corner Resize Handles */}
               <button
                 type="button"
                 aria-label="Scale top-left"
                 onPointerDown={(e) => startCornerScale(e, -1, -1)}
-                className="absolute -top-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nwse-resize"
+                className="absolute -top-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#00E5D1] shadow cursor-nwse-resize"
               />
               <button
                 type="button"
                 aria-label="Scale top-right"
                 onPointerDown={(e) => startCornerScale(e, 1, -1)}
-                className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nesw-resize"
+                className="absolute -top-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#00E5D1] shadow cursor-nesw-resize"
               />
               <button
                 type="button"
                 aria-label="Scale bottom-left"
                 onPointerDown={(e) => startCornerScale(e, -1, 1)}
-                className="absolute -bottom-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nesw-resize"
+                className="absolute -bottom-1.5 -left-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#00E5D1] shadow cursor-nesw-resize"
               />
               <button
                 type="button"
                 aria-label="Scale bottom-right"
                 onPointerDown={(e) => startCornerScale(e, 1, 1)}
-                className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-blue-500 shadow cursor-nwse-resize"
+                className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-white border-2 border-[#00E5D1] shadow cursor-nwse-resize"
               />
 
               {/* Bottom Rotation Handle */}
@@ -1019,13 +1018,52 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   aria-label="Rotate clip"
                   title="Drag to rotate"
                   onPointerDown={startRotateDrag}
-                  className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white hover:bg-blue-50 text-zinc-950 border border-blue-500 shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
+                  className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white hover:bg-[#00E5D1]/20 text-[#090B0E] border border-[#00E5D1] shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing"
                 >
                   <RotateCw className="w-3 h-3 stroke-[2.2]" />
                 </button>
               )}
             </div>
           )}
+
+          {/* Inline Double-Click Text Editor Overlay on Preview Canvas */}
+          {inlineEditingClipId &&
+            isSelectedClipVisible &&
+            selectedClip?.id === inlineEditingClipId &&
+            projectedBounds && (
+              <div
+                style={{
+                  left: `${Math.max(18, Math.min(82, projectedBounds.centerXNorm * 100))}%`,
+                  top: `${Math.max(15, Math.min(85, projectedBounds.centerYNorm * 100))}%`,
+                }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 z-30 min-w-[200px] max-w-[85%]"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <textarea
+                  ref={inlineInputRef}
+                  data-testid="preview-inline-text-editor"
+                  value={inlineTextDraft}
+                  rows={2}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setInlineTextDraft(next);
+                    onUpdateClipText?.(inlineEditingClipId, next);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                      e.preventDefault();
+                      closeInlineTextEditor();
+                    }
+                  }}
+                  onBlur={closeInlineTextEditor}
+                  placeholder="Edit text..."
+                  className="w-full min-w-[200px] px-3 py-2 rounded-lg bg-[#17191D]/95 border-2 border-[#00E5D1] text-white text-sm font-medium text-center shadow-2xl outline-none resize-none"
+                />
+                <span className="mt-1 block text-center text-[10px] text-zinc-300 bg-[#0F1114]/90 px-2 py-0.5 rounded">
+                  Enter to apply · Shift+Enter for new line
+                </span>
+              </div>
+            )}
 
           {/* 3x3 Rule-of-Thirds Grid */}
           {guides.grid && project.clips.length > 0 && (
@@ -1055,12 +1093,12 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             >
               <div
                 className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1px] transition-colors ${
-                  snapHighlight.x ? 'bg-blue-500' : 'bg-white/20'
+                  snapHighlight.x ? 'bg-[#00E5D1]' : 'bg-white/20'
                 }`}
               />
               <div
                 className={`absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1px] transition-colors ${
-                  snapHighlight.y ? 'bg-blue-500' : 'bg-white/20'
+                  snapHighlight.y ? 'bg-[#00E5D1]' : 'bg-white/20'
                 }`}
               />
             </div>
@@ -1078,8 +1116,8 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   Action Safe
                 </span>
               </div>
-              <div className="absolute inset-[10%] border border-dashed border-blue-400/65 rounded-[2px]">
-                <span className="absolute bottom-0.5 right-1 text-[9px] tabular-nums text-blue-400/90">
+              <div className="absolute inset-[10%] border border-dashed border-[#00E5D1]/70 rounded-[2px]">
+                <span className="absolute bottom-0.5 right-1 text-[9px] tabular-nums text-[#00E5D1]/90">
                   Title Safe
                 </span>
               </div>
@@ -1135,15 +1173,15 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                   }}
                   className={`absolute cursor-move rounded border transition-colors z-20 ${
                     isAnnSelected
-                      ? 'border-blue-500 ring-1 ring-blue-500/70 bg-blue-500/10'
+                      ? 'border-[#00E5D1] ring-1 ring-[#00E5D1]/70 bg-[#00E5D1]/10'
                       : 'border-amber-300/75 hover:border-white bg-transparent'
                   }`}
                 >
                   <span
                     className={`pointer-events-none absolute -top-4 left-0 px-1 rounded-[3px] text-[9px] font-semibold uppercase tracking-wide whitespace-nowrap ${
                       isAnnSelected
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-zinc-900/90 text-amber-200'
+                        ? 'bg-[#00E5D1] text-[#090B0E]'
+                        : 'bg-[#17191D]/90 text-amber-200'
                     }`}
                   >
                     {ann.label || ann.kind}
@@ -1152,7 +1190,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                     type="button"
                     aria-label={`Resize ${ann.label || ann.kind}`}
                     onPointerDown={(e) => startAnnotationDrag(e, ann.id, 'resize', rect)}
-                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-zinc-100 border border-zinc-950 cursor-nwse-resize"
+                    className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-zinc-100 border border-[#0F1114] cursor-nwse-resize"
                   />
                 </div>
               );
@@ -1164,7 +1202,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               data-testid="preview-platform-safezone"
               aria-hidden="true"
               style={{ width: `${fitBox.w}px`, height: `${fitBox.h}px` }}
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-[4px] border border-zinc-700/70 overflow-hidden z-10"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-[4px] border border-[#2E3138] overflow-hidden z-10"
             >
               {renderPlatformSafeZoneLayers()}
             </div>
@@ -1175,48 +1213,30 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
             <button
               type="button"
               onClick={() => stageFileInputRef.current?.click()}
-              className="relative z-20 flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-zinc-700 hover:border-blue-500/70 bg-zinc-950/75 hover:bg-zinc-950 transition-colors cursor-pointer group"
+              className="relative z-20 flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-[#2E3138] hover:border-[#00E5D1]/70 bg-[#17191D]/80 hover:bg-[#17191D] transition-colors cursor-pointer group"
             >
-              <span className="w-12 h-12 rounded-full bg-blue-600 group-hover:bg-blue-500 text-white flex items-center justify-center transition-colors mb-3 shadow-md">
+              <span className="w-12 h-12 rounded-full bg-[#00E5D1] group-hover:bg-[#00CBB9] text-[#090B0E] flex items-center justify-center transition-colors mb-3 shadow-md">
                 <Plus className="w-6 h-6 stroke-[2.2]" />
               </span>
-              <span className="text-sm font-semibold text-zinc-200">Import media to begin</span>
+              <span className="text-sm font-semibold text-zinc-100">Import media to begin</span>
               <span className="text-xs text-zinc-400 mt-1">
                 Drop video, photo, or audio files anywhere here
               </span>
             </button>
           )}
         </div>
-
-        {/* Bottom-Right Stage Corner: Quiet Fullscreen Toggle */}
-        <div className="hidden sm:flex items-center absolute bottom-3 right-3 z-20">
-          <Tooltip label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
-            <button
-              type="button"
-              onClick={handleToggleFullscreen}
-              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
-              className="w-8 h-8 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              {isFullscreen ? (
-                <Minimize2 className="w-4 h-4" />
-              ) : (
-                <Maximize2 className="w-4 h-4" />
-              )}
-            </button>
-          </Tooltip>
-        </div>
       </div>
 
-      {/* Unified Transport & Canvas Controls Bar */}
-      <div className="h-12 shrink-0 px-3 sm:px-4 border-t border-zinc-800 bg-zinc-950 flex items-center justify-between gap-2 select-none">
+      {/* CapCut-style Bottom Player Transport & Canvas Controls Bar (Single Row) */}
+      <div className="h-10 @[560px]:h-11 shrink-0 px-1 @[560px]:px-4 border-t border-[#2E3138] bg-[#17191D] flex flex-nowrap items-center justify-between gap-1 @[560px]:gap-2 select-none">
         {/* Left: Frame Precision Stepper */}
-        <div className="hidden md:flex items-center gap-0.5 shrink-0">
+        <div className="hidden @[640px]:flex items-center gap-0.5 shrink-0">
           <Tooltip label="Previous Frame" shortcut="←">
             <button
               type="button"
               onClick={() => onSeek(Math.max(0, Number((playheadTime - frameStep).toFixed(3))))}
               aria-label="Step backward 1 frame"
-              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -1228,7 +1248,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 onSeek(Math.min(Math.max(frameStep, totalDuration), Number((playheadTime + frameStep).toFixed(3))))
               }
               aria-label="Step forward 1 frame"
-              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -1236,15 +1256,15 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
         </div>
 
         {/* Center: |◀ | -5s | Prominent White Circular Play/Pause | +5s | Timecode */}
-        <div className="flex items-center gap-2 sm:gap-2.5 mx-auto shrink-0">
+        <div className="flex items-center gap-px @[560px]:gap-2 @[560px]:mx-auto min-w-0 shrink">
           <Tooltip label="Jump to Start">
             <button
               type="button"
               onClick={() => onSeek(0)}
               aria-label="Skip to start"
-              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              className="tc-smooth-btn w-[18px] h-6 @[560px]:w-7 @[560px]:h-7 flex items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white cursor-pointer shrink-0"
             >
-              <SkipBack className="w-3.5 h-3.5" />
+              <SkipBack className="w-3 @[560px]:w-3.5 h-3 @[560px]:h-3.5" />
             </button>
           </Tooltip>
 
@@ -1253,9 +1273,9 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={() => onSeek(Math.max(0, Number((playheadTime - 5).toFixed(2))))}
               aria-label="Seek backward 5 seconds"
-              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              className="tc-smooth-btn hidden @[380px]:flex w-5 h-6 @[560px]:w-7 @[560px]:h-7 items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white cursor-pointer shrink-0"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3 @[560px]:w-3.5 h-3 @[560px]:h-3.5" />
             </button>
           </Tooltip>
 
@@ -1265,12 +1285,12 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause playback' : 'Play preview'}
               data-testid="play-toggle-btn"
-              className="w-9 h-9 flex items-center justify-center rounded-full bg-zinc-100 hover:bg-white hover:scale-105 active:scale-95 text-zinc-950 shadow-md transition-all duration-200 cursor-pointer"
+              className="w-[26px] h-[26px] @[560px]:w-8 @[560px]:h-8 flex items-center justify-center rounded-full bg-white hover:bg-zinc-100 hover:scale-105 active:scale-95 text-[#090B0E] shadow-md transition-all duration-200 cursor-pointer shrink-0 mx-0.5 @[560px]:mx-0"
             >
               {isPlaying ? (
-                <Pause className="w-4 h-4 fill-zinc-950" />
+                <Pause className="w-3 @[560px]:w-4 h-3 @[560px]:h-4 fill-[#090B0E]" />
               ) : (
-                <Play className="w-4 h-4 fill-zinc-950 ml-0.5" />
+                <Play className="w-3 @[560px]:w-4 h-3 @[560px]:h-4 fill-[#090B0E] ml-0.5" />
               )}
             </button>
           </Tooltip>
@@ -1282,14 +1302,14 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 onSeek(Math.min(Math.max(0.5, totalDuration), Number((playheadTime + 5).toFixed(2))))
               }
               aria-label="Seek forward 5 seconds"
-              className="tc-smooth-btn w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+              className="tc-smooth-btn w-[18px] h-6 @[560px]:w-7 @[560px]:h-7 flex items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white cursor-pointer shrink-0"
             >
-              <RotateCw className="w-3.5 h-3.5" />
+              <RotateCw className="w-3 @[560px]:w-3.5 h-3 @[560px]:h-3.5" />
             </button>
           </Tooltip>
 
-          <div className="flex items-center gap-1 font-mono-num text-xs pl-1.5 shrink-0">
-            <span className="text-zinc-100 font-semibold" data-testid="current-timecode">
+          <div className="flex items-center gap-0 @[560px]:gap-1 font-mono-num text-[9.5px] @[560px]:text-xs tracking-tighter @[560px]:tracking-normal pl-0.5 @[560px]:pl-1 whitespace-nowrap shrink-0">
+            <span className="text-[#00E5D1] font-semibold" data-testid="current-timecode">
               {formatTimecode(playheadTime)}
             </span>
             <span className="text-zinc-600">/</span>
@@ -1299,25 +1319,28 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           </div>
         </div>
 
-        {/* Right: Aspect Ratio | Guides Popover | Zoom | Mute */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Right: Aspect Ratio | Safe Zone | Guides | Zoom | Mute | Fullscreen */}
+        <div className="flex items-center gap-0.5 @[560px]:gap-1 shrink-0">
           <Tooltip label="Canvas Aspect Ratio">
-            <select
-              aria-label="Canvas aspect ratio"
-              value={project.aspectRatio}
-              onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
-              className="h-7 px-2 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-200 outline-none transition-colors cursor-pointer"
-            >
-              {RATIOS.map((r) => (
-                <option key={r} value={r} className="bg-zinc-900">
-                  {r}
-                </option>
-              ))}
-            </select>
+            <div className="relative shrink-0">
+              <select
+                aria-label="Canvas aspect ratio"
+                value={project.aspectRatio}
+                onChange={(e) => onChangeAspectRatio(e.target.value as AspectRatio)}
+                className="appearance-none h-6 @[560px]:h-7 w-[40px] @[560px]:w-auto pl-1 pr-3 @[560px]:pl-2 @[560px]:pr-6 rounded-md @[560px]:rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-[10px] @[560px]:text-xs font-medium text-zinc-100 outline-none transition-colors cursor-pointer"
+              >
+                {RATIOS.map((r) => (
+                  <option key={r} value={r} className="bg-[#17191D]">
+                    {r}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none w-2.5 h-2.5 @[560px]:w-3 @[560px]:h-3 text-zinc-400 absolute right-1 @[560px]:right-1.5 top-1/2 -translate-y-1/2" />
+            </div>
           </Tooltip>
 
           {/* Direct Safe Zone Toggle in Preview Toolbar */}
-          <div className="relative" ref={safeZonePopoverRef}>
+          <div className="relative shrink-0" ref={safeZonePopoverRef}>
             <Tooltip label="Platform Safe Zone Overlay">
               <button
                 ref={safeZoneBtnRef}
@@ -1329,15 +1352,15 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 }}
                 aria-label="Safe Zone"
                 aria-expanded={safeZoneMenuOpen}
-                className={`tc-smooth-btn h-7 px-2 rounded-md flex items-center gap-1 text-xs font-medium cursor-pointer border transition-colors ${
+                className={`tc-smooth-btn h-6 @[560px]:h-7 px-1.5 @[560px]:px-2 rounded-md @[560px]:rounded-lg flex items-center gap-1 text-[10px] @[560px]:text-xs font-medium whitespace-nowrap cursor-pointer border transition-colors ${
                   guides.platformSafeZone !== 'off'
-                    ? 'bg-blue-600/20 text-blue-300 border-blue-500/50'
-                    : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-800'
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/45'
+                    : 'bg-[#22252B] hover:bg-[#2A2E36] text-zinc-200 border-[#2E3138]'
                 }`}
               >
-                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <Smartphone className="hidden @[420px]:block w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {guides.platformSafeZone === 'off' ? 'Safe Zone' : `Safe Zone · ${safeZoneShortLabel}`}
+                  {guides.platformSafeZone === 'off' ? 'Safe Zone' : safeZoneShortLabel}
                 </span>
               </button>
             </Tooltip>
@@ -1357,7 +1380,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                       : { top: `${safeZoneMenuPos.top}px` }),
                     maxHeight: `${safeZoneMenuPos.maxHeight}px`,
                   }}
-                  className="tc-pop-enter w-48 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-[120] space-y-0.5 overflow-y-auto tc-scroll"
+                  className="tc-pop-enter w-48 rounded-lg bg-[#17191D] border border-[#2E3138] p-1.5 shadow-2xl z-[120] space-y-0.5 overflow-y-auto tc-scroll"
                 >
                   {(
                     [
@@ -1378,15 +1401,15 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                           setGuides((prev) => ({ ...prev, platformSafeZone: pz.id }));
                           setSafeZoneMenuOpen(false);
                         }}
-                        className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
                           selected
-                            ? 'bg-blue-500/20 text-blue-300 font-medium'
-                            : 'text-zinc-200 hover:bg-zinc-800'
+                            ? 'bg-[#00E5D1]/15 text-[#00E5D1] font-medium'
+                            : 'text-zinc-200 hover:bg-[#22252B]'
                         }`}
                       >
                         <span>{pz.label}</span>
                         <span
-                          className={`w-2 h-2 rounded-full ${selected ? 'bg-blue-400' : 'bg-zinc-700'}`}
+                          className={`w-2 h-2 rounded-full ${selected ? 'bg-[#00E5D1]' : 'bg-zinc-700'}`}
                         />
                       </button>
                     );
@@ -1397,7 +1420,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
           </div>
 
           {/* Compact Guides & Snapping Popover */}
-          <div className="hidden sm:block relative" ref={guidesPopoverRef}>
+          <div className="hidden @[460px]:block relative shrink-0" ref={guidesPopoverRef}>
             <Tooltip label="Stage Guides & Snap">
               <button
                 ref={guidesBtnRef}
@@ -1408,14 +1431,14 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 }}
                 aria-label="Toggle guides menu"
                 aria-expanded={guidesMenuOpen}
-                className={`tc-smooth-btn h-7 px-2 rounded-md flex items-center gap-1 text-xs font-medium cursor-pointer ${
+                className={`tc-smooth-btn h-7 px-2 rounded-lg flex items-center gap-1 text-xs font-medium cursor-pointer border transition-colors ${
                   guidesMenuOpen || activeGuidesCount > 1
-                    ? 'bg-zinc-800 text-blue-400 border border-blue-500/40'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                    ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/45'
+                    : 'border-transparent text-zinc-400 hover:text-white hover:bg-[#22252B]'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Guides</span>
+                <span className="hidden @[700px]:inline">Guides</span>
               </button>
             </Tooltip>
 
@@ -1434,7 +1457,7 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                       : { top: `${guidesMenuPos.top}px` }),
                     maxHeight: `${guidesMenuPos.maxHeight}px`,
                   }}
-                  className="tc-pop-enter w-56 rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl z-[120] space-y-0.5 overflow-y-auto tc-scroll"
+                  className="tc-pop-enter w-56 rounded-lg bg-[#17191D] border border-[#2E3138] p-1.5 shadow-2xl z-[120] space-y-0.5 overflow-y-auto tc-scroll"
                 >
                   {[
                     { key: 'snapToCenter' as const, label: 'Center Snap', icon: <Magnet className="w-3.5 h-3.5" /> },
@@ -1451,20 +1474,20 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                         role="menuitemcheckbox"
                         aria-checked={active}
                         onClick={() => toggleGuide(item.key)}
-                        className={`w-full px-2.5 py-1.5 rounded-md text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
-                          active ? 'bg-blue-500/15 text-blue-400' : 'text-zinc-200 hover:bg-zinc-800'
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between cursor-pointer transition-colors ${
+                          active ? 'bg-[#00E5D1]/15 text-[#00E5D1]' : 'text-zinc-200 hover:bg-[#22252B]'
                         }`}
                       >
                         <span className="flex items-center gap-2">
                           {item.icon}
                           <span>{item.label}</span>
                         </span>
-                        <span className={`w-2 h-2 rounded-full ${active ? 'bg-blue-500' : 'bg-zinc-700'}`} />
+                        <span className={`w-2 h-2 rounded-full ${active ? 'bg-[#00E5D1]' : 'bg-zinc-700'}`} />
                       </button>
                     );
                   })}
 
-                  <div className="my-1 border-t border-zinc-800 pt-1.5 px-1.5 pb-1 space-y-1">
+                  <div className="my-1 border-t border-[#2E3138] pt-1.5 px-1.5 pb-1 space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                       <Smartphone className="w-3 h-3" />
                       <span>Platform Safe Zone</span>
@@ -1488,10 +1511,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                             onClick={() =>
                               setGuides((prev) => ({ ...prev, platformSafeZone: pz.id }))
                             }
-                            className={`px-2 py-1 rounded text-[11px] font-medium text-left truncate transition-colors cursor-pointer ${
+                            className={`px-2 py-1 rounded-lg text-[11px] font-medium text-left truncate transition-colors cursor-pointer border ${
                               selected
-                                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/50'
-                                : 'bg-zinc-950/70 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
+                                ? 'bg-[#00E5D1]/15 text-[#00E5D1] border-[#00E5D1]/45'
+                                : 'bg-[#0F1114] text-zinc-300 hover:bg-[#22252B] border-[#2E3138]'
                             }`}
                           >
                             {pz.label}
@@ -1513,10 +1536,10 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
                 const raw = e.target.value;
                 setZoomMode(raw === 'fit' ? 'fit' : (Number(raw) as ZoomMode));
               }}
-              className="hidden sm:block h-7 px-2 rounded-md bg-zinc-900 border border-zinc-800 text-xs tabular-nums text-zinc-200 outline-none cursor-pointer"
+              className="hidden @[520px]:block h-7 px-1.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs tabular-nums text-zinc-100 outline-none cursor-pointer shrink-0"
             >
               {ZOOM_OPTIONS.map((opt) => (
-                <option key={String(opt.value)} value={opt.value} className="bg-zinc-900">
+                <option key={String(opt.value)} value={opt.value} className="bg-[#17191D]">
                   {opt.label}
                 </option>
               ))}
@@ -1528,12 +1551,27 @@ export const PreviewPlayer: React.FC<PreviewPlayerProps> = ({
               type="button"
               onClick={onToggleMute}
               aria-label={isMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-              className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+              className="w-5 h-6 @[560px]:w-7 @[560px]:h-7 flex items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
             >
               {isMuted ? (
-                <VolumeX className="w-4 h-4 text-red-400" />
+                <VolumeX className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4 text-red-400" />
               ) : (
-                <Volume2 className="w-4 h-4" />
+                <Volume2 className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4" />
+              )}
+            </button>
+          </Tooltip>
+
+          <Tooltip label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
+              className="w-5 h-6 @[560px]:w-7 @[560px]:h-7 flex items-center justify-center rounded-md @[560px]:rounded-lg hover:bg-[#22252B] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4 text-[#00E5D1]" />
+              ) : (
+                <Maximize2 className="w-3.5 @[560px]:w-4 h-3.5 @[560px]:h-4" />
               )}
             </button>
           </Tooltip>

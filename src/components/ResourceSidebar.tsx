@@ -59,7 +59,7 @@ import {
   type SrtImportOptions,
 } from '../utils/subtitles';
 import { formatTimecode } from '../utils/timecode';
-import { DocStudioPanel } from './DocStudioPanel';
+import { DocStudioPanel, VoiceNarrationSection } from './DocStudioPanel';
 import { SliderNumberInput } from './ui/SliderNumberInput';
 import { Tooltip } from './ui/Tooltip';
 
@@ -593,7 +593,7 @@ const EFFECT_PRESETS: Array<{
 ];
 
 const RailCloudMediaIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <path d="M7 18.2h10a3.8 3.8 0 0 0 .7-7.53A5.3 5.3 0 0 0 7.4 9.1 4.2 4.2 0 0 0 7 18.2Z" />
     <path d="M12 15.2V9.8" />
     <path d="m9.6 12.1 2.4-2.4 2.4 2.4" />
@@ -601,7 +601,7 @@ const RailCloudMediaIcon = () => (
 );
 
 const RailTextIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <path d="M6 7V5.5h12V7" />
     <path d="M12 5.5v13" />
     <path d="M9.5 18.5h5" />
@@ -609,7 +609,7 @@ const RailTextIcon = () => (
 );
 
 const RailElementsIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <rect x="4.5" y="4.5" width="5.5" height="5.5" rx="1.2" />
     <path d="M16.75 4.5v5.5M14 7.25h5.5" />
     <circle cx="16.75" cy="16.5" r="2.75" />
@@ -618,28 +618,28 @@ const RailElementsIcon = () => (
 );
 
 const RailEffectsIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <path d="m10.5 4.2 1.6 3.5 3.8.5-2.8 2.6.7 3.7-3.3-1.8-3.3 1.8.7-3.7-2.8-2.6 3.8-.5 1.6-3.5Z" />
     <path d="m14.2 14.2 5.1 5.1" />
   </svg>
 );
 
-const RailTransitionsIcon = ({ className = 'w-[18px] h-[18px]' }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={className}>
+const RailTransitionsIcon = ({ className = 'w-[13px] h-[13px]' }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M4.5 6.8v10.4L11.4 12 4.5 6.8Z" />
     <path d="M19.5 6.8v10.4L12.6 12l6.9-5.2Z" />
   </svg>
 );
 
 const RailCaptionsIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <rect x="3.8" y="5.5" width="16.4" height="13" rx="2.4" />
     <path d="M7.5 10.5h4.5M14.5 10.5h2M7.5 14h2.5M12.5 14h4" />
   </svg>
 );
 
 const RailFiltersIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <circle cx="12" cy="8.5" r="4" />
     <circle cx="9.2" cy="14.5" r="4" />
     <circle cx="14.8" cy="14.5" r="4" />
@@ -647,7 +647,7 @@ const RailFiltersIcon = () => (
 );
 
 const RailTranscriptIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="w-[13px] h-[13px]">
     <path d="M5 7h11M5 11.5h6M5 16h5" />
     <circle cx="16.8" cy="14.2" r="1.6" />
     <circle cx="16.8" cy="18.2" r="1.6" />
@@ -812,8 +812,8 @@ const TransitionCardVisual: React.FC<{ id: TransitionType; selected: boolean }> 
         <span
           className={`w-6 h-6 rounded-full flex items-center justify-center backdrop-blur-[2px] border transition-all duration-200 group-hover:scale-110 ${
             selected
-              ? 'bg-blue-500/25 border-blue-500/80 text-blue-400'
-              : 'bg-black/45 border-white/15 text-white/85 group-hover:border-blue-500/60 group-hover:text-blue-400'
+              ? 'bg-[#00E5D1]/20 border-[#00E5D1]/80 text-[#00E5D1]'
+              : 'bg-black/45 border-white/15 text-white/85 group-hover:border-[#00E5D1]/60 group-hover:text-[#00E5D1]'
           }`}
         >
           <RailTransitionsIcon className="w-3.5 h-3.5" />
@@ -1037,7 +1037,8 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
 
   const [transitionDur, setTransitionDur] = useState(0.5);
   const [textSubTab, setTextSubTab] = useState<'templates' | 'subtitles'>('templates');
-  const [stickerColor, setStickerColor] = useState('#3B82F6');
+  const [audioSubTab, setAudioSubTab] = useState<'sound' | 'tts'>('sound');
+  const [stickerColor, setStickerColor] = useState('#00E5D1');
   const [subScript, setSubScript] = useState('');
   const [subCueSec, setSubCueSec] = useState(2);
   const [wordHighlightSubs, setWordHighlightSubs] = useState(true);
@@ -1276,14 +1277,14 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
 
   const navItems: Array<{ id: SidebarTab; label: string; icon: React.ReactNode }> = [
     { id: 'media', label: 'Media', icon: <RailCloudMediaIcon /> },
-    { id: 'audio', label: 'Audio', icon: <Music className="w-[18px] h-[18px] stroke-[1.65]" /> },
+    { id: 'audio', label: 'Audio', icon: <Music className="w-[13px] h-[13px] stroke-[1.75]" /> },
     { id: 'text', label: 'Text', icon: <RailTextIcon /> },
     { id: 'stickers', label: 'Stickers', icon: <RailElementsIcon /> },
     { id: 'effects', label: 'Effects', icon: <RailEffectsIcon /> },
     { id: 'transitions', label: 'Transitions', icon: <RailTransitionsIcon /> },
     { id: 'captions', label: 'Captions', icon: <RailCaptionsIcon /> },
     { id: 'filters', label: 'Filters', icon: <RailFiltersIcon /> },
-    { id: 'adjustment', label: 'Adjust', icon: <SlidersHorizontal className="w-[18px] h-[18px] stroke-[1.65]" /> },
+    { id: 'adjustment', label: 'Adjustment', icon: <SlidersHorizontal className="w-[13px] h-[13px] stroke-[1.75]" /> },
     { id: 'doc', label: 'Doc', icon: <RailTranscriptIcon /> },
   ];
 
@@ -1339,18 +1340,18 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
       aria-label="Media and creative tools"
       className={`flex h-full min-h-0 overflow-visible relative ${
         compactMobile
-          ? 'w-full flex-col bg-zinc-950'
-          : 'flex-row bg-zinc-950 border-r border-zinc-800'
+          ? 'w-full flex-col bg-[#0F1114]'
+          : 'flex-row bg-[#0F1114] border-r border-[#2E3138]'
       }`}
     >
-      {/* Left Tool Rail (Narrower strictly vertical w-20 column spanning full height) */}
-      <div className={compactMobile ? 'shrink-0 relative' : 'w-20 h-full shrink-0 relative bg-zinc-950 border-r border-zinc-800'}>
+      {/* Left Tool Rail (CapCut Desktop compact icon rail showing all 10 categories without scrolling) */}
+      <div className={compactMobile ? 'shrink-0 relative' : 'w-[76px] h-full shrink-0 relative bg-[#0F1114] border-r border-[#2E3138]'}>
         <nav
           aria-label="Tool categories"
           className={
             compactMobile
-              ? 'h-12 border-b border-zinc-800 bg-zinc-950 px-2 flex items-center gap-1 overflow-x-auto no-scrollbar'
-              : 'h-full w-20 py-2 px-1 flex flex-col items-stretch gap-1 overflow-y-auto no-scrollbar pb-8'
+              ? 'h-12 border-b border-[#2E3138] bg-[#0F1114] px-2 flex items-center gap-1 overflow-x-auto no-scrollbar'
+              : 'h-full w-[76px] py-1 px-1 flex flex-col items-stretch gap-px overflow-y-auto no-scrollbar'
           }
         >
           {navItems.map((item) => {
@@ -1364,47 +1365,44 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 aria-label={item.label}
                 className={
                   compactMobile
-                    ? `tc-touch-target tc-rail-btn h-9 px-2.5 rounded-md flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    ? `tc-touch-target tc-rail-btn h-9 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                         activeTab === item.id
-                          ? 'bg-zinc-800 text-zinc-100 ring-1 ring-inset ring-zinc-700/80'
-                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+                          ? 'bg-[#22252B] text-white ring-1 ring-inset ring-[#00E5D1]/50'
+                          : 'text-zinc-400 hover:text-white hover:bg-[#17191D]'
                       }`
-                    : `tc-rail-btn w-full py-2.5 px-1 rounded-lg relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    : `tc-rail-btn w-full flex-1 min-h-[25px] max-h-[40px] py-[1px] px-0.5 rounded-md relative flex flex-col items-center justify-center gap-[1px] text-[9.5px] tracking-tight font-medium whitespace-nowrap cursor-pointer transition-colors ${
                         active
-                          ? 'bg-zinc-800 text-zinc-100 ring-1 ring-inset ring-zinc-700/80'
-                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
+                          ? 'bg-[#22252B] text-white ring-1 ring-inset ring-[#00E5D1]/50'
+                          : 'text-zinc-400 hover:text-white hover:bg-[#17191D]'
                       }`
                 }
               >
-                <span className={`transition-transform duration-150 ${active ? 'text-blue-400 scale-105' : ''}`}>
+                <span className={`transition-transform duration-150 ${active ? 'text-[#00E5D1] scale-105' : ''}`}>
                   {item.icon}
                 </span>
-                <span className="leading-none max-w-full">
+                <span className="leading-none">
                   {item.label}
                 </span>
               </button>
             );
           })}
         </nav>
-        {!compactMobile && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-zinc-950 via-zinc-950/75 to-transparent" />
-        )}
       </div>
 
       {/* Main Tool Content Drawer */}
       {(!drawerCollapsed || compactMobile) && (
         <div
           style={compactMobile ? undefined : { width: `${drawerWidth}px` }}
-          className={`min-w-0 min-h-0 flex flex-col overflow-hidden bg-zinc-900 ${
+          className={`min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#17191D] ${
             compactMobile ? 'flex-1' : 'shrink-0'
           }`}
         >
           {/* Clean Drawer Header with Collapse Toggle */}
           {!compactMobile && (
-            <div className="h-10 shrink-0 px-3.5 flex items-center justify-between border-b border-zinc-800">
-              <h2 className="text-sm font-semibold text-zinc-200">
+            <div className="h-10 shrink-0 px-3.5 flex items-center justify-between border-b border-[#2E3138]">
+              <h2 className="text-[13px] font-semibold text-white">
                 {activeTab === 'media'
-                  ? 'My Media'
+                  ? 'Media'
                   : activeTab === 'audio'
                     ? 'Audio'
                     : activeTab === 'text'
@@ -1420,7 +1418,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                               : activeTab === 'transitions'
                                 ? 'Transitions'
                                 : activeTab === 'adjustment'
-                                  ? 'Adjust Colors'
+                                  ? 'Adjustment'
                                   : 'Doc Studio'}
               </h2>
               <Tooltip label="Collapse panel">
@@ -1428,7 +1426,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   type="button"
                   onClick={handleToggleCollapse}
                   aria-label="Collapse library drawer"
-                  className="w-7 h-7 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white hover:bg-[#22252B] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -1453,20 +1451,20 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               />
 
               {/* Sub-tab Switcher: Local Media vs Pixabay Stock */}
-              <div className="px-3.5 pt-2.5 pb-2 shrink-0 border-b border-zinc-800 space-y-2">
-                <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+              <div className="px-3 pt-2.5 pb-2 shrink-0 border-b border-[#2E3138] space-y-2">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
                   <button
                     type="button"
                     onClick={() => setMediaSubTab('local')}
-                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                       mediaSubTab === 'local'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#22252B] text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     <span>Your Media</span>
                     {visualLocalAssets.length > 0 && (
-                      <span className="text-[10px] tabular-nums text-zinc-400">
+                      <span className="text-[10px] font-mono-num tabular-nums text-zinc-400">
                         ({visualLocalAssets.length})
                       </span>
                     )}
@@ -1474,13 +1472,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => setMediaSubTab('pixabay')}
-                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer flex items-center justify-center gap-1.5 ${
+                    className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer flex items-center justify-center gap-1 ${
                       mediaSubTab === 'pixabay'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#22252B] text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    <Video className="w-3 h-3 text-blue-400" />
+                    <Video className="w-3 h-3 text-[#00E5D1] shrink-0" />
                     <span>Pixabay Stock</span>
                   </button>
                 </div>
@@ -1489,10 +1487,10 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="tc-smooth-btn w-full h-9 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                    className="tc-smooth-btn w-full h-9 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[#090B0E] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                   >
                     <Upload className="w-3.5 h-3.5 stroke-[2.2]" />
-                    <span>Import media</span>
+                    <span>Import</span>
                   </button>
                 )}
 
@@ -1513,7 +1511,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           onChange={(e) => setStockQuery(e.target.value)}
                           placeholder="Search Pixabay videos..."
                           aria-label="Search Pixabay stock videos"
-                          className="w-full h-8 pl-8 pr-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
+                          className="w-full h-8 pl-8 pr-7 rounded-lg bg-[#22252B] border border-[#2E3138] focus:border-[#00E5D1] text-xs text-white placeholder:text-zinc-500 outline-none"
                         />
                         {stockQuery && (
                           <button
@@ -1523,7 +1521,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                               setStockQuery('');
                               void fetchPixabayVideos('', stockCategory);
                             }}
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-white cursor-pointer"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1532,7 +1530,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       <button
                         type="submit"
                         disabled={stockLoading}
-                        className="tc-smooth-btn h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer shrink-0"
+                        className="tc-smooth-btn h-8 px-2.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-50 text-xs font-semibold text-[#090B0E] cursor-pointer shrink-0"
                       >
                         {stockLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Search'}
                       </button>
@@ -1549,10 +1547,10 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                               setStockCategory(cat.id);
                               void fetchPixabayVideos(stockQuery, cat.id);
                             }}
-                            className={`h-6 px-2 rounded text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                            className={`h-6 px-2 rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                               active
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
+                                ? 'bg-[#00E5D1]/15 border border-[#00E5D1] text-[#00E5D1]'
+                                : 'bg-[#22252B] border border-[#2E3138] text-zinc-400 hover:text-white'
                             }`}
                           >
                             {cat.label}
@@ -1568,16 +1566,16 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 <>
                   {/* Upload progress bar feedback */}
                   {uploadItems.length > 0 && (
-                    <div className="px-3 py-2 border-b border-zinc-800 bg-zinc-950 space-y-1.5 shrink-0">
+                    <div className="px-3 py-2 border-b border-[#2E3138] bg-[#0F1114] space-y-1.5 shrink-0">
                       {uploadItems.map((it) => (
                         <div key={it.id} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-zinc-200 truncate pr-2">{it.name}</span>
-                            <span className="text-blue-400 tabular-nums">{it.progress}%</span>
+                            <span className="text-[#00E5D1] font-mono-num tabular-nums">{it.progress}%</span>
                           </div>
-                          <div className="h-1 rounded-full bg-zinc-800 overflow-hidden">
+                          <div className="h-1 rounded-full bg-[#22252B] overflow-hidden">
                             <div
-                              className="h-full bg-blue-500 transition-all duration-150"
+                              className="h-full bg-[#00E5D1] transition-all duration-150"
                               style={{ width: `${it.progress}%` }}
                             />
                           </div>
@@ -1609,12 +1607,12 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       onClick={() => fileInputRef.current?.click()}
                       className={`w-full py-5 px-3 rounded-lg border border-dashed transition-colors flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer ${
                         dropActive
-                          ? 'border-blue-500 bg-blue-500/10'
-                          : 'border-zinc-800 hover:border-blue-500/60 bg-zinc-950'
+                          ? 'border-[#00E5D1] bg-[#00E5D1]/10'
+                          : 'border-[#2E3138] hover:border-[#00E5D1]/60 bg-[#0F1114]'
                       }`}
                     >
-                      <FolderPlus className="w-5 h-5 text-blue-400" />
-                      <span className="text-xs font-medium text-zinc-200">
+                      <FolderPlus className="w-5 h-5 text-[#00E5D1]" />
+                      <span className="text-xs font-medium text-white">
                         Drop video or photo files here
                       </span>
                       <span className="text-xs text-zinc-400">
@@ -1650,7 +1648,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                   setHoverScrub({ id: asset.id, ratio });
                                 }}
                                 onMouseLeave={() => setHoverScrub(null)}
-                                className="relative aspect-video rounded-md overflow-hidden bg-zinc-950 border border-zinc-800 group-hover:border-blue-500/60"
+                                className="relative aspect-video rounded-lg overflow-hidden bg-[#0F1114] border border-[#2E3138] group-hover:border-[#00E5D1]"
                               >
                                 {stripFrame ? (
                                   <img
@@ -1660,22 +1658,22 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                     className="w-full h-full object-cover"
                                   />
                                 ) : (
-                                  <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                  <div className="w-full h-full flex items-center justify-center bg-[#22252B]">
                                     <Film className="w-5 h-5 text-zinc-400" />
                                   </div>
                                 )}
                                 {isHovering && (
                                   <div
-                                    className="absolute top-0 bottom-0 w-[1.5px] bg-blue-500 pointer-events-none"
+                                    className="absolute top-0 bottom-0 w-[1.5px] bg-[#00E5D1] pointer-events-none"
                                     style={{ left: `${hoverScrub.ratio * 100}%` }}
                                   />
                                 )}
                                 {isAdded && (
-                                  <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-white bg-blue-600 px-1.5 py-0.5 rounded leading-none">
+                                  <span className="absolute top-1.5 left-1.5 text-[10px] font-semibold text-[#090B0E] bg-[#00E5D1] px-1.5 py-0.5 rounded leading-none">
                                     In Edit
                                   </span>
                                 )}
-                                <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 tabular-nums text-[10px] font-medium text-zinc-100">
+                                <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 font-mono-num tabular-nums text-[10px] font-medium text-white">
                                   {formatTimecode(asset.duration, false)}
                                 </span>
                                 <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
@@ -1683,7 +1681,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                     type="button"
                                     onClick={() => onAddAssetToTimeline(asset, 'overlay')}
                                     aria-label={`Add ${asset.name} as overlay`}
-                                    className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus:opacity-100 h-6 px-1.5 rounded bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-700 text-[10px] font-medium text-zinc-100 transition-opacity cursor-pointer"
+                                    className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus:opacity-100 h-6 px-1.5 rounded bg-[#0F1114]/90 hover:bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-white transition-opacity cursor-pointer"
                                   >
                                     PiP
                                   </button>
@@ -1691,14 +1689,14 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                     type="button"
                                     onClick={() => onAddAssetToTimeline(asset, 'main')}
                                     aria-label={`Add ${asset.name} to timeline`}
-                                    className="w-6 h-6 rounded-md bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center transition-colors cursor-pointer shadow-md"
+                                    className="w-6 h-6 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[#090B0E] flex items-center justify-center transition-colors cursor-pointer shadow-md"
                                   >
                                     <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                                   </button>
                                 </div>
                               </div>
                               <div className="pt-1.5 px-0.5 flex items-center justify-between gap-1">
-                                <p className="text-xs text-zinc-400 group-hover:text-zinc-200 truncate">
+                                <p className="text-xs text-zinc-400 group-hover:text-white truncate">
                                   {asset.name}
                                 </p>
                                 <button
@@ -1725,11 +1723,11 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         ? 'Pixabay HD Stock'
                         : 'Free Stock Footage'}
                     </span>
-                    <span className="tabular-nums">{stockHits.length} clips</span>
+                    <span className="font-mono-num tabular-nums">{stockHits.length} clips</span>
                   </div>
 
                   {stockError && (
-                    <div className="p-2 rounded-md bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                    <div className="p-2 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
                       {stockError}
                     </div>
                   )}
@@ -1738,13 +1736,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <div className="grid grid-cols-2 gap-2.5">
                       {Array.from({ length: 6 }).map((_, idx) => (
                         <div key={idx} className="space-y-1.5">
-                          <div className="aspect-video rounded-md tc-skeleton border border-zinc-800" />
+                          <div className="aspect-video rounded-lg tc-skeleton border border-[#2E3138]" />
                           <div className="h-3 w-4/5 rounded tc-skeleton" />
                         </div>
                       ))}
                     </div>
                   ) : stockHits.length === 0 ? (
-                    <div className="py-8 px-3 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/70 text-center space-y-2">
+                    <div className="py-8 px-3 rounded-lg border border-dashed border-[#2E3138] bg-[#0F1114] text-center space-y-2">
                       <p className="text-xs font-medium text-zinc-300">No matching stock clips found</p>
                       <button
                         type="button"
@@ -1753,7 +1751,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           setStockCategory('all');
                           void fetchPixabayVideos('', 'all');
                         }}
-                        className="h-7 px-3 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 cursor-pointer"
+                        className="h-7 px-3 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs font-medium text-white cursor-pointer"
                       >
                         Reset Filter
                       </button>
@@ -1775,7 +1773,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                             }}
                             className="group flex flex-col cursor-grab active:cursor-grabbing"
                           >
-                            <div className="relative aspect-video rounded-md overflow-hidden bg-zinc-950 border border-zinc-800 group-hover:border-blue-500/60">
+                            <div className="relative aspect-video rounded-lg overflow-hidden bg-[#0F1114] border border-[#2E3138] group-hover:border-[#00E5D1]">
                               {thumbSrc ? (
                                 <img
                                   src={thumbSrc}
@@ -1785,16 +1783,16 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                   className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                <div className="w-full h-full flex items-center justify-center bg-[#22252B]">
                                   <Film className="w-5 h-5 text-zinc-400" />
                                 </div>
                               )}
                               {isAdded && (
-                                <span className="absolute top-1.5 left-1.5 text-[10px] font-medium text-white bg-blue-600 px-1.5 py-0.5 rounded leading-none">
+                                <span className="absolute top-1.5 left-1.5 text-[10px] font-semibold text-[#090B0E] bg-[#00E5D1] px-1.5 py-0.5 rounded leading-none">
                                   In Edit
                                 </span>
                               )}
-                              <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 tabular-nums text-[10px] font-medium text-zinc-100">
+                              <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 font-mono-num tabular-nums text-[10px] font-medium text-white">
                                 {formatTimecode(hit.duration, false)}
                               </span>
                               <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
@@ -1803,7 +1801,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                   disabled={Boolean(addingStockId)}
                                   onClick={() => void handleImportStock(hit, 'overlay')}
                                   aria-label={`Add ${hit.title} as PiP overlay`}
-                                  className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus:opacity-100 disabled:pointer-events-none h-6 px-1.5 rounded bg-zinc-950/90 hover:bg-zinc-900 border border-zinc-700 text-[10px] font-medium text-zinc-100 transition-opacity cursor-pointer"
+                                  className="opacity-90 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus:opacity-100 disabled:pointer-events-none h-6 px-1.5 rounded bg-[#0F1114]/90 hover:bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-white transition-opacity cursor-pointer"
                                 >
                                   PiP
                                 </button>
@@ -1812,7 +1810,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                   disabled={Boolean(addingStockId)}
                                   onClick={() => void handleImportStock(hit, 'main')}
                                   aria-label={`Add ${hit.title} to timeline`}
-                                  className="w-6 h-6 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white flex items-center justify-center transition-colors cursor-pointer shadow-md"
+                                  className="w-6 h-6 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-60 text-[#090B0E] flex items-center justify-center transition-colors cursor-pointer shadow-md"
                                 >
                                   {isAdding ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1823,7 +1821,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                               </div>
                             </div>
                             <div className="pt-1.5 px-0.5">
-                              <p className="text-xs text-zinc-300 group-hover:text-zinc-100 truncate font-medium">
+                              <p className="text-xs text-zinc-300 group-hover:text-white truncate font-medium">
                                 {hit.title}
                               </p>
                               <p className="text-[11px] text-zinc-500 truncate">
@@ -1841,44 +1839,91 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           )}
 
           {activeTab === 'audio' && (
-            <div key="audio-panel" className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-200">Your Audio</h2>
-                <input
-                  ref={audioInputRef}
-                  type="file"
-                  accept="audio/*"
-                  multiple
-                  onChange={(e) => {
-                    if (e.target.files && e.target.files.length > 0) {
-                      void handleFilesSelected(e.target.files);
-                      e.target.value = '';
-                    }
-                  }}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => audioInputRef.current?.click()}
-                  className="tc-smooth-btn px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Upload className="w-3 h-3" />
-                  <span>Import Audio</span>
-                </button>
+            <div key="audio-panel" className="tc-panel-enter flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* CapCut-style Audio sub-tabs: Sound & Beats vs Text to speech */}
+              <div className="px-3 pt-2.5 pb-2 shrink-0 border-b border-[#2E3138]">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
+                  <button
+                    type="button"
+                    onClick={() => setAudioSubTab('sound')}
+                    className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                      audioSubTab === 'sound'
+                        ? 'bg-[#22252B] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Sound & Beats
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAudioSubTab('tts')}
+                    className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                      audioSubTab === 'tts'
+                        ? 'bg-[#22252B] text-white'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Text to speech
+                  </button>
+                </div>
               </div>
+
+              {audioSubTab === 'tts' ? (
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-4 tc-scroll">
+                  <VoiceNarrationSection
+                    playheadTime={playheadTime}
+                    isRecordingVo={isRecordingVo}
+                    voElapsedSec={voElapsedSec}
+                    voLevel={voLevel}
+                    playWhileRecording={playWhileRecording}
+                    autoDuckOnVo={autoDuckOnVo}
+                    onTogglePlayWhileRecording={onTogglePlayWhileRecording}
+                    onToggleAutoDuckOnVo={onToggleAutoDuckOnVo}
+                    onStartVoiceoverRecording={onStartVoiceoverRecording}
+                    onStopVoiceoverRecording={onStopVoiceoverRecording}
+                    onGenerateTtsVoiceover={onGenerateTtsVoiceover}
+                    onLoudnessMatchAll={onLoudnessMatchAll}
+                  />
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold text-white">Your Audio</h2>
+                    <input
+                      ref={audioInputRef}
+                      type="file"
+                      accept="audio/*"
+                      multiple
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void handleFilesSelected(e.target.files);
+                          e.target.value = '';
+                        }
+                      }}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => audioInputRef.current?.click()}
+                      className="tc-smooth-btn px-2.5 py-1 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-xs font-semibold text-[#090B0E] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>Import Audio</span>
+                    </button>
+                  </div>
 
               {audioLocalAssets.length === 0 ? (
                 <button
                   type="button"
                   onClick={() => audioInputRef.current?.click()}
-                  className="w-full py-6 px-3 rounded-lg border border-dashed border-zinc-800 hover:border-blue-500/60 bg-zinc-950 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
+                  className="w-full py-6 px-3 rounded-lg border border-dashed border-[#2E3138] hover:border-[#00E5D1]/60 bg-[#0F1114] flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
                 >
-                  <Music className="w-5 h-5 text-blue-400" />
-                  <span className="text-xs font-medium text-zinc-200">
+                  <Music className="w-5 h-5 text-[#00E5D1]" />
+                  <span className="text-xs font-medium text-white">
                     Import music, sound effects, or audio
                   </span>
                   <span className="text-xs text-zinc-400">
-                    MP3, WAV, AAC or record voiceover in Doc Studio
+                    MP3, WAV, AAC or record under Text to speech
                   </span>
                 </button>
               ) : (
@@ -1886,15 +1931,15 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   {audioLocalAssets.map((asset) => (
                     <div
                       key={asset.id}
-                      className="tc-card-smooth p-2.5 rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/40 flex items-center justify-between gap-2.5"
+                      className="tc-card-smooth p-2.5 rounded-lg bg-[#22252B]/80 border border-[#2E3138] hover:border-[#00E5D1]/50 flex items-center justify-between gap-2.5"
                     >
                       <div className="min-w-0 flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-md bg-zinc-950 flex items-center justify-center shrink-0">
-                          <Music className="w-3.5 h-3.5 text-blue-400" />
+                        <div className="w-8 h-8 rounded-lg bg-[#0F1114] flex items-center justify-center shrink-0">
+                          <Music className="w-3.5 h-3.5 text-[#00E5D1]" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-medium text-zinc-200 truncate">{asset.name}</p>
-                          <p className="text-xs text-zinc-400 tabular-nums">
+                          <p className="text-xs font-medium text-white truncate">{asset.name}</p>
+                          <p className="text-xs text-zinc-400 font-mono-num tabular-nums">
                             {formatTimecode(asset.duration, false)}
                           </p>
                         </div>
@@ -1903,7 +1948,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         <button
                           type="button"
                           onClick={() => onAddAssetToTimeline(asset, 'audio')}
-                          className="tc-smooth-btn h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white cursor-pointer"
+                          className="tc-smooth-btn h-7 px-2.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-xs font-semibold text-[#090B0E] cursor-pointer"
                         >
                           Add
                         </button>
@@ -1911,7 +1956,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           type="button"
                           onClick={() => onDeleteLocalAsset(asset.id)}
                           aria-label={`Delete ${asset.name}`}
-                          className="p-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-zinc-950 cursor-pointer"
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-[#0F1114] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1925,11 +1970,11 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               {(onRemoveSilences || onPreviewSilences) && (
                 <div
                   data-testid="audio-panel-silence-remover"
-                  className="p-3 rounded-lg bg-zinc-800/80 border border-zinc-800 space-y-2.5"
+                  className="p-3 rounded-lg bg-[#22252B]/80 border border-[#2E3138] space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
-                      <Scissors className="w-3.5 h-3.5 text-blue-400" />
+                    <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                      <Scissors className="w-3.5 h-3.5 text-[#00E5D1]" />
                       <span>Voiceover Silence Remover</span>
                     </span>
                     <span className="text-[10px] font-mono-num text-zinc-400 tabular-nums">
@@ -1943,10 +1988,10 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         aria-label="Voiceover or audio clip for silence removal"
                         value={effectiveAudioSilClipId}
                         onChange={(e) => setAudioSilClipId(e.target.value)}
-                        className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+                        className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none cursor-pointer"
                       >
                         {orderedSilenceCandidates.map((c) => (
-                          <option key={c.id} value={c.id} className="bg-zinc-900">
+                          <option key={c.id} value={c.id} className="bg-[#17191D]">
                             {c.name} ({c.duration.toFixed(1)}s)
                           </option>
                         ))}
@@ -1955,7 +2000,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       {/* Waveform Strip with Silent Region Highlights */}
                       <div
                         data-testid="audio-panel-waveform"
-                        className="relative h-10 rounded-md bg-zinc-950 border border-zinc-800 px-2 py-1.5 flex items-center gap-[1.5px] overflow-hidden"
+                        className="relative h-10 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 py-1.5 flex items-center gap-[1.5px] overflow-hidden"
                       >
                         {audioSilPreview?.removedClipNormSegments.map((seg, idx) => (
                           <div
@@ -1985,7 +2030,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                             <div
                               key={i}
                               className={`relative z-[1] flex-1 rounded-[1px] ${
-                                isInSilence ? 'bg-red-400' : 'bg-blue-400/85'
+                                isInSilence ? 'bg-red-400' : 'bg-[#00E5D1]/85'
                               }`}
                               style={{ height: `${Math.max(12, Math.min(100, Math.round(amp * 100)))}%` }}
                             />
@@ -2041,7 +2086,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       {audioSilPreview && (
                         <div
                           data-testid="audio-panel-silence-summary"
-                          className="px-2 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-[10px] font-mono-num text-zinc-300 flex items-center justify-between gap-2"
+                          className="px-2 py-1.5 rounded bg-[#0F1114] border border-[#2E3138] text-[10px] font-mono-num text-zinc-300 flex items-center justify-between gap-2"
                         >
                           <span>
                             {audioSilPreview.pauseCount > 0
@@ -2077,7 +2122,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                               setAudioSilPreviewBusy(false);
                             }
                           }}
-                          className="h-7 rounded-md bg-zinc-900 hover:bg-zinc-950 border border-zinc-700 disabled:opacity-40 text-xs font-medium text-zinc-100 cursor-pointer"
+                          className="h-7 rounded-lg bg-[#0F1114] hover:bg-[#2A2E36] border border-[#2E3138] disabled:opacity-40 text-xs font-medium text-white cursor-pointer"
                         >
                           {audioSilPreviewBusy ? 'Analyzing...' : 'Preview'}
                         </button>
@@ -2101,7 +2146,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                               setAudioSilApplyBusy(false);
                             }
                           }}
-                          className="h-7 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                          className="h-7 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-40 text-xs font-semibold text-[#090B0E] cursor-pointer"
                         >
                           {audioSilApplyBusy ? 'Applying...' : 'Apply'}
                         </button>
@@ -2116,7 +2161,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               )}
 
               {onAddSynthAudio && (
-                <div className="space-y-2 pt-3 border-t border-zinc-800">
+                <div className="space-y-2 pt-3 border-t border-[#2E3138]">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-semibold text-zinc-300">Studio Beat Presets</h3>
                     <span className="text-[11px] text-zinc-400">Beat-tagged</span>
@@ -2125,14 +2170,14 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     {SYNTH_AUDIO_PRESETS.map((preset) => (
                       <div
                         key={preset.id}
-                        className="tc-card-smooth p-2.5 rounded-lg bg-zinc-800/70 border border-zinc-800 hover:border-blue-500/40 flex items-center justify-between gap-2"
+                        className="tc-card-smooth p-2.5 rounded-lg bg-[#22252B]/80 border border-[#2E3138] hover:border-[#00E5D1]/50 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-md bg-zinc-950 border border-zinc-800 flex items-center justify-center shrink-0">
-                            <Music className="w-3.5 h-3.5 text-blue-400" />
+                          <div className="w-8 h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] flex items-center justify-center shrink-0">
+                            <Music className="w-3.5 h-3.5 text-[#00E5D1]" />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-medium text-zinc-200 truncate">{preset.name}</p>
+                            <p className="text-xs font-medium text-white truncate">{preset.name}</p>
                             <p className="text-[11px] text-zinc-400 font-mono-num tabular-nums">
                               {preset.bpm} BPM · {formatTimecode(preset.duration, false)}
                             </p>
@@ -2143,7 +2188,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                             type="button"
                             onClick={() => void onAddSynthAudio(preset, true)}
                             title="Add audio and sync cuts to beats"
-                            className="tc-smooth-btn h-7 px-2 rounded-md bg-zinc-950 hover:bg-zinc-900 border border-zinc-700 text-[11px] font-medium text-blue-400 cursor-pointer"
+                            className="tc-smooth-btn h-7 px-2 rounded-lg bg-[#0F1114] hover:bg-[#2A2E36] border border-[#2E3138] text-[11px] font-medium text-[#00E5D1] cursor-pointer"
                           >
                             Sync
                           </button>
@@ -2151,7 +2196,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                             type="button"
                             onClick={() => void onAddSynthAudio(preset, false)}
                             aria-label={`Add ${preset.name} to timeline`}
-                            className="tc-smooth-btn h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white cursor-pointer"
+                            className="tc-smooth-btn h-7 px-2.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-xs font-semibold text-[#090B0E] cursor-pointer"
                           >
                             Add
                           </button>
@@ -2161,20 +2206,22 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   </div>
                 </div>
               )}
+                </div>
+              )}
             </div>
           )}
 
           {(activeTab === 'text' || activeTab === 'captions') && (
             <div key={activeTab} className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
               {activeTab === 'text' && (
-                <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
+                <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
                   <button
                     type="button"
                     onClick={() => setTextSubTab('templates')}
-                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer ${
+                    className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
                       effectiveTextView === 'templates'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#22252B] text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Titles & Captions
@@ -2182,10 +2229,10 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => setTextSubTab('subtitles')}
-                    className={`tc-smooth-btn flex-1 h-7 rounded text-xs font-medium cursor-pointer ${
+                    className={`tc-smooth-btn flex-1 h-7 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
                       effectiveTextView === 'subtitles'
-                        ? 'bg-zinc-800 text-zinc-100'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#22252B] text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     Subtitles (.srt)
@@ -2194,7 +2241,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               )}
 
               {effectiveTextView === 'templates' ? (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   {TEXT_PRESETS.map((preset) => (
                     <button
                       key={preset.label}
@@ -2207,11 +2254,11 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         );
                       }}
                       onClick={() => onAddTextPreset(preset.style, preset.label)}
-                      className="tc-card-smooth group text-left rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 overflow-hidden cursor-pointer"
+                      className="tc-card-smooth group flex flex-col text-left rounded-lg bg-[#22252B]/80 border border-[#2E3138] hover:border-[#00E5D1] overflow-hidden cursor-pointer"
                     >
-                      <div className="h-14 bg-zinc-950 flex items-center justify-center px-2 relative overflow-hidden">
+                      <div className="min-h-14 w-full bg-[#0F1114] flex items-center justify-center px-1.5 py-2 relative">
                         <span
-                          className="text-xs font-bold truncate"
+                          className="text-[11px] font-bold leading-tight text-center break-words max-w-full"
                           style={{
                             fontFamily: `"${preset.style.fontFamily}", "Noto Sans Bengali", "Baloo Da 2", sans-serif`,
                             color: preset.style.color || '#FFFFFF',
@@ -2221,37 +2268,41 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                                 : undefined,
                             padding:
                               preset.style.backgroundColor && preset.style.backgroundColor !== 'transparent'
-                                ? '2px 6px'
+                                ? '2px 5px'
                                 : undefined,
                             borderRadius: '4px',
                           }}
                         >
                           {stripKeywordMarkers(preset.style.text || '')}
                         </span>
-                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
+                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-lg bg-[#00E5D1] text-[#090B0E] flex items-center justify-center transition-opacity">
                           <Plus className="w-3 h-3 stroke-[2.5]" />
                         </span>
                       </div>
-                      <div className="p-2">
-                        <p className="text-xs font-medium text-zinc-200 truncate">{preset.label}</p>
-                        <p className="text-xs text-zinc-400 truncate">{preset.subtitle}</p>
+                      <div className="p-2 w-full">
+                        <p className="text-[11.5px] font-medium text-white leading-tight break-words">
+                          {preset.label}
+                        </p>
+                        <p className="text-[10.5px] text-zinc-400 leading-tight break-words mt-0.5">
+                          {preset.subtitle}
+                        </p>
                       </div>
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="space-y-3.5">
-                  <div className="p-3 rounded-lg bg-zinc-800/80 border border-zinc-800 space-y-2.5">
+                  <div className="p-3 rounded-lg bg-[#22252B]/80 border border-[#2E3138] space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-zinc-200 flex items-center gap-1.5">
-                        <Captions className="w-3.5 h-3.5 text-blue-400" />
+                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        <Captions className="w-3.5 h-3.5 text-[#00E5D1]" />
                         <span>AI Auto Captions</span>
                       </span>
                       <select
                         aria-label="Caption spoken language"
                         value={captionLang}
                         onChange={(e) => setCaptionLang(e.target.value as 'auto' | 'en' | 'bn')}
-                        className="h-6 rounded bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+                        className="h-6 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none cursor-pointer"
                       >
                         <option value="auto">Auto Lang</option>
                         <option value="en">English</option>
@@ -2264,7 +2315,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         aria-label="Source clip for AI captions"
                         value={effectiveCaptionClipId}
                         onChange={(e) => setCaptionClipId(e.target.value)}
-                        className="w-full h-8 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+                        className="w-full h-8 rounded-lg bg-[#0F1114] border border-[#2E3138] px-2 text-xs text-white outline-none cursor-pointer"
                       >
                         {speechCandidateClips.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -2287,7 +2338,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         aria-label="Toggle word highlight captions"
                         onClick={() => setWordHighlightSubs((v) => !v)}
                         className={`w-9 h-5 rounded-full p-0.5 transition-colors cursor-pointer flex items-center ${
-                          wordHighlightSubs ? 'bg-blue-600 justify-end' : 'bg-zinc-950 border border-zinc-700 justify-start'
+                          wordHighlightSubs ? 'bg-[#00E5D1] justify-end' : 'bg-[#0F1114] border border-[#2E3138] justify-start'
                         }`}
                       >
                         <span className="w-3.5 h-3.5 rounded-full bg-white block" />
@@ -2319,7 +2370,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           setCaptionBusy(false);
                         }
                       }}
-                      className="w-full h-8 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full h-8 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-40 text-[#090B0E] font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       {captionBusy ? (
                         <>
@@ -2360,22 +2411,22 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                     <button
                       type="button"
                       onClick={() => srtInputRef.current?.click()}
-                      className="h-8 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5 text-blue-400" />
+                      <Upload className="w-3.5 h-3.5 text-[#00E5D1]" />
                       <span>Import SRT</span>
                     </button>
                     <button
                       type="button"
                       disabled={!hasTextClips}
                       onClick={onExportSrt}
-                      className="h-8 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 disabled:opacity-40 text-xs font-medium text-zinc-200 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] disabled:opacity-40 text-xs font-medium text-white cursor-pointer"
                     >
                       Export .SRT
                     </button>
                   </div>
 
-                  <div className="space-y-2 pt-3 border-t border-zinc-800">
+                  <div className="space-y-2 pt-3 border-t border-[#2E3138]">
                     <div className="flex items-center justify-between">
                       <label htmlFor="subtitle-script-input" className="text-xs font-medium text-zinc-400">
                         Script to Timed Captions
@@ -2384,7 +2435,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         aria-label="Seconds per subtitle cue"
                         value={subCueSec}
                         onChange={(e) => setSubCueSec(Number(e.target.value))}
-                        className="h-6 rounded bg-zinc-950 border border-zinc-800 px-2 text-xs tabular-nums text-zinc-200 outline-none"
+                        className="h-6 rounded-lg bg-[#22252B] border border-[#2E3138] px-2 text-xs font-mono-num tabular-nums text-white outline-none"
                       >
                         <option value={1.5}>1.5s / line</option>
                         <option value={2}>2.0s / line</option>
@@ -2397,13 +2448,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       value={subScript}
                       onChange={(e) => setSubScript(e.target.value)}
                       placeholder="Enter subtitle lines (one cue per line)..."
-                      className="w-full rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 p-2.5 text-xs text-zinc-100 outline-none resize-none"
+                      className="w-full rounded-lg bg-[#22252B] border border-[#2E3138] focus:border-[#00E5D1] p-2.5 text-xs text-white outline-none resize-none"
                     />
                     <button
                       type="button"
                       disabled={!subScript.trim()}
                       onClick={() => onGenerateSubtitles(subScript, subCueSec, wordHighlightSubs)}
-                      className="w-full h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-zinc-200 font-medium text-xs cursor-pointer"
+                      className="w-full h-8 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] disabled:opacity-40 border border-[#2E3138] text-white font-medium text-xs cursor-pointer"
                     >
                       Generate Timed Subtitles
                     </button>
@@ -2416,9 +2467,9 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           {activeTab === 'stickers' && (
             <div key="stickers-panel" className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-200">Stickers & Callouts</h2>
+                <h2 className="text-xs font-semibold text-white">Stickers & Callouts</h2>
                 <div className="flex items-center gap-1">
-                  {['#3B82F6', '#F59E0B', '#EF4444', '#10B981', '#FFFFFF'].map((c) => (
+                  {['#00E5D1', '#F59E0B', '#EF4444', '#10B981', '#FFFFFF'].map((c) => (
                     <button
                       key={c}
                       type="button"
@@ -2450,16 +2501,16 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                         e.dataTransfer.setData('application/x-touchcut-sticker', JSON.stringify(cfg));
                       }}
                       onClick={() => onAddSticker?.(cfg)}
-                      className="tc-card-smooth group text-left rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 overflow-hidden cursor-pointer"
+                      className="tc-card-smooth group text-left rounded-lg bg-[#22252B]/80 border border-[#2E3138] hover:border-[#00E5D1] overflow-hidden cursor-pointer"
                     >
-                      <div className="h-14 bg-zinc-950 flex items-center justify-center relative">
+                      <div className="h-14 bg-[#0F1114] flex items-center justify-center relative">
                         <StickerSvgPreview kind={st.kind} color={stickerColor} />
-                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
+                        <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-lg bg-[#00E5D1] text-[#090B0E] flex items-center justify-center transition-opacity">
                           <Plus className="w-3 h-3 stroke-[2.5]" />
                         </span>
                       </div>
                       <div className="px-2 py-1.5">
-                        <p className="text-xs font-medium text-zinc-200 truncate">{st.label}</p>
+                        <p className="text-xs font-medium text-white truncate">{st.label}</p>
                       </div>
                     </button>
                   );
@@ -2475,7 +2526,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll"
             >
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-200">Color Filters</h2>
+                <h2 className="text-xs font-semibold text-white">Color Filters</h2>
                 <span className="text-xs text-zinc-400">Hover to preview</span>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -2495,8 +2546,8 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       }}
                       className={`tc-card-smooth group rounded-lg overflow-hidden text-left cursor-pointer border ${
                         selected
-                          ? 'bg-zinc-800 border-blue-500 text-zinc-100'
-                          : 'bg-zinc-800/80 border-zinc-800 hover:border-blue-500/60 text-zinc-400'
+                          ? 'bg-[#22252B] border-[#00E5D1] text-white'
+                          : 'bg-[#22252B]/80 border-[#2E3138] hover:border-[#00E5D1]/70 text-zinc-400'
                       }`}
                     >
                       <div
@@ -2506,7 +2557,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           filter: f.css === 'none' ? undefined : f.css,
                         }}
                       />
-                      <p className="px-2 py-1.5 text-xs font-medium truncate text-zinc-200">{f.label}</p>
+                      <p className="px-2 py-1.5 text-xs font-medium truncate text-white">{f.label}</p>
                     </button>
                   );
                 })}
@@ -2517,9 +2568,9 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           {activeTab === 'adjustment' && (
             <div key="adjustment-panel" className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-4 tc-scroll">
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-zinc-200">Color Adjustment</h2>
-                  <p className="text-xs text-zinc-400 truncate max-w-[190px]">
+                <div className="min-w-0">
+                  <h2 className="text-xs font-semibold text-white">Color Adjustment</h2>
+                  <p className="text-xs text-zinc-400 leading-snug break-words">
                     {targetVisualClip ? targetVisualClip.name : 'Add a video clip first'}
                   </p>
                 </div>
@@ -2527,7 +2578,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   <button
                     type="button"
                     onClick={onResetAdjustments}
-                    className="h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-300 hover:text-zinc-100 cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs text-zinc-200 hover:text-white cursor-pointer"
                   >
                     Reset
                   </button>
@@ -2543,11 +2594,11 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       type="button"
                       disabled={!targetVisualClip}
                       onClick={() => onUpdateAdjustments?.(preset.patch, preset.label)}
-                      className="group rounded-lg overflow-hidden bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 disabled:opacity-40 text-left cursor-pointer"
+                      className="group rounded-lg overflow-hidden bg-[#22252B]/80 border border-[#2E3138] hover:border-[#00E5D1] disabled:opacity-40 text-left cursor-pointer"
                     >
                       <div className="h-9 w-full" style={{ background: preset.swatch }} />
                       <div className="p-2">
-                        <p className="text-xs font-medium text-zinc-200 truncate">{preset.label}</p>
+                        <p className="text-xs font-medium text-white truncate">{preset.label}</p>
                         <p className="text-xs text-zinc-400 truncate">{preset.desc}</p>
                       </div>
                     </button>
@@ -2556,7 +2607,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               </div>
 
               {targetVisualClip && (
-                <div className="space-y-3 pt-3 border-t border-zinc-800">
+                <div className="space-y-3 pt-3 border-t border-[#2E3138]">
                   <SliderNumberInput
                     label="Brightness"
                     value={targetVisualClip.adjustments.brightness}
@@ -2624,7 +2675,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
               className="tc-panel-enter flex-1 overflow-y-auto p-3.5 space-y-3 tc-scroll"
             >
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-200">Video Effects</h2>
+                <h2 className="text-xs font-semibold text-white">Video Effects</h2>
                 <span className="text-xs text-zinc-400">Hover to preview</span>
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -2647,19 +2698,19 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       onPreviewEffect?.(null);
                       onAddEffect(fx.id, fx.label);
                     }}
-                    className="tc-card-smooth group text-left rounded-lg bg-zinc-800/80 border border-zinc-800 hover:border-blue-500/60 overflow-hidden cursor-pointer"
+                    className="tc-card-smooth group text-left rounded-lg bg-[#22252B]/80 border border-[#2E3138] hover:border-[#00E5D1] overflow-hidden cursor-pointer"
                   >
                     <div
                       className="h-12 w-full relative flex items-center justify-center overflow-hidden"
                       style={{ background: fx.previewBg }}
                     >
                       <Sparkles className="w-4 h-4 text-white/80 group-hover:scale-110 transition-transform duration-200" />
-                      <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center transition-opacity">
+                      <span className="opacity-0 group-hover:opacity-100 absolute right-1.5 bottom-1.5 w-5 h-5 rounded-lg bg-[#00E5D1] text-[#090B0E] flex items-center justify-center transition-opacity">
                         <Plus className="w-3 h-3 stroke-[2.5]" />
                       </span>
                     </div>
                     <div className="p-2">
-                      <p className="text-xs font-medium text-zinc-200 truncate">{fx.label}</p>
+                      <p className="text-xs font-medium text-white truncate">{fx.label}</p>
                       <p className="text-xs text-zinc-400 truncate">{fx.desc}</p>
                     </div>
                   </button>
@@ -2676,19 +2727,19 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
             >
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-zinc-200">Transitions</h2>
+                  <h2 className="text-xs font-semibold text-white">Transitions</h2>
                   <p className="text-xs text-zinc-400">Hover card to preview on stage</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onApplyTransition(activeVisualTransition || 'cross-dissolve', transitionDur, true)}
-                  className="tc-smooth-btn h-7 px-2.5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 hover:border-blue-500/60 text-xs font-medium text-blue-400 cursor-pointer whitespace-nowrap"
+                  className="tc-smooth-btn h-7 px-2.5 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] hover:border-[#00E5D1] text-xs font-medium text-[#00E5D1] cursor-pointer whitespace-nowrap"
                 >
                   Apply to All
                 </button>
               </div>
 
-              <div className="pb-2.5 border-b border-zinc-800">
+              <div className="pb-2.5 border-b border-[#2E3138]">
                 <SliderNumberInput
                   label="Duration"
                   value={transitionDur}
@@ -2718,18 +2769,18 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       }}
                       className={`tc-card-smooth group text-left rounded-lg overflow-hidden cursor-pointer border ${
                         selected
-                          ? 'bg-zinc-800 border-blue-500 ring-1 ring-blue-500/40'
-                          : 'bg-zinc-800/80 border-zinc-800 hover:border-blue-500/60'
+                          ? 'bg-[#22252B] border-[#00E5D1] ring-1 ring-[#00E5D1]/40'
+                          : 'bg-[#22252B]/80 border-[#2E3138] hover:border-[#00E5D1]/70'
                       }`}
                     >
                       <TransitionCardVisual id={tr.id} selected={selected} />
                       <div className="p-2 flex items-center justify-between gap-1">
                         <div className="min-w-0">
-                          <p className="text-xs font-medium text-zinc-200 truncate">{tr.label}</p>
+                          <p className="text-xs font-medium text-white truncate">{tr.label}</p>
                           <p className="text-xs text-zinc-400 truncate">{tr.desc}</p>
                         </div>
                         {selected && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#00E5D1] shrink-0" />
                         )}
                       </div>
                     </button>
@@ -2786,11 +2837,11 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="tc-pop-enter w-full max-w-md rounded-xl bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden"
+              className="tc-pop-enter w-full max-w-md rounded-lg bg-[#17191D] border border-[#2E3138] shadow-2xl overflow-hidden"
             >
-              <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2">
+              <div className="px-4 py-3 border-b border-[#2E3138] flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h2 id="srt-import-dialog-title" className="text-sm font-semibold text-zinc-100">
+                  <h2 id="srt-import-dialog-title" className="text-sm font-semibold text-white">
                     Import Subtitles (.SRT)
                   </h2>
                   <p className="text-xs text-zinc-400 truncate">{pendingSrt.fileName}</p>
@@ -2799,7 +2850,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                   type="button"
                   onClick={() => setPendingSrt(null)}
                   aria-label="Close SRT import dialog"
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#22252B] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2807,8 +2858,8 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
 
               <div className="p-4 space-y-4">
                 {/* Dynamic Cue Count & Bounds Summary */}
-                <div className="px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-mono-num text-blue-300">
+                <div className="px-3 py-2 rounded-lg bg-[#0F1114] border border-[#2E3138] flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono-num text-[#00E5D1]">
                     {pendingSrtAnalysis?.validCount ?? 0} cue
                     {(pendingSrtAnalysis?.validCount ?? 0) === 1 ? '' : 's'} ready
                   </span>
@@ -2822,10 +2873,10 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 {/* Time Offset Control (supports negative & positive shifts) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <label htmlFor="srt-offset-input" className="font-medium text-zinc-200">
+                    <label htmlFor="srt-offset-input" className="font-medium text-white">
                       Time Offset (seconds)
                     </label>
-                    <span className="font-mono-num text-blue-300">
+                    <span className="font-mono-num text-[#00E5D1]">
                       {srtOptions.offsetSec >= 0
                         ? `+${srtOptions.offsetSec.toFixed(2)}s`
                         : `${srtOptions.offsetSec.toFixed(2)}s`}
@@ -2840,7 +2891,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           offsetSec: Number((o.offsetSec - 0.5).toFixed(2)),
                         }))
                       }
-                      className="h-8 px-2.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg bg-[#22252B] border border-[#2E3138] text-xs font-mono-num text-zinc-200 hover:bg-[#2A2E36] cursor-pointer"
                     >
                       -0.5s
                     </button>
@@ -2857,7 +2908,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           offsetSec: Number.isFinite(val) ? val : 0,
                         }));
                       }}
-                      className="flex-1 h-8 rounded-md bg-zinc-950 border border-zinc-800 px-2.5 text-xs font-mono-num text-zinc-100 outline-none focus:border-blue-500"
+                      className="flex-1 h-8 rounded-lg bg-[#22252B] border border-[#2E3138] px-2.5 text-xs font-mono-num text-white outline-none focus:border-[#00E5D1]"
                     />
                     <button
                       type="button"
@@ -2867,7 +2918,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           offsetSec: Number((o.offsetSec + 0.5).toFixed(2)),
                         }))
                       }
-                      className="h-8 px-2.5 rounded-md bg-zinc-950 border border-zinc-800 text-xs font-mono-num text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg bg-[#22252B] border border-[#2E3138] text-xs font-mono-num text-zinc-200 hover:bg-[#2A2E36] cursor-pointer"
                     >
                       +0.5s
                     </button>
@@ -2878,7 +2929,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 </div>
 
                 {/* Import Options */}
-                <div className="space-y-2.5 pt-2 border-t border-zinc-800">
+                <div className="space-y-2.5 pt-2 border-t border-[#2E3138]">
                   <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer">
                     <input
                       type="checkbox"
@@ -2886,7 +2937,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       onChange={(e) =>
                         setSrtOptions((o) => ({ ...o, createCaptions: e.target.checked }))
                       }
-                      className="rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+                      className="rounded border-[#2E3138] bg-[#0F1114] accent-[#00E5D1]"
                     />
                     <span>Create caption clips on captions track</span>
                   </label>
@@ -2898,7 +2949,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       onChange={(e) =>
                         setSrtOptions((o) => ({ ...o, addMarkers: e.target.checked }))
                       }
-                      className="rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+                      className="rounded border-[#2E3138] bg-[#0F1114] accent-[#00E5D1]"
                     />
                     <span>Add a timeline marker at every cue start time</span>
                   </label>
@@ -2913,7 +2964,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                           splitMainVideoClips: e.target.checked,
                         }))
                       }
-                      className="mt-0.5 rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+                      className="mt-0.5 rounded border-[#2E3138] bg-[#0F1114] accent-[#00E5D1]"
                     />
                     <span>
                       <span className="block">Split main-track video/image clips at cue boundaries</span>
@@ -2925,13 +2976,13 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                 </div>
               </div>
 
-              <div className="px-4 py-3 bg-zinc-950/70 border-t border-zinc-800 flex items-center justify-between gap-3">
+              <div className="px-4 py-3 bg-[#0F1114] border-t border-[#2E3138] flex items-center justify-between gap-3">
                 <span className="text-[11px] text-zinc-400">Single Ctrl+Z undoes everything</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setPendingSrt(null)}
-                    className="h-8 px-3 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-200 cursor-pointer"
+                    className="h-8 px-3 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] text-xs font-medium text-zinc-200 cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -2948,7 +2999,7 @@ export const ResourceSidebar: React.FC<ResourceSidebarProps> = React.memo(({
                       onImportSubtitles(pendingSrt.rawText, srtOptions);
                       setPendingSrt(null);
                     }}
-                    className="h-8 px-4 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
+                    className="h-8 px-4 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] disabled:opacity-40 text-xs font-semibold text-[#090B0E] cursor-pointer"
                   >
                     Import Subtitles
                   </button>

@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ChevronLeft,
   ChevronRight,
-  Monitor,
-  Palette,
   RotateCcw,
   Trash2,
-  Type,
-  Volume2,
 } from 'lucide-react';
 import type {
   AnnotationKind,
@@ -147,44 +144,7 @@ const EFFECT_ITEMS: Array<{ id: EffectPresetId; label: string }> = [
   { id: 'shake', label: 'Camera Shake' },
 ];
 
-const STICKER_SWATCHES = ['#3B82F6', '#F59E0B', '#EF4444', '#FFFFFF', '#A78BFA', '#22C55E'];
-
-const InspBasicIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
-    <rect x="4" y="5.5" width="16" height="13" rx="2.2" />
-    <path d="M8 5.5v13M16 5.5v13M4 9.5h4M4 14.5h4M16 9.5h4M16 14.5h4" />
-  </svg>
-);
-
-const InspMaskHatchIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
-    <rect x="4.5" y="4.5" width="15" height="15" rx="3" />
-    <path d="m5.5 11.5 6-6M5.5 17l11.5-11.5M9.5 19l9.5-9.5M15.5 19l3.5-3.5" />
-  </svg>
-);
-
-const InspSparkleToolsIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
-    <path d="m11 4.5 1.8 4.7 4.7 1.8-4.7 1.8L11 17.5l-1.8-4.7-4.7-1.8 4.7-1.8L11 4.5Z" />
-    <path d="M18.5 4.5v3.4M16.8 6.2h3.4" />
-  </svg>
-);
-
-const InspMotionRingsIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
-    <circle cx="14.5" cy="9.5" r="4.5" />
-    <path d="M13 15.2a4.5 4.5 0 0 1-5.8-5.8" opacity="0.7" />
-    <path d="M10.5 17.7a4.5 4.5 0 0 1-5.8-5.8" opacity="0.4" />
-  </svg>
-);
-
-const InspSpeedDialIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
-    <circle cx="12" cy="12" r="7.5" />
-    <circle cx="12" cy="12" r="2" />
-    <path d="m13.5 10.5 3.6-3.6" />
-  </svg>
-);
+const STICKER_SWATCHES = ['#00E5D1', '#3B82F6', '#F59E0B', '#EF4444', '#FFFFFF', '#A78BFA', '#22C55E'];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   project,
@@ -193,7 +153,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   selectedMedia,
   mediaAssets = [],
   selectedAnnotationId,
-  panelWidth = 296,
+  panelWidth = 304,
   collapsed = false,
   onToggleCollapse,
   onExpandDrawer,
@@ -211,9 +171,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   compactMobile = false,
 }) => {
   const [activeTab, setActiveTab] = useState<InspectorTabId>('basic');
+  const [videoSubTab, setVideoSubTab] = useState<'basic' | 'mask'>('basic');
   const [kfEasing, setKfEasing] = useState<KeyframeEasing>('ease-in-out');
 
   useEffect(() => {
+    setVideoSubTab('basic');
     if (!selectedClip) {
       setActiveTab('basic');
       return;
@@ -260,7 +222,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
         title={active ? `Remove ${label} keyframe` : `Add ${label} keyframe at ${clipLocalTime.toFixed(2)}s`}
         aria-label={`Toggle ${label} keyframe`}
         className={`text-[11px] leading-none px-1 py-0.5 rounded cursor-pointer ${
-          active ? 'text-amber-400 bg-amber-400/15' : 'text-zinc-400 hover:text-zinc-100'
+          active ? 'text-[#00E5D1] bg-[#00E5D1]/15' : 'text-zinc-400 hover:text-white'
         }`}
       >
         {active ? '◆' : '◇'}
@@ -380,28 +342,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
   const isVisualClip =
     Boolean(selectedClip && (selectedClip.trackType === 'main' || selectedClip.trackType === 'overlay'));
 
-  const availableTabs: Array<{ id: InspectorTabId; label: string; icon: React.ReactNode }> = !selectedClip
-    ? [{ id: 'basic', label: 'Canvas', icon: <Monitor className="w-[18px] h-[18px] stroke-[1.65]" /> }]
+  const availableTabs: Array<{ id: InspectorTabId; label: string }> = !selectedClip
+    ? [{ id: 'basic', label: 'Details' }]
     : isVisualClip
       ? [
-          { id: 'basic', label: 'Basic', icon: <InspBasicIcon /> },
-          { id: 'animation', label: 'Fade', icon: <InspMotionRingsIcon /> },
-          { id: 'adjust', label: 'Colors', icon: <Palette className="w-[18px] h-[18px] stroke-[1.65]" /> },
-          { id: 'speed', label: 'Speed', icon: <InspSpeedDialIcon /> },
-          { id: 'mask', label: 'Mask', icon: <InspMaskHatchIcon /> },
-          { id: 'audio', label: 'Audio', icon: <Volume2 className="w-[18px] h-[18px] stroke-[1.65]" /> },
+          { id: 'basic', label: 'Video' },
+          { id: 'audio', label: 'Audio' },
+          { id: 'speed', label: 'Speed' },
+          { id: 'animation', label: 'Animation' },
+          { id: 'adjust', label: 'Adjustment' },
         ]
       : selectedClip.trackType === 'text'
         ? [
-            { id: 'basic', label: 'Text', icon: <Type className="w-[18px] h-[18px] stroke-[1.65]" /> },
-            { id: 'animation', label: 'Anim', icon: <InspMotionRingsIcon /> },
+            { id: 'basic', label: 'Text' },
+            { id: 'animation', label: 'Animation' },
           ]
         : selectedClip.trackType === 'audio'
           ? [
-              { id: 'audio', label: 'Audio', icon: <Volume2 className="w-[18px] h-[18px] stroke-[1.65]" /> },
-              { id: 'speed', label: 'Speed', icon: <InspSpeedDialIcon /> },
+              { id: 'audio', label: 'Audio' },
+              { id: 'speed', label: 'Speed' },
             ]
-          : [{ id: 'basic', label: 'Effect', icon: <InspSparkleToolsIcon /> }];
+          : [{ id: 'basic', label: 'Effect' }];
 
   const resolvedTab: InspectorTabId = availableTabs.some((t) => t.id === activeTab)
     ? activeTab
@@ -413,257 +374,292 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
       : selectedClip.trackType.toUpperCase()
     : 'PROJECT';
 
-  const handleRailTabClick = (tabId: InspectorTabId) => {
-    if (collapsed) {
-      setActiveTab(tabId);
-      if (onExpandDrawer) onExpandDrawer();
-      else onToggleCollapse?.();
-    } else if (resolvedTab === tabId) {
-      onToggleCollapse?.();
-    } else {
-      setActiveTab(tabId);
-    }
-  };
-
   const drawerOpen = compactMobile || !collapsed;
+
+  if (!drawerOpen) {
+    return (
+      <aside
+        aria-label="Details inspector collapsed"
+        className="w-9 h-full shrink-0 bg-[#17191D] border-l border-[#2E3138] flex flex-col items-center py-2.5 gap-3 select-none"
+      >
+        <button
+          type="button"
+          onClick={() => (onExpandDrawer ? onExpandDrawer() : onToggleCollapse?.())}
+          title="Expand Details panel"
+          aria-label="Expand Details panel"
+          className="w-7 h-7 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-zinc-300 hover:text-[#00E5D1] flex items-center justify-center cursor-pointer transition-colors"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span
+          className="text-[11px] font-medium text-zinc-400 tracking-wide"
+          style={{ writingMode: 'vertical-rl' }}
+        >
+          Details
+        </span>
+      </aside>
+    );
+  }
 
   return (
     <aside
       aria-label="Details inspector"
-      className={`flex h-full min-h-0 shrink-0 select-none ${
-        compactMobile ? 'w-full flex-col bg-zinc-900' : 'flex-row bg-zinc-950 border-l border-zinc-800'
+      style={compactMobile ? undefined : { width: panelWidth }}
+      className={`flex flex-col h-full min-h-0 shrink-0 select-none bg-[#17191D] overflow-hidden ${
+        compactMobile ? 'w-full flex-1' : 'border-l border-[#2E3138]'
       }`}
     >
-      {/* Expandable Property Drawer */}
-      {drawerOpen && (
-        <div
-          style={compactMobile ? undefined : { width: panelWidth }}
-          className={`flex flex-col min-w-0 min-h-0 bg-zinc-900 overflow-hidden ${
-            compactMobile ? 'flex-1 w-full' : 'shrink-0 border-r border-zinc-800'
-          }`}
-        >
-          {/* Inspector Header */}
-          <div className="h-11 shrink-0 px-3 border-b border-zinc-800 flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-sm font-semibold text-zinc-200 truncate">
-                  {selectedClip ? selectedClip.name : project.name}
-                </span>
-                <span className="shrink-0 px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[10px] font-medium text-blue-400 leading-none">
-                  {trackBadgeLabel}
-                </span>
-              </div>
-              <p className="text-xs tabular-nums text-zinc-400 leading-tight mt-0.5">
-                {selectedClip
-                  ? `${selectedClip.duration.toFixed(2)}s · ${clipLocalTime.toFixed(2)}s`
-                  : `${project.aspectRatio} · ${project.fps} fps`}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {selectedClip && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleResetClip}
-                    title="Reset clip transforms & color"
-                    aria-label="Reset clip properties"
-                    className="h-7 px-2 rounded-md text-xs text-zinc-400 hover:text-blue-400 hover:bg-zinc-800 flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Reset</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteClip(selectedClip.id)}
-                    aria-label={`Delete ${selectedClip.name}`}
-                    title="Delete clip"
-                    className="w-7 h-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-              {!compactMobile && onToggleCollapse && (
-                <button
-                  type="button"
-                  onClick={onToggleCollapse}
-                  title="Collapse inspector"
-                  aria-label="Collapse inspector"
-                  className="w-7 h-7 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+      {/* CapCut Details Header */}
+      <div className="min-h-11 py-2 shrink-0 px-3 border-b border-[#2E3138] flex items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[13px] font-semibold text-white leading-snug break-words">
+              {selectedClip ? selectedClip.name : 'Details'}
+            </span>
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#22252B] border border-[#2E3138] text-[10px] font-medium text-[#00E5D1] leading-none">
+              {trackBadgeLabel}
+            </span>
           </div>
+          <p className="text-[11px] font-mono-num text-zinc-400 leading-tight mt-0.5 break-words">
+            {selectedClip
+              ? `${selectedClip.duration.toFixed(2)}s · ${clipLocalTime.toFixed(2)}s`
+              : `${project.name} · ${project.aspectRatio} · ${project.fps} fps`}
+          </p>
+        </div>
 
-          {/* Mobile Horizontal Tabs (Desktop uses the right icon rail) */}
-          {compactMobile && availableTabs.length > 1 && (
-            <div
-              role="tablist"
-              aria-label="Inspector sections"
-              className="h-9 shrink-0 px-3 border-b border-zinc-800 flex items-center gap-4 overflow-x-auto no-scrollbar"
+        <div className="flex items-center gap-1 shrink-0">
+          {selectedClip && (
+            <>
+              <button
+                type="button"
+                onClick={handleResetClip}
+                title="Reset clip transforms & color"
+                aria-label="Reset clip properties"
+                className="h-7 px-2 rounded-lg text-xs text-zinc-400 hover:text-[#00E5D1] hover:bg-[#22252B] flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteClip(selectedClip.id)}
+                aria-label={`Delete ${selectedClip.name}`}
+                title="Delete clip"
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+          {!compactMobile && onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Collapse Details panel"
+              aria-label="Collapse inspector"
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#22252B] cursor-pointer transition-colors"
             >
-              {availableTabs.map((tab) => {
-                const active = resolvedTab === tab.id;
-                return (
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* CapCut Horizontal Category Tabs */}
+      {availableTabs.length > 1 && (
+        <div
+          role="tablist"
+          aria-label="Inspector sections"
+          className="h-9 shrink-0 px-3 border-b border-[#2E3138] flex items-center gap-3.5 overflow-x-auto no-scrollbar bg-[#17191D]"
+        >
+          {availableTabs.map((tab) => {
+            const active = resolvedTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-full relative text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active ? 'text-[#00E5D1]' : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#00E5D1] rounded-full" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Scrollable Body */}
+      <div
+        key={resolvedTab + (selectedClip?.id || 'proj')}
+        className="tc-panel-enter flex-1 min-h-0 overflow-y-auto tc-scroll p-3 space-y-3.5"
+      >
+        {/* NO CLIP SELECTED -> Canvas & Project Settings */}
+        {!selectedClip && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-zinc-200 block">Aspect Ratio</span>
+              <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
+                {(['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]).map((ratio) => (
                   <button
-                    key={tab.id}
+                    key={ratio}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`h-full relative text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      active ? 'text-blue-400' : 'text-zinc-400 hover:text-zinc-200'
+                    onClick={() => onUpdateProject((p) => ({ ...p, aspectRatio: ratio }))}
+                    className={`tc-smooth-btn h-7 rounded-lg text-xs font-medium tabular-nums cursor-pointer ${
+                      project.aspectRatio === ratio
+                        ? 'bg-[#22252B] text-[#00E5D1] shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
-                    {tab.label}
-                    {active && (
-                      <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-blue-500 rounded-full" />
-                    )}
+                    {ratio}
                   </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Scrollable Body */}
-          <div
-            key={resolvedTab + (selectedClip?.id || 'proj')}
-            className="tc-panel-enter flex-1 min-h-0 overflow-y-auto tc-scroll p-3 space-y-3.5"
-          >
-            {/* NO CLIP SELECTED -> Canvas & Project Settings */}
-            {!selectedClip && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-zinc-200 block">Aspect Ratio</span>
-                  <div className="grid grid-cols-4 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
-                    {(['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]).map((ratio) => (
-                      <button
-                        key={ratio}
-                        type="button"
-                        onClick={() => onUpdateProject((p) => ({ ...p, aspectRatio: ratio }))}
-                        className={`tc-smooth-btn h-7 rounded text-xs font-medium tabular-nums cursor-pointer ${
-                          project.aspectRatio === ratio
-                            ? 'bg-zinc-800 text-blue-400 shadow-sm'
-                            : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {ratio}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-zinc-200 block">Resolution</span>
-                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
-                    {(['720p', '1080p', '4k'] as const).map((res) => (
-                      <button
-                        key={res}
-                        type="button"
-                        onClick={() => onUpdateProject((p) => ({ ...p, canvasResolution: res }))}
-                        className={`tc-smooth-btn h-7 rounded text-xs font-medium uppercase tabular-nums cursor-pointer ${
-                          (project.canvasResolution || '1080p') === res
-                            ? 'bg-zinc-800 text-blue-400 shadow-sm'
-                            : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {res}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="text-xs font-medium text-zinc-200 block">Frame Rate (FPS)</span>
-                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-zinc-950 border border-zinc-800">
-                    {([24, 30, 60] as const).map((fps) => (
-                      <button
-                        key={fps}
-                        type="button"
-                        onClick={() => onUpdateProject((p) => ({ ...p, fps }))}
-                        className={`tc-smooth-btn h-7 rounded text-xs font-medium tabular-nums cursor-pointer ${
-                          project.fps === fps
-                            ? 'bg-zinc-800 text-blue-400 shadow-sm'
-                            : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        {fps} fps
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2 pt-2 border-t border-zinc-800">
-                  <span className="text-xs font-medium text-zinc-200 block">Background Color</span>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    {['#09090B', '#050608', '#111827', '#1E1B24', '#0B1E1D', '#FFFFFF'].map((bg) => (
-                      <button
-                        key={bg}
-                        type="button"
-                        aria-label={`Set background ${bg}`}
-                        onClick={() => onUpdateProject((p) => ({ ...p, backgroundColor: bg }))}
-                        className={`w-6 h-6 rounded-md transition-transform cursor-pointer ${
-                          project.backgroundColor === bg
-                            ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-zinc-900 scale-105'
-                            : 'ring-1 ring-zinc-700 hover:scale-105'
-                        }`}
-                        style={{ backgroundColor: bg }}
-                      />
-                    ))}
-                    <label
-                      title="Custom background color"
-                      className="w-6 h-6 rounded-md border border-zinc-700 bg-zinc-800 flex items-center justify-center text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer overflow-hidden relative"
-                    >
-                      +
-                      <input
-                        type="color"
-                        aria-label="Custom canvas background color"
-                        value={project.backgroundColor}
-                        onChange={(e) =>
-                          onUpdateProject((p) => ({ ...p, backgroundColor: e.target.value }))
-                        }
-                        className="absolute inset-0 opacity-0 cursor-pointer"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <SliderNumberInput
-                  label="Canvas Backdrop Blur"
-                  ariaLabel="Canvas backdrop blur"
-                  value={project.canvasBlur ?? 0}
-                  min={0}
-                  max={40}
-                  step={1}
-                  defaultValue={0}
-                  unit="px"
-                  onChange={(val) => onUpdateProject((p) => ({ ...p, canvasBlur: val }))}
-                />
-
-                {project.beatMarkers.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateProject((p) => ({ ...p, beatMarkers: [] }))}
-                    className="w-full h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200 cursor-pointer"
-                  >
-                    Clear {project.beatMarkers.length} Beat Markers
-                  </button>
-                )}
-
-                <p className="text-xs text-zinc-400 leading-relaxed pt-2 border-t border-zinc-800">
-                  Select any clip on the timeline or stage to adjust transforms, colors, speed, fades, or audio.
-                </p>
+                ))}
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-zinc-200 block">Resolution</span>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
+                {(['720p', '1080p', '4k'] as const).map((res) => (
+                  <button
+                    key={res}
+                    type="button"
+                    onClick={() => onUpdateProject((p) => ({ ...p, canvasResolution: res }))}
+                    className={`tc-smooth-btn h-7 rounded-lg text-xs font-medium uppercase tabular-nums cursor-pointer ${
+                      (project.canvasResolution || '1080p') === res
+                        ? 'bg-[#22252B] text-[#00E5D1] shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {res}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-zinc-200 block">Frame Rate (FPS)</span>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
+                {([24, 30, 60] as const).map((fps) => (
+                  <button
+                    key={fps}
+                    type="button"
+                    onClick={() => onUpdateProject((p) => ({ ...p, fps }))}
+                    className={`tc-smooth-btn h-7 rounded-lg text-xs font-medium tabular-nums cursor-pointer ${
+                      project.fps === fps
+                        ? 'bg-[#22252B] text-[#00E5D1] shadow-sm'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {fps} fps
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[#2E3138]">
+              <span className="text-xs font-medium text-zinc-200 block">Background Color</span>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {['#09090B', '#050608', '#111827', '#1E1B24', '#0B1E1D', '#FFFFFF'].map((bg) => (
+                  <button
+                    key={bg}
+                    type="button"
+                    aria-label={`Set background ${bg}`}
+                    onClick={() => onUpdateProject((p) => ({ ...p, backgroundColor: bg }))}
+                    className={`w-6 h-6 rounded-lg transition-transform cursor-pointer ${
+                      project.backgroundColor === bg
+                        ? 'ring-2 ring-[#00E5D1] ring-offset-2 ring-offset-[#17191D] scale-105'
+                        : 'ring-1 ring-[#2E3138] hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: bg }}
+                  />
+                ))}
+                <label
+                  title="Custom background color"
+                  className="w-6 h-6 rounded-lg border border-[#2E3138] bg-[#22252B] flex items-center justify-center text-xs text-zinc-400 hover:text-white cursor-pointer overflow-hidden relative"
+                >
+                  +
+                  <input
+                    type="color"
+                    aria-label="Custom canvas background color"
+                    value={project.backgroundColor}
+                    onChange={(e) =>
+                      onUpdateProject((p) => ({ ...p, backgroundColor: e.target.value }))
+                    }
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <SliderNumberInput
+              label="Canvas Backdrop Blur"
+              ariaLabel="Canvas backdrop blur"
+              value={project.canvasBlur ?? 0}
+              min={0}
+              max={40}
+              step={1}
+              defaultValue={0}
+              unit="px"
+              onChange={(val) => onUpdateProject((p) => ({ ...p, canvasBlur: val }))}
+            />
+
+            {project.beatMarkers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onUpdateProject((p) => ({ ...p, beatMarkers: [] }))}
+                className="w-full h-8 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs text-zinc-200 cursor-pointer transition-colors"
+              >
+                Clear {project.beatMarkers.length} Beat Markers
+              </button>
             )}
 
-            {/* VISUAL CLIP: BASIC TAB */}
-            {isVisualClip && selectedClip && evaluatedTransform && resolvedTab === 'basic' && (
-              <div className="space-y-3.5">
+            <p className="text-xs text-zinc-400 leading-relaxed pt-2 border-t border-[#2E3138]">
+              Select any clip on the timeline or stage to adjust transforms, colors, speed, fades, or audio.
+            </p>
+          </div>
+        )}
+
+        {/* VISUAL CLIP: VIDEO TAB (Basic | Cutout & Mask sub-tabs) */}
+        {isVisualClip && selectedClip && evaluatedTransform && resolvedTab === 'basic' && (
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#0F1114] border border-[#2E3138]">
+              <button
+                type="button"
+                onClick={() => setVideoSubTab('basic')}
+                className={`h-7 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  videoSubTab === 'basic'
+                    ? 'bg-[#22252B] text-[#00E5D1]'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Basic
+              </button>
+              <button
+                type="button"
+                onClick={() => setVideoSubTab('mask')}
+                className={`h-7 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  videoSubTab === 'mask'
+                    ? 'bg-[#22252B] text-[#00E5D1]'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Mask & Cutout
+              </button>
+            </div>
+
+            {videoSubTab === 'mask' ? (
+              <VideoBlendMaskChromaControls clip={selectedClip} onUpdateClip={onUpdateClip} />
+            ) : (
+              <>
                 {selectedClip.sticker && (
-                  <div className="rounded-lg bg-zinc-800/70 border border-zinc-800 p-2.5 space-y-2.5">
+                  <div className="rounded-lg bg-[#22252B]/70 border border-[#2E3138] p-2.5 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-zinc-200">Sticker Style</span>
                       <span className="text-xs text-zinc-400 capitalize">
@@ -684,8 +680,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                           aria-label={`Set sticker color ${sw}`}
                           className={`w-5 h-5 rounded-full cursor-pointer ${
                             selectedClip.sticker?.primaryColor === sw
-                              ? 'ring-2 ring-white ring-offset-2 ring-offset-zinc-900'
-                              : 'ring-1 ring-zinc-700'
+                              ? 'ring-2 ring-[#00E5D1] ring-offset-2 ring-offset-[#17191D]'
+                              : 'ring-1 ring-[#2E3138]'
                           }`}
                           style={{ backgroundColor: sw }}
                         />
@@ -703,14 +699,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                           }))
                         }
                         placeholder="Sticker label..."
-                        className="w-full h-7 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 px-2 text-xs text-zinc-100 outline-none"
+                        className="w-full h-7 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2 text-xs text-zinc-100 outline-none"
                       />
                     )}
                   </div>
                 )}
 
                 {/* Easing & Keyframe bar */}
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#2E3138]">
                   <span className="text-xs text-zinc-400">
                     Keyframes {totalKeyframes > 0 ? `(${totalKeyframes})` : ''}
                   </span>
@@ -719,10 +715,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                       aria-label="Keyframe easing curve"
                       value={kfEasing}
                       onChange={(e) => setKfEasing(e.target.value as KeyframeEasing)}
-                      className="h-7 rounded-md bg-zinc-950 border border-zinc-800 px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+                      className="h-7 rounded-lg bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] px-2 text-xs text-zinc-200 outline-none cursor-pointer"
                     >
                       {EASINGS.map((es) => (
-                        <option key={es.id} value={es.id} className="bg-zinc-900">
+                        <option key={es.id} value={es.id} className="bg-[#17191D]">
                           {es.label}
                         </option>
                       ))}
@@ -873,13 +869,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                   )}
 
                 <StoryNoteControl clip={selectedClip} onUpdateClip={onUpdateClip} />
-              </div>
+              </>
             )}
-
-            {/* VISUAL CLIP: MASK / BLEND / CHROMA KEY */}
-            {isVisualClip && selectedClip && resolvedTab === 'mask' && (
-              <VideoBlendMaskChromaControls clip={selectedClip} onUpdateClip={onUpdateClip} />
-            )}
+          </div>
+        )}
 
             {/* VISUAL CLIP: AUDIO */}
             {isVisualClip && selectedClip && resolvedTab === 'audio' && (
@@ -932,10 +925,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                                 : c.customTransition,
                           }))
                         }
-                        className={`h-8 px-2.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                        className={`h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                           selectedClip.transitionIn === tr.id
-                            ? 'bg-blue-500/15 border-blue-500/70 text-blue-400'
-                            : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                            ? 'bg-[#00E5D1]/15 border-[#00E5D1]/60 text-[#00E5D1]'
+                            : 'bg-[#22252B] border-[#2E3138] text-zinc-200 hover:bg-[#2A2E36]'
                         }`}
                       >
                         {tr.label}
@@ -968,7 +961,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                       customTransition: { ...(c.customTransition || createDefaultCustomTransition()), ...patch },
                     }));
                   return (
-                    <div className="space-y-2.5 pt-3 border-t border-zinc-800">
+                    <div className="space-y-2.5 pt-3 border-t border-[#2E3138]">
                       <span className="text-xs font-medium text-zinc-200 block">
                         Custom Transition Builder
                       </span>
@@ -1047,10 +1040,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                         filter: e.target.value as FilterPresetId,
                       }))
                     }
-                    className="h-7 bg-zinc-950 border border-zinc-800 rounded-md px-2 text-xs text-zinc-200 outline-none cursor-pointer"
+                    className="h-7 bg-[#0F1114] border border-[#2E3138] focus:border-[#00E5D1] rounded-lg px-2 text-xs text-zinc-200 outline-none cursor-pointer"
                   >
                     {FILTER_PRESETS.map((f) => (
-                      <option key={f.id} value={f.id} className="bg-zinc-900">
+                      <option key={f.id} value={f.id} className="bg-[#17191D]">
                         {f.label}
                       </option>
                     ))}
@@ -1096,7 +1089,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                       adjustments: createDefaultAdjustments(),
                     }))
                   }
-                  className="w-full h-8 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-zinc-200 cursor-pointer"
+                  className="w-full h-8 rounded-lg bg-[#22252B] hover:bg-[#2A2E36] border border-[#2E3138] text-xs text-zinc-200 cursor-pointer transition-colors"
                 >
                   Reset Color Grading
                 </button>
@@ -1178,10 +1171,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                       key={a.id}
                       type="button"
                       onClick={() => updateText({ animation: a.id })}
-                      className={`h-8 px-2.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                      className={`h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                         selectedClip.textStyle?.animation === a.id
-                          ? 'bg-blue-500/15 border-blue-500/70 text-blue-400'
-                          : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                          ? 'bg-[#00E5D1]/15 border-[#00E5D1]/60 text-[#00E5D1]'
+                          : 'bg-[#22252B] border-[#2E3138] text-zinc-200 hover:bg-[#2A2E36]'
                       }`}
                     >
                       {a.label}
@@ -1231,10 +1224,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                             name: fx.label,
                           }))
                         }
-                        className={`w-full h-8 px-3 rounded-md border text-left text-xs font-medium transition-colors cursor-pointer ${
+                        className={`w-full h-8 px-3 rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer ${
                           selectedClip.effectPreset === fx.id
-                            ? 'bg-blue-500/15 border-blue-500/70 text-blue-400'
-                            : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                            ? 'bg-[#00E5D1]/15 border-[#00E5D1]/60 text-[#00E5D1]'
+                            : 'bg-[#22252B] border-[#2E3138] text-zinc-200 hover:bg-[#2A2E36]'
                         }`}
                       >
                         {fx.label}
@@ -1243,7 +1236,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                   </div>
                 </div>
 
-                <div className="pt-2.5 border-t border-zinc-800">
+                <div className="pt-2.5 border-t border-[#2E3138]">
                   <SliderNumberInput
                     label="Intensity"
                     ariaLabel="Effect intensity"
@@ -1260,41 +1253,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(({
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Right Properties Icon Rail (Matches Left Tool Rail geometry without floating inner box void) */}
-      {!compactMobile && (
-        <nav
-          aria-label="Inspector properties"
-          className="w-20 h-full shrink-0 bg-zinc-950 py-2 px-1.5 flex flex-col items-stretch gap-1 overflow-y-auto no-scrollbar"
-        >
-          {availableTabs.map((tab) => {
-            const active = !collapsed && resolvedTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleRailTabClick(tab.id)}
-                aria-pressed={active}
-                aria-label={`Inspect ${tab.label}`}
-                title={tab.label}
-                className={`tc-rail-btn w-full py-2.5 px-1 rounded-lg relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-zinc-800 text-zinc-100 ring-1 ring-inset ring-zinc-700/80'
-                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
-                }`}
-              >
-                <span className={`transition-transform duration-150 ${active ? 'text-blue-400 scale-105' : ''}`}>
-                  {tab.icon}
-                </span>
-                <span className="leading-none max-w-full">{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      )}
+      </div>
     </aside>
   );
 });

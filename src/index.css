@@ -3,15 +3,15 @@
 
 @layer base {
   :root {
-    --bg-app: #09090b;
-    --bg-panel: #18181b;
-    --bg-raised: #27272a;
-    --border-subtle: #27272a;
-    --text-primary: #f4f4f5;
-    --text-secondary: #a1a1aa;
-    --accent: #3b82f6;
-    --accent-hover: #2563eb;
-    --danger: #ef4444;
+    --bg-app: #0F1114;
+    --bg-panel: #17191D;
+    --bg-raised: #22252B;
+    --border-subtle: #2E3138;
+    --text-primary: #F4F5F7;
+    --text-secondary: #9CA3AF;
+    --accent: #00E5D1;
+    --accent-hover: #00CBB9;
+    --danger: #EF4444;
   }
 
   html,
@@ -23,14 +23,14 @@
     padding: 0;
     background-color: var(--bg-app);
     color: var(--text-primary);
-    font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Inter', 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     font-size: 13px;
     overscroll-behavior: none;
     -webkit-font-smoothing: antialiased;
   }
 
   h1, h2, h3, .font-display {
-    font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Inter', 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
   }
 
   .font-mono-num {
@@ -65,7 +65,7 @@
 }
 
 .tc-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(0, 229, 209, 0.45);
 }
 
 /* Hide scrollbars while preserving horizontal/vertical scroll */
@@ -96,7 +96,7 @@ input[type="range"].tc-range::-webkit-slider-thumb {
   background: #FFFFFF;
   cursor: pointer;
   border: 1.5px solid var(--bg-panel);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
   transition: transform 0.14s ease-out, background-color 0.14s ease-out;
 }
 
@@ -118,9 +118,9 @@ input[type="range"].tc-range::-webkit-slider-thumb:hover {
 .tc-skeleton {
   background: linear-gradient(
     90deg,
-    #1c1c20 25%,
-    #27272c 50%,
-    #1c1c20 75%
+    #17191D 25%,
+    #22252B 50%,
+    #17191D 75%
   );
   background-size: 200% 100%;
   animation: tcShimmer 1.4s ease-in-out infinite;
@@ -172,7 +172,7 @@ input[type="range"].tc-range::-webkit-slider-thumb:hover {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(120deg, rgba(59, 130, 246, 0) 0%, rgba(59, 130, 246, 0.14) 50%, rgba(255, 255, 255, 0.08) 100%);
+  background: linear-gradient(120deg, rgba(0, 229, 209, 0) 0%, rgba(0, 229, 209, 0.14) 50%, rgba(255, 255, 255, 0.08) 100%);
   opacity: 0;
   transform: translateX(-35%);
   transition:
@@ -200,7 +200,7 @@ input[type="range"].tc-range::-webkit-slider-thumb:hover {
 
 .tc-card-smooth:not(:disabled):hover {
   transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(59, 130, 246, 0.25);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(0, 229, 209, 0.3);
 }
 
 .tc-card-smooth:not(:disabled):active {

@@ -107,11 +107,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-lg bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
+        className="w-full max-w-xl rounded-lg bg-[#17191D] border border-[#2E3138] shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
       >
-        <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-3">
+        <div className="px-4 py-3 border-b border-[#2E3138] flex items-center justify-between gap-3">
           <div>
-            <h2 id="projects-modal-title" className="text-sm font-semibold text-zinc-200">
+            <h2 id="projects-modal-title" className="text-sm font-semibold text-white">
               {tab === 'projects' ? 'Projects & Style Templates' : 'Reusable Style Templates'}
             </h2>
             <p className="text-xs text-zinc-400">
@@ -124,44 +124,44 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close projects dialog"
-            className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#22252B] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Clean Segmented Tabs */}
-        <div className="px-4 pt-3 pb-2 border-b border-zinc-800 flex items-center gap-1 bg-zinc-950/60">
+        <div className="px-4 pt-3 pb-2 border-b border-[#2E3138] flex items-center gap-1 bg-[#0F1114]/60">
           <button
             type="button"
             onClick={() => setTab('projects')}
-            className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
               tab === 'projects'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#22252B] text-white'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <FolderPlus className="w-3.5 h-3.5 text-blue-400" />
+            <FolderPlus className="w-3.5 h-3.5 text-[#00E5D1]" />
             <span>Projects ({projects.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('templates')}
             data-testid="tab-style-templates"
-            className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
               tab === 'templates'
-                ? 'bg-zinc-800 text-zinc-100'
-                : 'text-zinc-400 hover:text-zinc-200'
+                ? 'bg-[#22252B] text-white'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+            <Sparkles className="w-3.5 h-3.5 text-[#00E5D1]" />
             <span>Style Templates ({templates.length})</span>
           </button>
         </div>
 
         {tab === 'projects' ? (
           <>
-            <form onSubmit={handleCreate} className="p-4 border-b border-zinc-800 flex items-center gap-2">
+            <form onSubmit={handleCreate} className="p-4 border-b border-[#2E3138] flex items-center gap-2">
               <label htmlFor="new-project-title" className="sr-only">
                 New project title
               </label>
@@ -171,11 +171,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="New project name..."
-                className="flex-1 h-9 px-3 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 text-xs text-zinc-100 outline-none"
+                className="flex-1 h-9 px-3 rounded-lg bg-[#22252B] border border-[#2E3138] focus:border-[#00E5D1] text-xs text-white outline-none"
               />
               <button
                 type="submit"
-                className="h-9 px-3.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                className="h-9 px-3.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[#090B0E] font-semibold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span>New Project</span>
@@ -197,8 +197,8 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                       key={proj.id}
                       className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${
                         isCurrent
-                          ? 'bg-blue-500/10 border-blue-500/50'
-                          : 'bg-zinc-800/70 border-zinc-800'
+                          ? 'bg-[#00E5D1]/10 border-[#00E5D1]/60'
+                          : 'bg-[#22252B]/80 border-[#2E3138]'
                       }`}
                     >
                       <button
@@ -209,7 +209,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         }}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
-                        <p className="text-xs font-semibold text-zinc-200 truncate">
+                        <p className="text-xs font-semibold text-white truncate">
                           {proj.name} {isCurrent ? '· Active' : ''}
                         </p>
                         <p className="text-[11px] text-zinc-400 font-mono-num tabular-nums mt-0.5">
@@ -221,7 +221,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                           type="button"
                           onClick={() => onDuplicateProject(proj.id)}
                           aria-label={`Duplicate ${proj.name}`}
-                          className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                          className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#2A2E36] cursor-pointer"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
@@ -230,7 +230,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                             type="button"
                             onClick={() => onDeleteProject(proj.id)}
                             aria-label={`Delete ${proj.name}`}
-                            className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                            className="w-8 h-8 flex items-center justify-center rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -246,7 +246,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           <>
             <form
               onSubmit={handleSaveTemplate}
-              className="p-4 border-b border-zinc-800 space-y-2"
+              className="p-4 border-b border-[#2E3138] space-y-2"
             >
               <div className="flex items-center gap-2">
                 <label htmlFor="new-template-title" className="sr-only">
@@ -258,11 +258,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   value={tplName}
                   onChange={(e) => setTplName(e.target.value)}
                   placeholder="Template name (e.g. Bangla Reels Dark)..."
-                  className="flex-1 h-9 px-3 rounded-md bg-zinc-950 border border-zinc-800 focus:border-blue-500 text-xs text-zinc-100 outline-none"
+                  className="flex-1 h-9 px-3 rounded-lg bg-[#22252B] border border-[#2E3138] focus:border-[#00E5D1] text-xs text-white outline-none"
                 />
                 <button
                   type="submit"
-                  className="h-9 px-3.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  className="h-9 px-3.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[#090B0E] font-semibold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Save Current Style</span>
@@ -274,7 +274,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 </p>
               )}
               {tplFeedback && (
-                <p className="text-[11px] text-blue-400 font-medium">{tplFeedback}</p>
+                <p className="text-[11px] text-[#00E5D1] font-medium">{tplFeedback}</p>
               )}
             </form>
 
@@ -296,8 +296,8 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                       data-testid={`style-template-card-${tpl.id}`}
                       className={`p-3 rounded-lg border space-y-2 ${
                         tpl.isDefault
-                          ? 'bg-blue-500/8 border-blue-500/45'
-                          : 'bg-zinc-800/70 border-zinc-800'
+                          ? 'bg-[#00E5D1]/10 border-[#00E5D1]/50'
+                          : 'bg-[#22252B]/80 border-[#2E3138]'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -320,18 +320,18 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 value={editingTplName}
                                 onChange={(e) => setEditingTplName(e.target.value)}
                                 autoFocus
-                                className="h-7 px-2 rounded bg-zinc-950 border border-blue-500 text-xs text-zinc-100 outline-none flex-1 min-w-0"
+                                className="h-7 px-2 rounded-lg bg-[#0F1114] border border-[#00E5D1] text-xs text-white outline-none flex-1 min-w-0"
                               />
                               <button
                                 type="submit"
                                 aria-label="Save template name"
-                                className="h-7 w-7 rounded bg-blue-600 text-white flex items-center justify-center cursor-pointer"
+                                className="h-7 w-7 rounded-lg bg-[#00E5D1] text-[#090B0E] flex items-center justify-center cursor-pointer"
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </button>
                             </form>
                           ) : (
-                            <p className="text-xs font-semibold text-zinc-100 truncate">
+                            <p className="text-xs font-semibold text-white truncate">
                               {tpl.name}
                               {tpl.isDefault ? ' · Default for new projects' : ''}
                             </p>
@@ -356,10 +356,10 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                   ? `Unset ${tpl.name} as default`
                                   : `Set ${tpl.name} as default`
                               }
-                              className={`h-7 px-2 rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                              className={`h-7 px-2 rounded-lg text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors ${
                                 tpl.isDefault
-                                  ? 'bg-blue-500/20 text-blue-300 border border-blue-500/50'
-                                  : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-zinc-800'
+                                  ? 'bg-[#00E5D1]/20 text-[#00E5D1] border border-[#00E5D1]/50'
+                                  : 'bg-[#17191D] text-zinc-400 hover:text-white border border-[#2E3138]'
                               }`}
                             >
                               <Star className={`w-3 h-3 ${tpl.isDefault ? 'fill-current' : ''}`} />
@@ -374,7 +374,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 setEditingTplName(tpl.name);
                               }}
                               aria-label={`Rename ${tpl.name}`}
-                              className="w-7 h-7 flex items-center justify-center rounded text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                              className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-[#2A2E36] cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -384,7 +384,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                               type="button"
                               onClick={() => onDeleteTemplate(tpl.id)}
                               aria-label={`Delete ${tpl.name}`}
-                              className="w-7 h-7 flex items-center justify-center rounded text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                              className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -392,7 +392,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-zinc-800/80">
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#2E3138]">
                         <span className="text-[10px] text-zinc-400">
                           Applying preserves all media & clips
                         </span>
@@ -404,7 +404,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 onApplyTemplate(tpl.id);
                                 setTplFeedback(`Applied "${tpl.name}" (all media preserved).`);
                               }}
-                              className="h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-medium text-zinc-100 cursor-pointer"
+                              className="h-7 px-2.5 rounded-lg bg-[#17191D] hover:bg-[#2A2E36] border border-[#2E3138] text-[11px] font-medium text-white cursor-pointer"
                             >
                               Apply Style
                             </button>
@@ -419,7 +419,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 );
                                 onClose();
                               }}
-                              className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white cursor-pointer"
+                              className="h-7 px-2.5 rounded-lg bg-[#00E5D1] hover:bg-[#00CBB9] text-[11px] font-semibold text-[#090B0E] cursor-pointer"
                             >
                               New Project from Template
                             </button>

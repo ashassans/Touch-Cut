@@ -111,24 +111,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onClose();
         }
       }}
-      className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between gap-3 text-xs transition-colors ${
+      className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-3 text-xs transition-colors ${
         disabled
           ? 'opacity-35 cursor-not-allowed text-zinc-400'
           : danger
             ? 'text-zinc-200 hover:bg-red-500/15 hover:text-red-400 cursor-pointer'
             : active
-              ? 'text-blue-400 bg-blue-500/15 cursor-pointer'
-              : 'text-zinc-200 hover:bg-zinc-800 cursor-pointer'
+              ? 'text-[#00E5D1] bg-[#00E5D1]/15 cursor-pointer'
+              : 'text-zinc-200 hover:bg-[#22252B] cursor-pointer'
       }`}
     >
       <span className="flex items-center gap-2">
-        <span className={active ? 'text-blue-400' : 'text-zinc-400'}>{icon}</span>
+        <span className={active ? 'text-[#00E5D1]' : 'text-zinc-400'}>{icon}</span>
         <span>{label}</span>
       </span>
       {shortcut ? (
         <span className="tabular-nums text-[11px] text-zinc-400">{shortcut}</span>
       ) : active ? (
-        <Check className="w-3.5 h-3.5 text-blue-400" />
+        <Check className="w-3.5 h-3.5 text-[#00E5D1]" />
       ) : null}
     </button>
   );
@@ -139,7 +139,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       role="menu"
       aria-label="Clip context actions"
       style={{ left: `${left}px`, top: `${top}px` }}
-      className="fixed z-50 w-[240px] rounded-lg bg-zinc-900 border border-zinc-800 p-1.5 shadow-2xl"
+      className="fixed z-50 w-[244px] rounded-lg bg-[#17191D] border border-[#2E3138] p-1.5 shadow-2xl"
     >
       <Item icon={<Scissors className="w-3.5 h-3.5" />} label="Split" shortcut="Ctrl B" onClick={onSplit} />
       <Item icon={<Copy className="w-3.5 h-3.5" />} label="Copy" shortcut="Ctrl C" onClick={onCopy} />
@@ -151,7 +151,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         disabled={!hasClipboard}
         onClick={onPaste}
       />
-      <div className="my-1 border-t border-zinc-800" />
+      <div className="my-1 border-t border-[#2E3138]" />
       <Item icon={<Copy className="w-3.5 h-3.5" />} label="Duplicate" shortcut="Ctrl D" onClick={onDuplicate} />
       {canGroup && onGroup && (
         <Item icon={<Layers className="w-3.5 h-3.5" />} label="Group Clips" onClick={onGroup} />
@@ -177,7 +177,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
       {hasAudioMedia && (
         <>
-          <div className="my-1 border-t border-zinc-800" />
+          <div className="my-1 border-t border-[#2E3138]" />
           {onSetSpeed && (
             <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-xs text-zinc-200">
@@ -197,8 +197,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                       }}
                       className={`px-1.5 py-0.5 rounded tabular-nums text-[11px] cursor-pointer ${
                         isCur
-                          ? 'bg-blue-600 text-white font-semibold'
-                          : 'bg-zinc-800 text-zinc-400 hover:text-zinc-100'
+                          ? 'bg-[#00E5D1] text-[#090B0E] font-semibold'
+                          : 'bg-[#22252B] text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       {spd}x
@@ -221,7 +221,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
       {isVisual && (
         <>
-          <div className="my-1 border-t border-zinc-800" />
+          <div className="my-1 border-t border-[#2E3138]" />
           <Item icon={<FlipHorizontal2 className="w-3.5 h-3.5" />} label="Mirror / Flip" onClick={onFlip} />
           <Item icon={<Download className="w-3.5 h-3.5" />} label="Save frame PNG" onClick={onDownloadFrame} />
           {canSeparateAudio && onSeparateAudio && (
